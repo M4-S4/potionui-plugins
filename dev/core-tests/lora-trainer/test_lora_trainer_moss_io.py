@@ -18,8 +18,9 @@ from src.platform.runtime.native.text_encoders.qwen35 import MossImageTextEncode
 from src.platform.runtime.native.text_encoders.tokenization import MossImageTokenizer
 from src.platform.runtime.native.vae.ae_2d import AutoEncoder2D
 from src.plugin_api import native
-from test_lora_trainer_moss_contract import adapter  # noqa: F401
-from test_lora_trainer_support import DEPTH, REPO_ROOT, TEXT_DIM, engine, tiny_moss  # noqa: F401
+from test_lora_trainer_moss_contract import adapter, inject_everywhere  # noqa: F401
+from test_lora_trainer_moss_flow import SIGMA, conditioning
+from test_lora_trainer_support import DEPTH, REPO_ROOT, TEXT_DIM, engine, tiny_inputs, tiny_moss  # noqa: F401
 from tests.platform.runtime.native._quant_layouts import convrot_descriptor, descriptor_blob, reference_quantize_convrot
 
 MODULE = "engine.families.moss_image_io"
@@ -262,6 +263,36 @@ def test_a_safetensors_file_cut_short_is_refused(engine, tmp_path):
     with open(path, "r+b") as handle:
         handle.truncate(path.stat().st_size - 1)
     assert "incomplete" in refusal(path).message
+
+
+def loaded_step(adapter, path):
+    model = io().load_denoiser(path)
+    stored = model.layers[0].proj["qkv"].weight.dtype
+    injection = inject_everywhere(adapter, model, 4, 4.0)
+    x, context = tiny_inputs(batch=2, dtype=model.compute_dtype)
+    output = adapter.forward(model, x, torch.full((2,), SIGMA), conditioning(context, [5, 3])).float()
+    output.pow(2).mean().backward()
+    trained = {id(parameter) for parameter in injection.parameters()}
+    base = [parameter for parameter in model.parameters() if id(parameter) not in trained]
+    return stored, output.detach(), [parameter.grad for parameter in injection.parameters()], base
+
+
+@pytest.mark.parametrize("quantised", [False, True])
+def test_backward_through_a_loaded_bf16_or_int8_denoiser_reaches_every_lora_pair_and_no_base_weight(adapter, tmp_path, quantised):
+    state = int8_state(bf16_state()) if quantised else bf16_state()
+    stored, _output, gradients, base = loaded_step(adapter, write(tmp_path / "dit.safetensors", state))
+    assert stored == (torch.int8 if quantised else torch.bfloat16)
+    assert len(gradients) == 36
+    assert all(gradient is not None and torch.isfinite(gradient).all() and gradient.abs().sum() > 0 for gradient in gradients)
+    assert base and all(parameter.grad is None and not parameter.requires_grad for parameter in base)
+
+
+def test_the_int8_denoiser_gives_nearly_the_output_and_lora_gradients_of_the_bf16_one(adapter, tmp_path):
+    _, plain, plain_gradients, _ = loaded_step(adapter, write(tmp_path / "bf16.safetensors", bf16_state()))
+    _, coded, coded_gradients, _ = loaded_step(adapter, write(tmp_path / "int8.safetensors", int8_state(bf16_state())))
+    assert (coded - plain).abs().mean() < 0.05 * plain.abs().mean()
+    for coded_gradient, plain_gradient in zip(coded_gradients, plain_gradients, strict=True):
+        assert (coded_gradient - plain_gradient).float().norm() < 0.2 * plain_gradient.float().norm()
 
 
 @pytest.mark.parametrize("listing", ["moss_image_sft_bf16.keys.txt", "moss_image_sft_int8_convrot_attn.keys.txt"])
