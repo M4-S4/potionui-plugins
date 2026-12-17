@@ -1,3 +1,6 @@
+import importlib
+from types import SimpleNamespace
+
 import torch
 from PIL import Image
 
@@ -14,6 +17,8 @@ PROMPTS = 2
 TEXTS = len(IMAGES) + 1 + PROMPTS
 FLIPS = 2
 PROGRESS_FIELDS = ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "eta_s")
+GRAPHICS_CARD = torch.device("cuda")
+PROCESSOR = torch.device("cpu")
 
 
 def ignore(count):
@@ -49,6 +54,40 @@ def test_a_changed_text_encoder_digest_makes_the_old_text_entries_ignored(make_r
     assert run(run_dir) == 0
     assert len(calls) == TEXTS
     assert len(cache_files(run_dir, "text")) == 2 * TEXTS
+
+
+def preset(text_encoder_on_cpu):
+    return SimpleNamespace(memory_preset=SimpleNamespace(text_encoder_on_cpu=text_encoder_on_cpu))
+
+
+def test_the_text_encoder_goes_to_the_processor_only_when_the_memory_preset_asks_for_it(engine):
+    loop = importlib.import_module("engine.loop")
+    assert loop.text_encoder_device(preset(True), GRAPHICS_CARD) == PROCESSOR
+    assert loop.text_encoder_device(preset(False), GRAPHICS_CARD) == GRAPHICS_CARD
+    assert loop.text_encoder_device(preset(False), PROCESSOR) == PROCESSOR
+
+
+def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_and_the_rest_on_the_run_device(make_run, caption_encoder, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    io = importlib.import_module("engine.families.moss_image_io")
+    asked, placed, move = [], [], io.move
+
+    def choose(config, device):
+        asked.append((config.memory_preset.text_encoder_on_cpu, device))
+        return GRAPHICS_CARD
+
+    def spy(component, device):
+        placed.append((component is caption_encoder, torch.device(device)))
+        return move(component, PROCESSOR)
+
+    monkeypatch.setattr(loop, "text_encoder_device", choose)
+    monkeypatch.setattr(io, "move", spy)
+    run_dir = make_run(training__max_steps=1, memory_preset__text_encoder_on_cpu=True)
+    assert run(run_dir) == 0
+    assert asked == [(True, PROCESSOR)]
+    assert [device for is_encoder, device in placed if is_encoder] == [GRAPHICS_CARD]
+    assert {device for is_encoder, device in placed if not is_encoder} == {PROCESSOR}
+    assert len(cache_files(run_dir, "text")) == TEXTS
 
 
 def test_twenty_steps_on_the_four_images_give_finite_losses_and_complete_progress_events(make_run):

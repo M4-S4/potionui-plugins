@@ -99,6 +99,7 @@ class MemoryPreset:
     gradient_checkpointing: str
     offloaded_blocks: int
     measured: dict | None = None
+    text_encoder_on_cpu: bool = False
 
 
 @dataclass(frozen=True)
@@ -345,6 +346,7 @@ SECTIONS = {
             "gradient_checkpointing": _choice(CHECKPOINTING_MODES),
             "offloaded_blocks": _NON_NEGATIVE_WHOLE,
             "measured": _measured,
+            "text_encoder_on_cpu": _flag,
         },
     ),
     "checkpoints": _section(Checkpoints, {"every_steps": _POSITIVE_WHOLE, "keep_optimizer": _flag}),

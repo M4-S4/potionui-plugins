@@ -56,6 +56,10 @@ def derived_seed(seed, name):
     return int.from_bytes(hashlib.sha256(f"{seed}:{name}".encode("ascii")).digest()[:SEED_BYTES], "little") >> 1
 
 
+def text_encoder_device(config, device):
+    return torch.device(CPU) if config.memory_preset.text_encoder_on_cpu else device
+
+
 def empty_cache(device):
     if device.type == CUDA:
         torch.cuda.empty_cache()
@@ -221,7 +225,7 @@ class Run:
         missing = [text for text, entry in entries.items() if entry is None]
         logger.info("text cache: %d of %d entries to compute", len(missing), len(entries))
         if missing:
-            self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), self.device)
+            self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), text_encoder_device(config, self.device))
             for text in missing:
                 self.check_commands()
                 conditioning = adapter.encode_captions(self.encoder, [text])

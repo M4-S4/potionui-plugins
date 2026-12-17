@@ -107,12 +107,16 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     config = load_edited(tmp_path, ("memory_preset.measured", MISSING))
     assert config.optimizer.warmup_steps == 0
     assert config.memory_preset.measured is None
+    assert config.memory_preset.text_encoder_on_cpu is False
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
-    config = load_edited(tmp_path, ("optimizer.warmup_steps", 25), ("memory_preset.measured", {"peak_vram_gb": 11.9}))
+    config = load_edited(
+        tmp_path, ("optimizer.warmup_steps", 25), ("memory_preset.measured", {"peak_vram_gb": 11.9}), ("memory_preset.text_encoder_on_cpu", True),
+    )
     assert config.optimizer.warmup_steps == 25
     assert config.memory_preset.measured == {"peak_vram_gb": 11.9}
+    assert config.memory_preset.text_encoder_on_cpu is True
 
 
 def test_an_integer_is_accepted_where_a_float_is_expected_and_stored_as_a_float(tmp_path):
@@ -156,6 +160,8 @@ REFUSALS = [
     pytest.param((("memory_preset.vram_gb", [16]),), "memory_preset.vram_gb", id="one_vram_bound"),
     pytest.param((("memory_preset.vram_gb", [True, 16]),), "memory_preset.vram_gb", id="bool_vram_bound"),
     pytest.param((("memory_preset.measured", 5),), "memory_preset.measured", id="int_for_measured"),
+    pytest.param((("memory_preset.text_encoder_on_cpu", "yes"),), "memory_preset.text_encoder_on_cpu", id="string_for_text_encoder_on_cpu"),
+    pytest.param((("memory_preset.text_encoder_on_cpu", 1),), "memory_preset.text_encoder_on_cpu", id="int_for_text_encoder_on_cpu"),
     pytest.param((("schema", 2),), "schema", id="wrong_schema"),
     pytest.param((("schema", True),), "schema", id="bool_schema"),
     pytest.param((("weights.vae.path", "models/vae.safetensors"),), "weights.vae.path", id="relative_posix_path"),
