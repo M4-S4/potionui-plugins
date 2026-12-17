@@ -344,6 +344,16 @@ def test_load_vae_returns_the_core_wrapper_of_the_autoencoder_with_frozen_weight
     assert not any(parameter.requires_grad for parameter in loaded.module.parameters())
 
 
+@pytest.mark.parametrize("card, dtype", [(False, torch.float32), (True, torch.bfloat16)])
+def test_the_autoencoder_computes_in_float32_on_a_machine_without_a_graphics_card_and_in_its_own_precision_with_one(
+    engine, vae_file, monkeypatch, card, dtype
+):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: card)
+    loaded = io().load_vae(vae_file)
+    assert loaded.compute_dtype == dtype
+    assert {parameter.dtype for parameter in loaded.module.parameters()} == {dtype}
+
+
 def test_load_vae_refuses_an_autoencoder_of_another_family(engine, vae_file, core_returns):
     core_returns(SimpleNamespace(module=SimpleNamespace(vae_type="flux_ae", encode=never_called, decode=never_called), compute_dtype=torch.bfloat16))
     errors = importlib.import_module("engine.errors")

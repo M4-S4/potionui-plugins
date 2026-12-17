@@ -179,6 +179,9 @@ def load_vae(path):
             f"{name} is not the autoencoder of MOSS-Image; MOSS-Image training needs its 32-channel autoencoder file",
             {"file": name, "vae_type": kind},
         )
+    if not torch.cuda.is_available():
+        module.float()
+        loaded.compute_dtype = torch.float32
     return loaded
 
 
