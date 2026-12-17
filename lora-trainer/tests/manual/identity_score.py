@@ -1,0 +1,131 @@
+import argparse
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+EXIT_PASSED, EXIT_FAILED, EXIT_UNUSABLE = 0, 1, 2
+UNUSABLE_ERRORS = (OSError, ValueError, KeyError, TypeError)
+
+
+def norm(vector):
+    return math.sqrt(sum(value * value for value in vector))
+
+
+def centroid(vectors):
+    if not vectors:
+        raise ValueError("no vectors to average")
+    if len({len(vector) for vector in vectors}) != 1:
+        raise ValueError("vectors have different lengths")
+    mean = [sum(column) / len(vectors) for column in zip(*vectors)]
+    length = norm(mean)
+    if length == 0:
+        raise ValueError("the mean vector is zero")
+    return [value / length for value in mean]
+
+
+def scores(vectors, reference):
+    result = []
+    for vector in vectors:
+        length = norm(vector)
+        if length == 0:
+            raise ValueError("a zero vector has no direction")
+        result.append(sum(a * b for a, b in zip(vector, reference)) / (length * norm(reference)))
+    return result
+
+
+def verdict(with_scores, without_scores, images_with, images_without, sigmas=3.0, minimum_faces=12):
+    mean_with = statistics.fmean(with_scores) if with_scores else None
+    mean_without = statistics.fmean(without_scores) if without_scores else None
+    std_without = statistics.stdev(without_scores) if len(without_scores) > 1 else None
+    computable = len(with_scores) > 1 and std_without is not None
+    gain = mean_with - mean_without if computable else None
+    threshold = sigmas * std_without if computable else None
+    enough_faces = min(len(with_scores), len(without_scores)) >= minimum_faces
+    return {
+        "mean_with": mean_with,
+        "mean_without": mean_without,
+        "std_without": std_without,
+        "gain": gain,
+        "threshold": threshold,
+        "faces_with": len(with_scores),
+        "faces_without": len(without_scores),
+        "images_with": images_with,
+        "images_without": images_without,
+        "enough_faces": enough_faces,
+        "passed": bool(enough_faces and computable and gain >= threshold),
+    }
+
+
+def collect(directory, detect, embed):
+    paths = sorted(path for path in Path(directory).iterdir() if path.suffix.lower() in IMAGE_SUFFIXES)
+    faces = detect([str(path) for path in paths]) if paths else []
+    found = [(path, face[0]["landmarks"]) for path, face in zip(paths, faces) if face]
+    vectors = dict(zip((path for path, _ in found), embed([(str(path), landmarks) for path, landmarks in found]) if found else []))
+    return {"images": [{"file": path.name, "vector": vectors.get(path)} for path in paths]}
+
+
+def load(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))["images"]
+
+
+def faces_of(path):
+    return [entry["vector"] for entry in load(path) if entry["vector"] is not None]
+
+
+def run_score(args):
+    reference_vectors = faces_of(args.reference)
+    reference = centroid(reference_vectors)
+    with_images, without_images = load(args.with_file), load(args.without)
+    result = verdict(
+        scores(faces_of(args.with_file), reference),
+        scores(faces_of(args.without), reference),
+        len(with_images),
+        len(without_images),
+        args.sigmas,
+        args.minimum_faces,
+    )
+    result["faces_reference"] = len(reference_vectors)
+    print(json.dumps(result))
+    return EXIT_PASSED if result["passed"] else EXIT_FAILED
+
+
+def run_vectors(args):
+    from src.plugin_api.media import detect_faces, embed_faces
+
+    result = collect(args.images, detect_faces, embed_faces)
+    Path(args.out).write_text(json.dumps(result), encoding="utf-8")
+    print(json.dumps({"out": args.out, "images": len(result["images"]), "faces": sum(entry["vector"] is not None for entry in result["images"])}))
+    return EXIT_PASSED
+
+
+def parser():
+    root = argparse.ArgumentParser()
+    commands = root.add_subparsers(dest="command", required=True)
+    score = commands.add_parser("score")
+    score.add_argument("--reference", required=True)
+    score.add_argument("--with", dest="with_file", required=True)
+    score.add_argument("--without", required=True)
+    score.add_argument("--sigmas", type=float, default=3.0)
+    score.add_argument("--minimum-faces", type=int, default=12)
+    score.set_defaults(run=run_score)
+    vectors = commands.add_parser("vectors")
+    vectors.add_argument("--images", required=True)
+    vectors.add_argument("--out", required=True)
+    vectors.set_defaults(run=run_vectors)
+    return root
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        return args.run(args)
+    except UNUSABLE_ERRORS as error:
+        print(f"unusable input: {error}", file=sys.stderr)
+        return EXIT_UNUSABLE
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
