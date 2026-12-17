@@ -1,3 +1,5 @@
+import stat
+
 import pytest
 import torch
 
@@ -82,3 +84,11 @@ def test_a_failing_save_keeps_the_existing_file(tmp_path):
         save_lora(path, {"new": torch.ones(3)}, {"version": "/models/x"})
     assert set(read_lora(path)[0]) == {"old"}
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_the_saved_file_has_the_permissions_of_any_newly_created_file(tmp_path):
+    path = tmp_path / "lora.safetensors"
+    ordinary = tmp_path / "ordinary"
+    ordinary.write_bytes(b"")
+    save_lora(path, sample_state(), {})
+    assert stat.S_IMODE(path.stat().st_mode) == stat.S_IMODE(ordinary.stat().st_mode)

@@ -56,30 +56,35 @@ def follow(sampler, command, out_path, settle_seconds=1.0, start_timeout=10.0):
     process = subprocess.Popen(sampler, stdout=subprocess.PIPE, text=True)
     samples = []
     first = threading.Event()
+    with Path(out_path).open("w", encoding="utf-8") as log:
 
-    def pump():
-        for line in process.stdout:
-            sample = parse(line)
-            if sample:
-                samples.append(sample)
-                first.set()
+        def record(row):
+            log.write(row + "\n")
+            log.flush()
 
-    reader = threading.Thread(target=pump, daemon=True)
-    reader.start()
-    try:
-        deadline = time.monotonic() + start_timeout
-        while not first.wait(POLL_SECONDS):
-            if process.poll() is not None and not reader.is_alive():
-                raise RuntimeError("the sampler exited without a sample")
-            if time.monotonic() > deadline:
-                raise RuntimeError("the sampler produced no sample in time")
-        code = subprocess.run(command, stdout=STDERR_FD).returncode
-        time.sleep(settle_seconds)
-    finally:
-        stop(process)
-        reader.join()
-    rows = [CSV_HEADER, *(f"{stamp},{used},{total}" for stamp, used, total in samples)]
-    Path(out_path).write_text("\n".join(rows) + "\n", encoding="utf-8")
+        def pump():
+            for line in process.stdout:
+                sample = parse(line)
+                if sample:
+                    samples.append(sample)
+                    record(",".join(str(value) for value in sample))
+                    first.set()
+
+        record(CSV_HEADER)
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
+        try:
+            deadline = time.monotonic() + start_timeout
+            while not first.wait(POLL_SECONDS):
+                if process.poll() is not None and not reader.is_alive():
+                    raise RuntimeError("the sampler exited without a sample")
+                if time.monotonic() > deadline:
+                    raise RuntimeError("the sampler produced no sample in time")
+            code = subprocess.run(command, stdout=STDERR_FD).returncode
+            time.sleep(settle_seconds)
+        finally:
+            stop(process)
+            reader.join()
     return code, list(samples)
 
 

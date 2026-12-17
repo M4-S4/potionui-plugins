@@ -1,10 +1,10 @@
 import os
 import re
-import tempfile
+import uuid
 from pathlib import Path
 
 from safetensors import safe_open
-from safetensors.torch import save_file
+from safetensors.torch import save
 
 ABSOLUTE_PATH = re.compile(r"^(?:[/~]|[A-Za-z]:[\\/]|\\\\)")
 TEMPORARY_SUFFIX = ".tmp"
@@ -22,13 +22,13 @@ def save_lora(path, state, metadata):
     check_metadata(metadata)
     tensors = {name: tensor.detach().cpu().contiguous() for name, tensor in state.items()}
     path = Path(path)
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=TEMPORARY_SUFFIX)
-    os.close(descriptor)
+    temporary = path.with_name(f"{path.name}{uuid.uuid4().hex}{TEMPORARY_SUFFIX}")
     try:
-        save_file(tensors, temporary, metadata=dict(metadata))
+        with temporary.open("xb") as handle:
+            handle.write(save(tensors, metadata=dict(metadata)))
         os.replace(temporary, path)
     except BaseException:
-        Path(temporary).unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
         raise
 
 

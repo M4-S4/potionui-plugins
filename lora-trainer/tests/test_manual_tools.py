@@ -18,6 +18,8 @@ BLUE = (0, 0, 255)
 WHITE = (255, 255, 255)
 SAMPLER_LINE = "2026/12/17 02:00:01.123, 5321, 12282"
 STEADY_SAMPLER = "import time\nwhile True:\n print('2026/12/17 02:00:01.000, 100, 1000', flush=True)\n time.sleep(0.02)"
+BRIEF_SAMPLES = 3
+BRIEF_SAMPLER = f"import time\nfor _ in range({BRIEF_SAMPLES}):\n print('2026/12/17 02:00:01.000, 100, 1000', flush=True)\ntime.sleep(30)"
 
 
 def python(code):
@@ -456,6 +458,14 @@ def test_follow_writes_every_sample_to_a_csv_with_a_header(tmp_path):
     assert lines[0] == "timestamp,used_mib,total_mib"
     assert lines[1:] == [f"{stamp},{used},{total}" for stamp, used, total in samples]
     assert len(samples) >= 2
+
+
+def test_follow_writes_the_samples_to_the_csv_while_the_command_still_runs(tmp_path):
+    out = tmp_path / "log.csv"
+    watcher = f"import pathlib, time\nlog = pathlib.Path({str(out)!r})\ndeadline = time.monotonic() + 5\nwhile time.monotonic() < deadline:\n if log.exists() and len(log.read_text().splitlines()) > {BRIEF_SAMPLES}:\n  raise SystemExit(0)\n time.sleep(0.02)\nraise SystemExit(3)"
+    code, samples = vram_log.follow(python(BRIEF_SAMPLER), python(watcher), out, settle_seconds=0.0)
+    assert code == 0
+    assert len(samples) == BRIEF_SAMPLES
 
 
 def test_follow_returns_the_exit_code_of_the_command(tmp_path):
