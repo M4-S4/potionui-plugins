@@ -5,25 +5,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import PLUGIN_ID, compat
+from backend import compat
 
-from .conftest import PLUGIN_ROOT
+from .conftest import PLUGIN_ROOT, store_settings
 
 VALIDATED = "0.4.0"
 UNVALIDATED = "9.9.9"
 FAMILY = "moss_image"
 SWITCH_WORD = "administrator"
-
-
-def stored(monkeypatch, rows):
-    import src.plugin_api
-
-    monkeypatch.setattr(
-        src.plugin_api, "PluginRepository",
-        lambda: SimpleNamespace(
-            get_plugin_setting=lambda plugin_id, key: SimpleNamespace(setting_value=rows[key]) if plugin_id == PLUGIN_ID and key in rows else None
-        ),
-    )
 
 
 def test_a_validated_core_version_makes_training_available():
@@ -103,7 +92,7 @@ def test_the_core_version_reaches_a_plugin_route_through_its_request():
     ],
 )
 def test_the_training_status_of_an_application_follows_the_admin_switch(monkeypatch, version, rows, available):
-    stored(monkeypatch, rows)
+    store_settings(monkeypatch, rows)
 
     assert compat.training_status(SimpleNamespace(version=version)).available is available
 

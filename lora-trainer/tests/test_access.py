@@ -1,8 +1,9 @@
-from types import SimpleNamespace
 
 import pytest
 
-from backend import PLUGIN_ID, access
+from backend import access
+
+from .conftest import store_settings
 
 TRAINERS = "group-trainers"
 OTHERS = "group-others"
@@ -34,7 +35,6 @@ def make_user():
 
 @pytest.fixture
 def allowed_group(monkeypatch):
-    import src.plugin_api
     import src.plugin_api.groups
 
     def user_groups(user_id):
@@ -43,11 +43,7 @@ def allowed_group(monkeypatch):
     monkeypatch.setattr(src.plugin_api.groups, "get_user_groups", user_groups)
 
     def configure(group_id):
-        rows = {} if group_id is None else {"allowed_group": SimpleNamespace(setting_value=group_id)}
-        monkeypatch.setattr(
-            src.plugin_api, "PluginRepository",
-            lambda: SimpleNamespace(get_plugin_setting=lambda plugin_id, key: rows.get(key) if plugin_id == PLUGIN_ID else None),
-        )
+        store_settings(monkeypatch, {} if group_id is None else {"allowed_group": group_id})
 
     return configure
 

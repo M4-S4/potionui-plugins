@@ -6,3 +6,54 @@ author: "M4-S4"
 license: "GPL-3.0"
 type: "backend-only"
 category: "tools"
+
+api:
+  module: "backend/api.py"
+
+hooks:
+  backend:
+    - hook: "plugin.lifecycle.boot"
+      handler: "hooks.lifecycle_hooks.on_boot"
+
+settings:
+  - name: "allowed_group"
+    type: "string"
+    label: "Group allowed to train"
+    description: "Identifier of the group whose members may train a LoRA. Left empty, only administrators may train."
+  - name: "gpu_policy"
+    type: "select"
+    label: "When a generation starts during a training run"
+    description: "Generation first: the run pauses, the generation goes through, then the run resumes from its last checkpoint. Protected run: generations wait until the run ends."
+    default: "generation_first"
+    options:
+      - { value: "generation_first", label: "Generation first" }
+      - { value: "protected_run", label: "Protected run" }
+  - name: "max_run_hours"
+    type: "number"
+    label: "Longest training run"
+    description: "A run that reaches this duration stops and keeps its last checkpoint, from 1 to 168 hours."
+    unit: "hours"
+    default: 24
+    min: 1
+    max: 168
+  - name: "resume_delay_s"
+    type: "number"
+    label: "Wait before a paused run resumes"
+    description: "How long the server stays free of generations before a paused run takes the graphics card again, from 5 to 600 seconds."
+    unit: "seconds"
+    default: 30
+    min: 5
+    max: 600
+  - name: "disk_quota_gb"
+    type: "number"
+    label: "Disk space for datasets and runs"
+    description: "A new run is refused once the datasets and runs of this plugin hold this much, from 1 to 10000 GB."
+    unit: "GB"
+    default: 100
+    min: 1
+    max: 10000
+  - name: "force_unvalidated_core"
+    type: "boolean"
+    label: "Train on a PotionUI version this plugin was not tested on"
+    description: "Off by default. Training opens only on the PotionUI versions each model family was tested on. Turn this on to train anyway, at your own risk: a run may fail or give a LoRA that does not load."
+    default: false

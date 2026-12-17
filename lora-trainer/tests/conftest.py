@@ -1,6 +1,8 @@
 import importlib
 import sys
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -22,6 +24,28 @@ MANIFEST = yaml.safe_load((PLUGIN_ROOT / "manifest.yml").read_text(encoding="utf
 
 ULID = "01M4NGDDGASNZ1SFY7236C95QW"
 OTHER_ULID = "01M4NGDDGASNZ1SFY7236C95QX"
+
+
+class StoredRows:
+    def __init__(self, plugin_id, rows):
+        self.plugin_id = plugin_id
+        self.rows = rows
+
+    def get_plugin_settings(self, plugin_id):
+        if plugin_id != self.plugin_id:
+            return []
+        return [SimpleNamespace(setting_key=key, setting_value=value) for key, value in self.rows.items()]
+
+    def get_plugin(self, plugin_id):
+        return SimpleNamespace(settings=MANIFEST["settings"]) if plugin_id == self.plugin_id else None
+
+
+def store_settings(monkeypatch, rows):
+    from backend import PLUGIN_ID
+    from src.plugin_api import storage
+
+    instance = StoredRows(PLUGIN_ID, rows)
+    monkeypatch.setattr(storage, "plugin_settings", partial(storage.plugin_settings, repository=instance, registry=instance))
 
 
 @pytest.fixture

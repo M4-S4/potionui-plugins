@@ -1,0 +1,27 @@
+from fastapi import APIRouter, Depends, Request
+
+from src.plugin_api import User, get_current_active_user
+from src.plugin_api.identity import ApiScope, key_access
+
+from . import PLUGIN_ID, PLUGIN_VERSION, access, compat
+
+router = APIRouter(
+    prefix=f"/api/plugins/{PLUGIN_ID}",
+    tags=[PLUGIN_ID],
+    dependencies=[key_access(read=ApiScope.READ, write=ApiScope.CONTENT)],
+)
+
+
+@router.get("/status")
+async def status(request: Request, current_user: User = Depends(get_current_active_user)):
+    training = compat.training_status(request.app)
+    return {
+        "success": True,
+        "data": {
+            "plugin": PLUGIN_ID,
+            "version": PLUGIN_VERSION,
+            "core_version": training.core_version,
+            "can_train": access.can_train(current_user),
+            "training": {"available": training.available, "reason": training.reason, "families": list(training.families)},
+        },
+    }

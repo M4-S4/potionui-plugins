@@ -1,11 +1,13 @@
+import importlib
 import re
 
 from backend import PLUGIN_ID, PLUGIN_VERSION
 from engine import CONFIG_SCHEMA, ENGINE_VERSION
 
-from .conftest import MANIFEST
+from .conftest import MANIFEST, PLUGIN_ROOT
 
 VERSION = re.compile(r"\d+\.\d+\.\d+")
+BOOT = "plugin.lifecycle.boot"
 
 
 def test_the_manifest_names_the_plugin_and_its_version():
@@ -16,10 +18,32 @@ def test_the_manifest_names_the_plugin_and_its_version():
     assert MANIFEST["license"] == "GPL-3.0"
 
 
-def test_the_plugin_adds_no_page_and_no_route_yet():
+def test_the_plugin_is_a_server_side_tool_with_no_page_yet():
     assert MANIFEST["type"] == "backend-only"
     assert MANIFEST["category"] == "tools"
-    assert "pages" not in MANIFEST and "api" not in MANIFEST
+    assert "pages" not in MANIFEST and "sidebar" not in MANIFEST
+
+
+def test_the_manifest_points_at_the_module_that_holds_the_routes_of_the_plugin():
+    module = MANIFEST["api"]["module"]
+
+    assert (PLUGIN_ROOT / module).is_file()
+    routes = importlib.import_module(module.removesuffix(".py").replace("/", ".")).router.routes
+    assert routes and all(route.path.startswith(f"/api/plugins/{PLUGIN_ID}/") for route in routes)
+
+
+def test_the_manifest_runs_the_boot_handler_at_every_start():
+    handlers = [entry["handler"] for entry in MANIFEST["hooks"]["backend"] if entry["hook"] == BOOT]
+
+    assert len(handlers) == 1
+    module, name = handlers[0].rsplit(".", 1)
+    assert callable(getattr(importlib.import_module(module), name))
+
+
+def test_every_setting_tells_the_administrator_what_it_does():
+    assert MANIFEST["settings"]
+    for entry in MANIFEST["settings"]:
+        assert entry["label"].strip() and entry["description"].strip(), entry["name"]
 
 
 def test_the_engine_states_its_version_and_the_schema_of_its_config():
