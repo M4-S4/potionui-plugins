@@ -4,6 +4,7 @@ import torch
 from torch import nn
 
 from engine import ENGINE_VERSION
+from engine.core_versions import VALIDATED_CORE_VERSIONS
 from engine.errors import EngineError
 from engine.families import Conditioning, FamilyAdapter, register
 from engine.lora import KIND_FUSED_QKV, KIND_LINEAR, Target
@@ -52,7 +53,7 @@ def _stem(index, name):
 class MossImageAdapter(FamilyAdapter):
     family = "moss_image"
     adapter_version = "1"
-    validated_core_versions = ("0.4.0",)
+    validated_core_versions = VALIDATED_CORE_VERSIONS[family]
 
     def accepts(self, path):
         from engine.families import moss_image_io
