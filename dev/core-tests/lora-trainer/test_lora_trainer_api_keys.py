@@ -9,7 +9,9 @@ from src.platform.version import POTIONUI_VERSION
 from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT, forget_plugin_modules
 
 READ_METHODS = {"GET", "HEAD"}
-RUN_ACTIONS = {"/runs", "/runs/{run_id}/stop", "/runs/{run_id}/cancel", "/runs/{run_id}/resume"}
+RUN_ACTIONS = {
+    "/runs", "/runs/{run_id}/stop", "/runs/{run_id}/cancel", "/runs/{run_id}/resume", "/runs/{run_id}/load-test",
+}
 
 
 @pytest.fixture

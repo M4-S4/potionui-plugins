@@ -19,6 +19,7 @@ IMAGES = 3
 SAMPLE_SIDE = 8
 SCORE = 0.9
 FACE_MODELS = ("face_detector", "face_embedder")
+PENDING = "pending"
 
 
 def lora_state():
@@ -66,6 +67,40 @@ class FakeFaces:
 
     def model(self):
         return {"model": "fake", "available": self.available}
+
+
+class FakeGenerations:
+    def __init__(self):
+        self.submitted = []
+        self.keys = {}
+        self.states = {}
+        self.error = None
+
+    async def submit(self, user, request):
+        self.submitted.append((user.id, request))
+        if self.error is not None:
+            raise self.error
+        generation_id = self.keys.setdefault((user.id, request["idempotency_key"]), f"generation-{len(self.keys) + 1}")
+        self.states.setdefault(generation_id, (user.id, PENDING))
+        return {"generation_id": generation_id, "status": PENDING, "queue_position": 0}
+
+    def state(self, user, generation_id):
+        from src.plugin_api import AccountType, generation
+
+        owner, status = self.states.get(generation_id, (None, None))
+        if owner is None or (owner != user.id and user.account_type != AccountType.ADMIN):
+            raise generation.GenerationNotFoundException(f"Generation '{generation_id}' not found")
+        return {"id": generation_id, "status": status, "progress": None}
+
+
+@pytest.fixture
+def generations(monkeypatch):
+    from src.plugin_api import generation
+
+    fake = FakeGenerations()
+    monkeypatch.setattr(generation, "submit_generation", fake.submit)
+    monkeypatch.setattr(generation, "generation_state", fake.state)
+    return fake
 
 
 @pytest.fixture

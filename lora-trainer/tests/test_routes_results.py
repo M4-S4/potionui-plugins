@@ -4,13 +4,13 @@ from backend import routes_results, runs
 from backend.errors import NotFound
 
 from .dataset_support import ADMIN, OTHER, OWNER, make_user
-from .result_support import faces, finished, sample_name, sample_path  # noqa: F401
+from .result_support import PENDING, faces, finished, generations, sample_name, sample_path  # noqa: F401
 from .run_support import at
 from .test_export import FIRST_FILE, MODEL_ID, NAME, STEP, TRIGGER, models  # noqa: F401
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test"}
 CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score"}
 PNG = "image/png"
 LARGE = 10
@@ -39,7 +39,7 @@ def test_the_result_of_a_finished_run_gives_the_run_and_its_checkpoints_not_yet_
     result = data(site().get(url(world, "result")))
 
     assert set(result) == RESULT_KEYS
-    assert (result["id"], result["state"]) == (world.run["id"], runs.SELECTING)
+    assert (result["id"], result["state"], result["load_test"]) == (world.run["id"], runs.SELECTING, None)
     assert [set(checkpoint) for checkpoint in result["checkpoints"]] == [CHECKPOINT_KEYS] * 2
     assert [(checkpoint["step"], checkpoint["samples"], checkpoint["identity_score"]) for checkpoint in result["checkpoints"]] == [
         (100, None, None), (STEP, None, None),
@@ -165,3 +165,29 @@ def test_another_user_can_neither_read_nor_run_the_cleanup_of_a_run(site, world)
     refused(site(OTHER).get(url(world, "purge")), 404, "run_not_found")
     refused(site(OTHER).post(url(world, "purge")), 404, "run_not_found")
     assert list((world.folder / "checkpoints").iterdir()) != []
+
+
+def test_a_user_exports_a_run_then_starts_a_load_test_that_the_result_shows(site, world, generations):
+    data(site().post(url(world, "export"), json={"checkpoint_id": world.checkpoints[STEP]["id"], "name": NAME}))
+
+    started = data(site().post(url(world, "load-test")))
+    again = data(site().post(url(world, "load-test")))
+    generations.states[started["generation_id"]] = (OWNER, "running")
+
+    assert started == again == {"generation_id": started["generation_id"], "status": PENDING}
+    assert [request["form_data"]["loras"][0]["model"] for _, request in generations.submitted] == [f"model:{MODEL_ID}"]
+    assert data(site().get(url(world, "result")))["load_test"] == {"generation_id": started["generation_id"], "status": "running"}
+
+
+def test_a_load_test_of_a_run_not_exported_or_of_another_user_is_refused_and_submits_nothing(site, world, generations):
+    refused(site().post(url(world, "load-test")), 409, "run_not_exported")
+    refused(site(OTHER).post(url(world, "load-test")), 404, "run_not_found")
+    assert generations.submitted == []
+
+
+def test_a_load_test_refused_by_the_server_comes_through_with_its_code(site, world, generations):
+    data(site().post(url(world, "export"), json={"checkpoint_id": world.checkpoints[STEP]["id"], "name": NAME}))
+    generations.error = PermissionError("not offered")
+
+    refused(site().post(url(world, "load-test")), 403, "load_test_preset_not_available")
+    assert data(site().get(url(world, "result")))["load_test"] is None

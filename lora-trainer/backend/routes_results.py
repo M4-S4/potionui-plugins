@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import export, identity, monitor, purge, runs
+from . import export, identity, load_test, monitor, purge, runs
 from .errors import Conflict, NotFound, TrainerError
-from .routes_common import answer, refused
-from .routes_runs import Strict, run_view
+from .routes_common import answer, refused, wrap
+from .routes_runs import GENERATE, Strict, run_view
 
 router = APIRouter()
 RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
@@ -30,7 +30,11 @@ def result(user, run_id):
     run = runs.get(user, run_id)
     if run["state"] not in RESULT_STATES:
         raise Conflict("run_not_finished", "This run has not finished training yet.")
-    return {**run_view(run), "checkpoints": [checkpoint_view(row) for row in runs.checkpoints_of(run_id)]}
+    return {
+        **run_view(run),
+        "checkpoints": [checkpoint_view(row) for row in runs.checkpoints_of(run_id)],
+        "load_test": load_test.state(user, run),
+    }
 
 
 def scored(user, run_id):
@@ -70,6 +74,14 @@ async def score_run(run_id: str, user: User = Depends(get_current_active_user)):
 @router.post("/runs/{run_id}/export")
 async def export_run(run_id: str, choice: Choice, user: User = Depends(get_current_active_user)):
     return await asyncio.to_thread(answer, lambda: exported(user, run_id, choice))
+
+
+@router.post("/runs/{run_id}/load-test", dependencies=GENERATE)
+async def load_test_run(run_id: str, user: User = Depends(get_current_active_user)):
+    try:
+        return wrap(await load_test.start(user, run_id))
+    except TrainerError as error:
+        raise refused(error) from None
 
 
 @router.get("/runs/{run_id}/samples/{name}")

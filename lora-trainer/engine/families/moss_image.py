@@ -7,7 +7,7 @@ from engine import ENGINE_VERSION
 from engine.config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
 from engine.core_versions import VALIDATED_CORE_VERSIONS
 from engine.errors import EngineError
-from engine.families import Conditioning, FamilyAdapter, Footprint, Layout, register
+from engine.families import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
 from engine.lora import KIND_FUSED_QKV, KIND_LINEAR, Target
 from engine.noise import sample_sigmas
 
@@ -24,6 +24,14 @@ UNCOND_SKIP_LAYERS = (22,)
 UNGUIDED_EPSILON = 1e-6
 TRAJECTORY_DTYPE = torch.float32
 NOISE_FIELDS = ("sampler", "logit_mean", "logit_std", "cutoff", "uniform_ratio", "grid_steps")
+PRESET_ID = "01M52YQH5XRAH60J82RY5NTM2V"
+PRESET_NAME = "MOSS-Image"
+LOAD_TEST_MODE = "txt2img"
+LOAD_TEST_SPEED_PROFILE = "custom"
+LOAD_TEST_STEPS = 8
+LOAD_TEST_RESOLUTION = "512x512"
+LOAD_TEST_STRENGTH = 1.0
+MODEL_REF = "model:{}"
 
 
 def _contract_error(message, detail):
@@ -58,6 +66,18 @@ def _block_targets(index, parent, widths):
     return targets
 
 
+def load_test_form(denoiser, text_encoder, vae, lora):
+    return {
+        "speed_profile": LOAD_TEST_SPEED_PROFILE,
+        "steps": LOAD_TEST_STEPS,
+        "resolution": LOAD_TEST_RESOLUTION,
+        "diffusion_model": MODEL_REF.format(denoiser),
+        "text_encoder": MODEL_REF.format(text_encoder),
+        "vae": MODEL_REF.format(vae),
+        "loras": [{"model": MODEL_REF.format(lora), "strength": LOAD_TEST_STRENGTH}],
+    }
+
+
 @register
 class MossImageAdapter(FamilyAdapter):
     family = "moss_image"
@@ -84,6 +104,7 @@ class MossImageAdapter(FamilyAdapter):
             },
         },
     )
+    load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
 
     def accepts(self, path):
         from engine.families import moss_image_io

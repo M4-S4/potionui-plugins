@@ -45,7 +45,8 @@ _COLUMNS = {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         started_at TIMESTAMP,
-        finished_at TIMESTAMP
+        finished_at TIMESTAMP,
+        load_test_generation_id TEXT
     """,
     "lora_trainer_checkpoints": """
         id TEXT PRIMARY KEY,

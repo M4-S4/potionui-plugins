@@ -1,4 +1,5 @@
 import importlib
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from torch import Tensor
@@ -8,7 +9,7 @@ from engine.errors import EngineError
 FAMILIES = ("moss_image",)
 REQUIRED_ATTRIBUTES = (
     "family", "adapter_version", "validated_core_versions", "footprint", "noise", "sampling", "bucket_step",
-    "resolutions", "precision", "memory_presets",
+    "resolutions", "precision", "memory_presets", "load_test",
 )
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
@@ -42,6 +43,14 @@ class Layout:
     targets: tuple
 
 
+@dataclass(frozen=True)
+class LoadTestRecipe:
+    preset_id: str
+    preset_name: str
+    mode: str
+    form_data: Callable
+
+
 class FamilyAdapter:
     family: str
     adapter_version: str
@@ -53,6 +62,7 @@ class FamilyAdapter:
     resolutions: tuple
     precision: str
     memory_presets: tuple
+    load_test: LoadTestRecipe
 
     def accepts(self, path):
         raise NotImplementedError

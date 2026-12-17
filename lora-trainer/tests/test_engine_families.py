@@ -8,7 +8,7 @@ from engine import ENGINE_VERSION
 from engine.config import BF16, INT8_CONVROT, load_config
 from engine.errors import EngineError
 from engine.export import read_lora, save_lora
-from engine.families import FamilyAdapter, Footprint, Layout, get, register
+from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, get, register
 from engine.families.moss_image import MossImageAdapter
 from engine.noise import sample_sigmas
 
@@ -21,15 +21,17 @@ METHODS = {
     "load_denoiser": 1, "check_contract": 1, "blocks": 1, "lora_targets": 1, "sample_sigmas": 3, "noisy_input": 3,
     "target": 2, "forward": 4, "sample": 8, "export_metadata": 1, "move": 2, "latent_shape": 4, "layout": 1,
 }
-ATTRIBUTES = {
-    "family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
-    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sampling": {}, "bucket_step": 64, "resolutions": (512,),
-    "precision": "bf16", "memory_presets": (),
-}
 
 
 def leave_nothing(*args):
     return None
+
+
+ATTRIBUTES = {
+    "family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
+    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sampling": {}, "bucket_step": 64, "resolutions": (512,),
+    "precision": "bf16", "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
+}
 
 
 def adapter_class_without(member):
@@ -214,3 +216,23 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
     assert config.memory_preset.text_encoder_on_cpu is True
     assert config.samples.steps == adapter.sampling["steps"]
     assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
+
+
+def test_the_load_test_of_moss_image_runs_the_text_to_image_mode_of_the_moss_image_preset():
+    recipe = get("moss_image").load_test
+
+    assert (recipe.preset_id, recipe.preset_name, recipe.mode) == ("01M52YQH5XRAH60J82RY5NTM2V", "MOSS-Image", "txt2img")
+
+
+def test_the_load_test_form_asks_for_a_few_custom_steps_at_512_pixels_with_the_three_models_and_the_lora_at_full_strength():
+    form = get("moss_image").load_test.form_data(denoiser="dit", text_encoder="te", vae="ae", lora="lora-1")
+
+    assert form == {
+        "speed_profile": "custom",
+        "steps": 8,
+        "resolution": "512x512",
+        "diffusion_model": "model:dit",
+        "text_encoder": "model:te",
+        "vae": "model:ae",
+        "loras": [{"model": "model:lora-1", "strength": 1.0}],
+    }

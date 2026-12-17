@@ -50,6 +50,7 @@ CHECKPOINTS = datasets.CHECKPOINTS_TABLE
 KEEP_PLACE = (SERVER, GENERATION)
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 CANCELLED_AT_ONCE = (QUEUED, YIELDED, INTERRUPTED, SELECTING)
+LOAD_TEST = "load_test_generation_id"
 
 
 def _now():
@@ -219,6 +220,14 @@ def exported(run_id, checkpoint_id, model_id):
     with LOCK, db.get_cursor() as cursor:
         _move(cursor, _row(cursor, run_id), DONE)
         return _write(cursor, run_id, {"chosen_checkpoint_id": checkpoint_id, "output_model_id": model_id})
+
+
+def load_tested(run_id, generation_id):
+    from src.plugin_api import db
+
+    with LOCK, db.get_cursor() as cursor:
+        _row(cursor, run_id)
+        return _write(cursor, run_id, {LOAD_TEST: generation_id})
 
 
 def record(run_id, *, step=None, events_offset=None):
