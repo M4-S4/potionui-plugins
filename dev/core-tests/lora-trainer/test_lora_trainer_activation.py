@@ -9,15 +9,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.features.generation.queue import GenerationQueue, QueuedGeneration
+from src.features.models.attributes.seeding import BUILTIN_DEFINITIONS
 from src.features.plugins.records import Plugin
 from src.features.plugins.repository import PluginRepository
+from src.platform.filesystem.model_roots import NoWriteRootError, RootReadOnlyError, RootUnavailableError
 from src.platform.plugins import runtime_registries
 from src.platform.plugins.hooks import HOOK_BLOCKING_WAITS_KEY, await_hook_blocking_waits
 from src.platform.plugins.registry import PluginRegistry, PluginState
 from src.platform.plugins.router_mounter import PluginRouterMounter
 from src.platform.runtime.model_lifecycle.lifecycle import ModelLifecycle
 from src.platform.version import POTIONUI_VERSION
-from src.plugin_api import AccountType, HookContext, User, backends, get_current_active_user, plugin_settings
+from src.plugin_api import AccountType, HookContext, User, backends, get_current_active_user, models, plugin_settings
 from src.plugin_api.testing import scratch_database, use_database
 from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT
 
@@ -228,3 +230,37 @@ def test_the_plugin_sees_the_card_taken_while_another_feature_of_the_core_leases
         return during, guard.clear(datetime.now(UTC) + timedelta(hours=1))
 
     assert asyncio.run(leasing()) == (False, True)
+
+
+@pytest.mark.parametrize("error, said", [
+    (RootReadOnlyError("nas"), "Root 'nas' is read-only"),
+    (RootUnavailableError("nas", "offline"), "Root 'nas' is offline"),
+    (NoWriteRootError("lora"), "No write root is configured for model type 'lora'"),
+])
+def test_the_plugin_refuses_an_export_with_what_the_core_says_of_its_model_root(server, monkeypatch, error, said):
+    exporting = sys.modules[f"{PACKAGE}.backend.export"]
+    refusals = sys.modules[f"{PACKAGE}.backend.errors"]
+
+    def unusable(model_type):
+        raise error
+
+    monkeypatch.setattr(models, "model_write_dir", unusable)
+
+    with pytest.raises(refusals.Invalid) as refused:
+        exporting._folder()
+
+    assert refused.value.code == "model_folder_not_writable" and said in refused.value.message
+
+
+def test_the_core_stores_trigger_words_as_a_list_under_the_key_the_plugin_writes(server):
+    triggers = [definition for definition in BUILTIN_DEFINITIONS if definition.key == models.WellKnownModelMetadataField.TRIGGERS]
+
+    assert [(definition.key, definition.field_type) for definition in triggers] == [("triggers", "tags")]
+
+
+def test_the_result_and_cleanup_routes_are_mounted_and_answer_for_an_unknown_run(server):
+    unknown = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    with TestClient(server.app) as client:
+        answers = [client.get(f"{RUNS_URL}/{unknown}/{leaf}") for leaf in ("result", "purge")]
+
+    assert [(answer.status_code, answer.json()["detail"]["error"]) for answer in answers] == [(404, "run_not_found")] * 2

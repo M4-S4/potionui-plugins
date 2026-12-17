@@ -1,0 +1,167 @@
+import pytest
+
+from backend import routes_results, runs
+from backend.errors import NotFound
+
+from .dataset_support import ADMIN, OTHER, OWNER, make_user
+from .result_support import faces, finished, sample_name, sample_path  # noqa: F401
+from .run_support import at
+from .test_export import FIRST_FILE, MODEL_ID, NAME, STEP, TRIGGER, models  # noqa: F401
+from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
+from .weight_support import catalogue  # noqa: F401
+
+RESULT_KEYS = VIEW_KEYS | {"checkpoints"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score"}
+PNG = "image/png"
+LARGE = 10
+
+
+@pytest.fixture
+def world(finished, models, faces):
+    world = finished()
+    first, second, _ = world.images
+    faces.show(first, (LARGE, (1.0, 0.0)))
+    faces.show(second, (LARGE, (1.0, 0.0)))
+    faces.show(sample_name(100, 0), (LARGE, (0.0, 1.0)))
+    faces.show(sample_name(STEP, 0), (LARGE, (1.0, 0.0)))
+    return world
+
+
+def url(world, tail):
+    return f"{RUNS}/{world.run['id']}/{tail}"
+
+
+def scores(result):
+    return {checkpoint["step"]: checkpoint["identity_score"] for checkpoint in result["checkpoints"]}
+
+
+def test_the_result_of_a_finished_run_gives_the_run_and_its_checkpoints_not_yet_scored(site, world):
+    result = data(site().get(url(world, "result")))
+
+    assert set(result) == RESULT_KEYS
+    assert (result["id"], result["state"]) == (world.run["id"], runs.SELECTING)
+    assert [set(checkpoint) for checkpoint in result["checkpoints"]] == [CHECKPOINT_KEYS] * 2
+    assert [(checkpoint["step"], checkpoint["samples"], checkpoint["identity_score"]) for checkpoint in result["checkpoints"]] == [
+        (100, None, None), (STEP, None, None),
+    ]
+
+
+@pytest.mark.parametrize("state", [runs.QUEUED, runs.TRAINING, runs.INTERRUPTED, runs.FAILED, runs.CANCELLED])
+def test_a_run_that_has_not_finished_training_has_no_result(site, trainers, state):
+    run = at(state)
+
+    for response in (site().get(f"{RUNS}/{run['id']}/result"), site().post(f"{RUNS}/{run['id']}/scores")):
+        refused(response, 409, "run_not_finished")
+
+
+def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(site, world, faces):
+    result = data(site().post(url(world, "scores")))
+
+    assert set(result) == RESULT_KEYS | {"identity_available"}
+    assert result["identity_available"] is True
+    assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
+    seeds = world.run["config"]["samples"]["seeds"]
+    assert result["checkpoints"][1]["samples"] == [
+        {"path": sample_path(STEP, index), "prompt_index": index, "seed": seeds[index]} for index in range(world.prompts)
+    ]
+    assert data(site().get(url(world, "result")))["checkpoints"] == result["checkpoints"]
+
+
+@pytest.mark.parametrize("missing", ["face_detector", "face_embedder"])
+def test_without_the_face_models_scoring_computes_nothing_and_says_so(site, world, faces, monkeypatch, missing):
+    from src.plugin_api import media
+
+    monkeypatch.setattr(media, missing, lambda: {"model": "fake", "available": False})
+
+    result = data(site().post(url(world, "scores")))
+
+    assert result["identity_available"] is False
+    assert [checkpoint["samples"] for checkpoint in result["checkpoints"]] == [None, None]
+    assert faces.detected == []
+
+
+def test_a_user_scores_then_exports_the_best_checkpoint_and_the_run_is_done(site, world, models, published):
+    best = max(data(site().post(url(world, "scores")))["checkpoints"], key=lambda checkpoint: checkpoint["identity_score"])
+
+    answer = data(site().post(url(world, "export"), json={"checkpoint_id": best["id"], "name": NAME}))
+
+    assert set(answer) == VIEW_KEYS | {"file", "base_model_tagged"}
+    assert (answer["state"], answer["chosen_checkpoint_id"], answer["output_model_id"]) == (runs.DONE, best["id"], MODEL_ID)
+    assert (answer["file"], answer["base_model_tagged"]) == (FIRST_FILE, False)
+    assert (models.folder / FIRST_FILE).is_file()
+    assert models.updated == [(MODEL_ID, {"triggers": [TRIGGER]})]
+    assert [call[0]["state"] for call in published.calls] == [runs.DONE]
+    assert data(site().get(url(world, "result")))["state"] == runs.DONE
+
+
+def test_a_refused_export_comes_through_with_its_code_and_publishes_nothing(site, world, published):
+    checkpoint_id = world.checkpoints[STEP]["id"]
+
+    refused(site().post(url(world, "export"), json={"checkpoint_id": checkpoint_id, "name": "!!!"}), 400, "invalid_name")
+    refused(site().post(url(world, "export"), json={"checkpoint_id": "unknown", "name": NAME}), 404, "checkpoint_not_found")
+    assert site().post(url(world, "export"), json={"checkpoint_id": checkpoint_id, "name": NAME, "x": 1}).status_code == 422
+    assert published.calls == []
+
+
+def test_a_sample_is_served_as_a_png_to_its_owner_and_an_admin(site, world):
+    expected = (world.folder / sample_path(STEP, 0)).read_bytes()
+
+    for user_id in (OWNER, ADMIN):
+        response = site(user_id).get(url(world, f"samples/{sample_name(STEP, 0)}"))
+        assert response.status_code == 200
+        assert response.headers["content-type"] == PNG
+        assert response.content == expected
+
+
+@pytest.mark.parametrize("name", ["missing.png", "...", "%2E%2E", "..%2Fconfig.yaml", "%2E%2E%5Cconfig.yaml"])
+def test_a_name_that_is_not_a_sample_file_of_the_run_is_not_found(site, world, name):
+    assert site().get(url(world, f"samples/{name}")).status_code == 404
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../config.yaml", "..\\config.yaml", f"../samples/{sample_name(STEP, 0)}"])
+def test_a_name_that_leaves_the_samples_folder_is_not_a_sample(world, name):
+    with pytest.raises(NotFound) as caught:
+        routes_results.sample_file(make_user(OWNER), world.run["id"], name)
+
+    assert caught.value.code == "sample_not_found"
+
+
+def test_a_folder_inside_the_samples_is_not_a_sample(site, world):
+    (world.folder / "samples" / "nested").mkdir()
+
+    refused(site().get(url(world, "samples/nested")), 404, "sample_not_found")
+
+
+def test_another_user_cannot_reach_the_result_of_a_run(site, world, faces, models):
+    checkpoint_id = world.checkpoints[STEP]["id"]
+
+    for response in (
+        site(OTHER).get(url(world, "result")),
+        site(OTHER).post(url(world, "scores")),
+        site(OTHER).post(url(world, "export"), json={"checkpoint_id": checkpoint_id, "name": NAME}),
+        site(OTHER).get(url(world, f"samples/{sample_name(STEP, 0)}")),
+    ):
+        refused(response, 404, "run_not_found")
+    assert faces.detected == [] and models.indexed == []
+
+
+def test_a_user_reads_what_a_cleanup_would_free_then_frees_it_once_the_run_is_exported(site, world):
+    checkpoint_id = world.checkpoints[STEP]["id"]
+    refused(site().get(url(world, "purge")), 409, "run_not_final")
+    refused(site().post(url(world, "purge")), 409, "run_not_final")
+    data(site().post(url(world, "export"), json={"checkpoint_id": checkpoint_id, "name": NAME}))
+
+    announced = data(site().get(url(world, "purge")))
+    freed = data(site().post(url(world, "purge")))
+
+    assert announced == freed and freed["bytes"] > 0
+    assert data(site().get(url(world, "purge"))) == {"bytes": 0}
+    assert sorted(path.name for path in (world.folder / "checkpoints").iterdir()) == [world.checkpoints[STEP]["path"].split("/")[1]]
+
+
+def test_another_user_can_neither_read_nor_run_the_cleanup_of_a_run(site, world):
+    runs.transition(world.run["id"], runs.CANCELLED)
+
+    refused(site(OTHER).get(url(world, "purge")), 404, "run_not_found")
+    refused(site(OTHER).post(url(world, "purge")), 404, "run_not_found")
+    assert list((world.folder / "checkpoints").iterdir()) != []

@@ -554,3 +554,45 @@ def test_checkpoint_rows_have_an_id_and_come_by_step(trainers):
 
 def test_a_run_without_checkpoints_has_none(trainers):
     assert runs.checkpoints_of(at(runs.TRAINING)["id"]) == []
+
+
+def test_a_scored_checkpoint_keeps_its_samples_and_score_and_the_others_are_untouched(trainers):
+    run = at(runs.SELECTING)
+    runs.absorb(run["id"], events_offset=10, checkpoints=((1, CHECKPOINT_PATHS[0]), (2, CHECKPOINT_PATHS[1])))
+    first, second = runs.checkpoints_of(run["id"])
+    samples = [{"path": "samples/step-00000001-0.png", "prompt_index": 0, "seed": 1}]
+
+    runs.score_checkpoint(first["id"], samples, 0.75)
+    runs.score_checkpoint(second["id"], [], None)
+
+    rows = runs.checkpoints_of(run["id"])
+    assert [(runs.samples_of(row), row["identity_score"]) for row in rows] == [(samples, 0.75), ([], None)]
+
+
+def test_a_checkpoint_never_scored_has_no_samples(trainers):
+    run = at(runs.SELECTING)
+    runs.absorb(run["id"], events_offset=10, checkpoints=((1, CHECKPOINT_PATHS[0]),))
+
+    assert runs.samples_of(runs.checkpoints_of(run["id"])[0]) is None
+
+
+def test_an_exported_run_is_done_with_its_chosen_checkpoint_and_output_model(trainers, clock):
+    run = at(runs.EXPORTING)
+    clock.value = LATER
+
+    done = runs.exported(run["id"], "checkpoint-1", "model-9")
+
+    assert (done["state"], done["chosen_checkpoint_id"], done["output_model_id"]) == (runs.DONE, "checkpoint-1", "model-9")
+    assert (done["finished_at"], done["updated_at"]) == (LATER, LATER)
+    assert runs.find(run["id"]) == done
+
+
+@pytest.mark.parametrize("state", [state for state in runs.STATES if state != runs.EXPORTING])
+def test_only_an_exporting_run_can_be_marked_exported_and_a_refusal_writes_nothing(trainers, state):
+    run = at(state)
+
+    with pytest.raises(Conflict) as refused:
+        runs.exported(run["id"], "checkpoint-1", "model-9")
+
+    assert refused.value.code == "invalid_transition"
+    assert runs.find(run["id"]) == run

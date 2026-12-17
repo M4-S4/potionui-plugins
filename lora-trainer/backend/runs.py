@@ -199,6 +199,28 @@ def checkpoints_of(run_id):
         return [dict(row) for row in cursor.fetchall()]
 
 
+def samples_of(checkpoint):
+    return None if checkpoint["samples"] is None else json.loads(checkpoint["samples"])
+
+
+def score_checkpoint(checkpoint_id, samples, identity_score):
+    from src.plugin_api import db
+
+    with db.get_cursor() as cursor:
+        cursor.execute(
+            f"UPDATE {CHECKPOINTS} SET samples = ?, identity_score = ? WHERE id = ?",
+            (dataset_items.canonical_json(samples), identity_score, checkpoint_id),
+        )
+
+
+def exported(run_id, checkpoint_id, model_id):
+    from src.plugin_api import db
+
+    with LOCK, db.get_cursor() as cursor:
+        _move(cursor, _row(cursor, run_id), DONE)
+        return _write(cursor, run_id, {"chosen_checkpoint_id": checkpoint_id, "output_model_id": model_id})
+
+
 def record(run_id, *, step=None, events_offset=None):
     from src.plugin_api import db
 

@@ -182,14 +182,18 @@ def parse(content, folder):
     return load_config(path)
 
 
-def _version_dir(version_id):
+def version_of(version_id):
     version = dataset_versions.find(version_id)
     if version is None:
         raise Invalid("dataset_version_not_available", "The dataset version of this run no longer exists.")
-    return paths.version_dir(paths.roots(), version["dataset_id"], version_id)
+    return version
+
+
+def version_folder(version_id):
+    return paths.version_dir(paths.roots(), version_of(version_id)["dataset_id"], version_id)
 
 
 def write(run, run_dir) -> None:
     chosen = run["config"]["weights"]
     weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
-    parse(document(run, weight_paths, _version_dir(run["dataset_version_id"])), run_dir)
+    parse(document(run, weight_paths, version_folder(run["dataset_version_id"])), run_dir)

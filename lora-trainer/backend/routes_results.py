@@ -1,0 +1,91 @@
+import asyncio
+from pathlib import Path
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse
+from src.plugin_api import User, get_current_active_user
+
+from . import export, identity, monitor, purge, runs
+from .errors import Conflict, NotFound, TrainerError
+from .routes_common import answer, refused
+from .routes_runs import Strict, run_view
+
+router = APIRouter()
+RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
+CHECKPOINT_FIELDS = ("id", "step", "identity_score")
+FACE_MODELS = ("face_detector", "face_embedder")
+PNG = "image/png"
+
+
+class Choice(Strict):
+    checkpoint_id: str
+    name: str
+
+
+def checkpoint_view(row):
+    return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": runs.samples_of(row)}
+
+
+def result(user, run_id):
+    run = runs.get(user, run_id)
+    if run["state"] not in RESULT_STATES:
+        raise Conflict("run_not_finished", "This run has not finished training yet.")
+    return {**run_view(run), "checkpoints": [checkpoint_view(row) for row in runs.checkpoints_of(run_id)]}
+
+
+def scored(user, run_id):
+    from src.plugin_api import media
+
+    result(user, run_id)
+    available = all(getattr(media, name)()["available"] for name in FACE_MODELS)
+    if available:
+        identity.score(run_id, media.detect_faces, media.embed_faces)
+    return {**result(user, run_id), "identity_available": available}
+
+
+def exported(user, run_id, choice):
+    outcome = export.export(user, run_id, choice.checkpoint_id, choice.name)
+    monitor.publish(outcome)
+    return {**run_view(outcome), **{name: outcome[name] for name in (export.FILE, export.TAGGED)}}
+
+
+def sample_file(user, run_id, name):
+    runs.get(user, run_id)
+    path = identity.samples_folder(run_id) / name
+    if Path(name).name != name or not path.is_file():
+        raise NotFound("sample_not_found", "This sample does not exist.")
+    return path
+
+
+@router.get("/runs/{run_id}/result")
+def read_result(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: result(user, run_id))
+
+
+@router.post("/runs/{run_id}/scores")
+async def score_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: scored(user, run_id))
+
+
+@router.post("/runs/{run_id}/export")
+async def export_run(run_id: str, choice: Choice, user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: exported(user, run_id, choice))
+
+
+@router.get("/runs/{run_id}/samples/{name}")
+def read_sample(run_id: str, name: str, user: User = Depends(get_current_active_user)):
+    try:
+        path = sample_file(user, run_id, name)
+    except TrainerError as error:
+        raise refused(error) from None
+    return FileResponse(path, media_type=PNG)
+
+
+@router.get("/runs/{run_id}/purge")
+def read_purge(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: purge.estimate(user, run_id))
+
+
+@router.post("/runs/{run_id}/purge")
+async def purge_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: purge.purge(user, run_id))
