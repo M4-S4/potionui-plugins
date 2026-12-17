@@ -1,0 +1,279 @@
+import pytest
+import torch
+from torch import nn
+
+from engine.errors import EngineError
+from engine.lora import FusedQkvLora, LoraLinear, Target, inject
+
+IN_FEATURES = 6
+OUT_FEATURES = 5
+DIM = 4
+RANK = 3
+ALPHA = 6.0
+SCALE = ALPHA / RANK
+
+
+class OpaqueMap(nn.Module):
+    def __init__(self, in_features, out_features, seed):
+        super().__init__()
+        generator = torch.Generator().manual_seed(seed)
+        self.register_buffer("matrix", torch.randn(out_features, in_features, generator=generator))
+
+    def forward(self, x):
+        return x @ self.matrix.T
+
+
+class Toy(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.attention = nn.ModuleDict({"qkv": nn.Linear(IN_FEATURES, 3 * DIM)})
+        self.proj = nn.Linear(3 * DIM, IN_FEATURES)
+        self.layers = nn.ModuleList([nn.Linear(IN_FEATURES, IN_FEATURES), nn.Linear(IN_FEATURES, OUT_FEATURES)])
+
+    def forward(self, x):
+        hidden = self.proj(self.attention["qkv"](x))
+        return self.layers[1](self.layers[0](hidden))
+
+
+def toy_targets(toy):
+    return [
+        Target(toy.attention, "qkv", "fused_qkv", IN_FEATURES, 3 * DIM, ("attn.to_q", "attn.to_k", "attn.to_v")),
+        Target(toy, "proj", "linear", 3 * DIM, IN_FEATURES, ("attn.proj",)),
+        Target(toy.layers, "1", "linear", IN_FEATURES, OUT_FEATURES, ("layers.1",)),
+    ]
+
+
+def make_toy(seed=0):
+    torch.manual_seed(seed)
+    return Toy()
+
+
+def make_input(seed=1, features=IN_FEATURES):
+    return torch.randn(2, 7, features, generator=torch.Generator().manual_seed(seed))
+
+
+def make_wrappers(base_factory=None):
+    linear_base = base_factory(IN_FEATURES, OUT_FEATURES) if base_factory else nn.Linear(IN_FEATURES, OUT_FEATURES)
+    fused_base = base_factory(IN_FEATURES, 3 * DIM) if base_factory else nn.Linear(IN_FEATURES, 3 * DIM)
+    return [
+        LoraLinear(linear_base, IN_FEATURES, OUT_FEATURES, RANK, ALPHA),
+        FusedQkvLora(fused_base, IN_FEATURES, DIM, RANK, ALPHA),
+    ]
+
+
+def pairs_of(wrapper):
+    if isinstance(wrapper, FusedQkvLora):
+        return [wrapper.q, wrapper.k, wrapper.v]
+    return [wrapper]
+
+
+def fill_up(wrapper, seed=2):
+    generator = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for pair in pairs_of(wrapper):
+            pair.up.weight.copy_(torch.randn(pair.up.weight.shape, generator=generator))
+
+
+def expected_output(wrapper, x):
+    delta = torch.cat([pair.up(pair.down(x)) for pair in pairs_of(wrapper)], dim=-1)
+    return wrapper.base(x) + SCALE * delta
+
+
+def test_a_fresh_wrapper_returns_exactly_the_output_of_its_base():
+    x = make_input()
+    for wrapper in make_wrappers():
+        torch.testing.assert_close(wrapper(x), wrapper.base(x), rtol=0, atol=0)
+
+
+def test_a_wrapper_adds_the_scaled_product_of_up_and_down_to_the_base_output():
+    x = make_input()
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        with torch.no_grad():
+            torch.testing.assert_close(wrapper(x), expected_output(wrapper, x))
+
+
+def test_backward_trains_up_first_then_both_and_never_touches_the_base():
+    x = make_input()
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    toy(x).square().sum().backward()
+    for wrapper in (toy.attention["qkv"], toy.proj, toy.layers[1]):
+        for pair in pairs_of(wrapper):
+            assert pair.up.weight.grad.abs().sum() > 0
+            assert pair.down.weight.grad.abs().sum() == 0
+        for parameter in wrapper.base.parameters():
+            assert parameter.requires_grad is False
+            assert parameter.grad is None
+        fill_up(wrapper)
+    for parameter in injection.parameters():
+        parameter.grad = None
+    toy(x).square().sum().backward()
+    for parameter in injection.parameters():
+        assert torch.isfinite(parameter.grad).all()
+        assert parameter.grad.abs().sum() > 0
+
+
+def test_a_bfloat16_base_keeps_its_dtype_with_and_without_autocast_while_lora_stays_float32():
+    for wrapper in make_wrappers():
+        wrapper.base.to(torch.bfloat16)
+        fill_up(wrapper)
+        assert wrapper(make_input().to(torch.bfloat16)).dtype == torch.bfloat16
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            assert wrapper(make_input()).dtype == torch.bfloat16
+        for pair in pairs_of(wrapper):
+            assert pair.down.weight.dtype == torch.float32
+            assert pair.up.weight.dtype == torch.float32
+
+
+def test_changing_only_pair_k_of_a_fused_wrapper_changes_only_the_k_slice():
+    x = make_input()
+    wrapper = make_wrappers()[1]
+    fill_up(wrapper)
+    with torch.no_grad():
+        before = wrapper(x)
+        wrapper.k.up.weight.add_(1.0)
+        after = wrapper(x)
+    torch.testing.assert_close(after[..., :DIM], before[..., :DIM], rtol=0, atol=0)
+    torch.testing.assert_close(after[..., 2 * DIM :], before[..., 2 * DIM :], rtol=0, atol=0)
+    assert not torch.equal(after[..., DIM : 2 * DIM], before[..., DIM : 2 * DIM])
+    for pair in pairs_of(wrapper):
+        assert pair.down.weight.shape == (RANK, IN_FEATURES)
+        assert pair.up.weight.shape == (DIM, RANK)
+
+
+def test_inject_exports_exactly_down_up_and_alpha_for_every_stem_as_detached_cpu_float32():
+    toy = make_toy()
+    state = inject(toy_targets(toy), RANK, ALPHA).state_dict()
+    shapes = {
+        "attn.to_q": (IN_FEATURES, DIM),
+        "attn.to_k": (IN_FEATURES, DIM),
+        "attn.to_v": (IN_FEATURES, DIM),
+        "attn.proj": (3 * DIM, IN_FEATURES),
+        "layers.1": (IN_FEATURES, OUT_FEATURES),
+    }
+    expected_keys = {f"{stem}.{suffix}" for stem in shapes for suffix in ("lora_down.weight", "lora_up.weight", "alpha")}
+    assert set(state) == expected_keys
+    for stem, (in_features, out_features) in shapes.items():
+        assert state[f"{stem}.lora_down.weight"].shape == (RANK, in_features)
+        assert state[f"{stem}.lora_up.weight"].shape == (out_features, RANK)
+        assert state[f"{stem}.alpha"].shape == ()
+        assert state[f"{stem}.alpha"].item() == ALPHA
+    for tensor in state.values():
+        assert tensor.dtype == torch.float32
+        assert tensor.device.type == "cpu"
+        assert tensor.requires_grad is False
+    assert isinstance(toy.attention["qkv"], FusedQkvLora)
+    assert isinstance(toy.proj, LoraLinear)
+    assert isinstance(toy.layers[1], LoraLinear)
+
+
+def test_the_exported_state_is_a_copy_that_does_not_follow_later_training():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    state = injection.state_dict()
+    fill_up(toy.proj)
+    assert torch.equal(state["attn.proj.lora_up.weight"], torch.zeros(IN_FEATURES, RANK))
+
+
+def test_a_saved_state_loaded_into_a_fresh_identical_model_gives_the_same_outputs():
+    x = make_input()
+    trained = make_toy()
+    injection = inject(toy_targets(trained), RANK, ALPHA)
+    for wrapper in (trained.attention["qkv"], trained.proj, trained.layers[1]):
+        fill_up(wrapper)
+    fresh = make_toy()
+    torch.manual_seed(99)
+    inject(toy_targets(fresh), RANK, ALPHA).load_state_dict(injection.state_dict())
+    with torch.no_grad():
+        torch.testing.assert_close(fresh(x), trained(x), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        (lambda state: state.pop("attn.to_k.lora_up.weight"), "attn.to_k.lora_up.weight"),
+        (lambda state: state.update({"attn.to_k.lora_mid.weight": torch.zeros(1)}), "attn.to_k.lora_mid.weight"),
+        (lambda state: state.update({"layers.1.lora_down.weight": torch.zeros(RANK + 1, IN_FEATURES)}), "layers.1.lora_down.weight"),
+        (lambda state: state.update({"attn.proj.alpha": torch.tensor(ALPHA + 1.0)}), "attn.proj.alpha"),
+    ],
+    ids=["missing", "unexpected", "wrong_shape", "other_alpha"],
+)
+def test_a_strict_load_refuses_a_bad_state_naming_the_key_and_loads_nothing(change, key):
+    source = make_toy()
+    source_injection = inject(toy_targets(source), RANK, ALPHA)
+    for wrapper in (source.attention["qkv"], source.proj, source.layers[1]):
+        fill_up(wrapper)
+    state = source_injection.state_dict()
+    change(state)
+    target = make_toy()
+    target_injection = inject(toy_targets(target), RANK, ALPHA)
+    before = target_injection.state_dict()
+    with pytest.raises(EngineError) as raised:
+        target_injection.load_state_dict(state)
+    assert raised.value.error_class == "weights"
+    assert key in raised.value.message
+    after = target_injection.state_dict()
+    for name, tensor in before.items():
+        assert torch.equal(after[name], tensor)
+
+
+def test_remove_puts_every_original_child_back_and_can_be_called_twice():
+    x = make_input()
+    toy = make_toy()
+    originals = (toy.attention["qkv"], toy.proj, toy.layers[1])
+    with torch.no_grad():
+        reference = toy(x)
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for wrapper in (toy.attention["qkv"], toy.proj, toy.layers[1]):
+        fill_up(wrapper)
+    injection.remove()
+    injection.remove()
+    assert all(restored is original for restored, original in zip((toy.attention["qkv"], toy.proj, toy.layers[1]), originals))
+    with torch.no_grad():
+        torch.testing.assert_close(toy(x), reference, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    "bad_target",
+    [
+        lambda toy: Target(toy.layers, "0", "linear", IN_FEATURES, IN_FEATURES, ("attn.proj",)),
+        lambda toy: Target(toy.layers, "0", "conv", IN_FEATURES, IN_FEATURES, ("layers.0",)),
+        lambda toy: Target(toy.layers, "0", "fused_qkv", IN_FEATURES, 3 * DIM + 1, ("a", "b", "c")),
+    ],
+    ids=["duplicate_stem", "unknown_kind", "fused_not_multiple_of_three"],
+)
+def test_inject_refuses_a_bad_target_and_replaces_nothing(bad_target):
+    toy = make_toy()
+    originals = (toy.attention["qkv"], toy.proj, toy.layers[0], toy.layers[1])
+    with pytest.raises(ValueError):
+        inject([*toy_targets(toy), bad_target(toy)], RANK, ALPHA)
+    assert all(
+        current is original
+        for current, original in zip((toy.attention["qkv"], toy.proj, toy.layers[0], toy.layers[1]), originals)
+    )
+
+
+def test_both_wrappers_work_around_an_opaque_base_without_a_weight():
+    x = make_input()
+    for wrapper in make_wrappers(lambda in_features, out_features: OpaqueMap(in_features, out_features, seed=5)):
+        assert not hasattr(wrapper.base, "weight")
+        torch.testing.assert_close(wrapper(x), wrapper.base(x), rtol=0, atol=0)
+        fill_up(wrapper)
+        with torch.no_grad():
+            torch.testing.assert_close(wrapper(x), expected_output(wrapper, x))
+        wrapper(x).sum().backward()
+        assert all(pair.up.weight.grad is not None for pair in pairs_of(wrapper))
+
+
+def test_inject_and_to_place_only_the_lora_parameters_on_the_requested_device():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA, device="meta")
+    assert len(injection.parameters()) == 10
+    assert all(parameter.device.type == "meta" for parameter in injection.parameters())
+    assert toy.proj.base.weight.device.type == "cpu"
+    other = make_toy()
+    moved = inject(toy_targets(other), RANK, ALPHA)
+    moved.to("meta")
+    assert all(parameter.device.type == "meta" for parameter in moved.parameters())
+    assert other.proj.base.weight.device.type == "cpu"

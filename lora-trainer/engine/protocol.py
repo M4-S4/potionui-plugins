@@ -1,0 +1,144 @@
+import json
+import math
+import os
+import tempfile
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from engine.errors import EngineError
+
+EVENT_TYPES = ("started", "phase", "progress", "sample", "checkpoint", "released", "warning", "error", "finished")
+PHASES = ("caching_text", "caching_latents", "training", "sampling", "exporting")
+COMMANDS = ("stop", "yield", "checkpoint")
+RESERVED_FIELDS = ("type", "ts")
+EVENTS_FILE = "events.jsonl"
+STATE_FILE = "state.json"
+CONTROL_DIR = "control"
+ENCODING = "utf-8"
+NEWLINE = b"\n"
+REPLACE_ATTEMPTS = 21
+REPLACE_DELAY = 0.05
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").removesuffix("+00:00") + "Z"
+
+
+def finite(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [finite(item) for item in value]
+    return value
+
+
+class EventWriter:
+    def __init__(self, run_dir):
+        self.path = Path(run_dir) / EVENTS_FILE
+        self.lock = threading.Lock()
+
+    def emit(self, event_type, **fields):
+        if event_type not in EVENT_TYPES:
+            raise ValueError(f"unknown event type {event_type!r}")
+        for name in RESERVED_FIELDS:
+            if name in fields:
+                raise ValueError(f"field {name!r} is reserved")
+        event = {"type": event_type, "ts": utc_now(), **finite(fields)}
+        line = json.dumps(event, allow_nan=False).encode(ENCODING) + NEWLINE
+        with self.lock, open(self.path, "ab") as handle:
+            handle.write(line)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return event
+
+
+class EventReader:
+    def __init__(self, run_dir, offset=0):
+        self.path = Path(run_dir) / EVENTS_FILE
+        self.offset = offset
+
+    def read(self):
+        try:
+            with open(self.path, "rb") as handle:
+                handle.seek(self.offset)
+                data = handle.read()
+        except FileNotFoundError:
+            return []
+        end = data.rfind(NEWLINE) + 1
+        events = []
+        position = self.offset
+        for line in data[:end].splitlines(keepends=True):
+            try:
+                events.append(json.loads(line))
+            except ValueError as error:
+                raise EngineError(
+                    "internal",
+                    f"event line at byte offset {position} is not valid JSON",
+                    {"offset": position, "reason": str(error)},
+                ) from error
+            position += len(line)
+        self.offset += end
+        return events
+
+
+class Control:
+    def __init__(self, run_dir):
+        self.directory = Path(run_dir) / CONTROL_DIR
+
+    def request(self, command):
+        if command not in COMMANDS:
+            raise ValueError(f"unknown command {command!r}")
+        self.directory.mkdir(parents=True, exist_ok=True)
+        (self.directory / command).touch()
+
+    def poll(self):
+        pending = []
+        for command in COMMANDS:
+            try:
+                (self.directory / command).unlink()
+            except FileNotFoundError:
+                continue
+            pending.append(command)
+        return tuple(pending)
+
+
+def replace_with_retry(source, target):
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(REPLACE_DELAY)
+
+
+class Heartbeat:
+    def __init__(self, run_dir):
+        self.directory = Path(run_dir)
+        self.path = self.directory / STATE_FILE
+
+    def beat(self, phase, step):
+        state = {"pid": os.getpid(), "phase": phase, "step": step, "updated_at": utc_now()}
+        handle, temporary = tempfile.mkstemp(prefix=STATE_FILE + ".", suffix=".tmp", dir=self.directory)
+        try:
+            with os.fdopen(handle, "w", encoding=ENCODING) as stream:
+                json.dump(state, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            replace_with_retry(temporary, self.path)
+        except BaseException:
+            os.unlink(temporary)
+            raise
+
+
+def read_state(run_dir):
+    try:
+        text = (Path(run_dir) / STATE_FILE).read_text(encoding=ENCODING)
+    except FileNotFoundError:
+        return None
+    return json.loads(text)
