@@ -1,0 +1,8 @@
+id: "lora-trainer"
+name: "LoRA Trainer"
+version: "0.0.1"
+description: "Train a LoRA from your own images on this server (in development, nothing to use yet)"
+author: "M4-S4"
+license: "GPL-3.0"
+type: "backend-only"
+category: "tools"

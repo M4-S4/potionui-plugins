@@ -4,7 +4,7 @@ This page is for the people who develop, test and release the plugins of this re
 
 This repository holds one folder per plugin, a catalogue (`plugins.json`) that lists them with their releases, a CI that tests them against a pinned PotionUI core, and a GitHub release for each plugin version.
 
-Video Producer is developed in the M4-S4/PotionUI fork and imported here (see [Following the fork](#following-the-fork)); its page ships its own stylesheet (see [Tailwind classes](#tailwind-classes)). Preset Editor is developed here; [its notes](../preset-editor/docs/development.md#what-is-left-to-do) list what is left to do. Media Converter is developed here as well; it adds tools and no page, so it has no frontend and no dist.
+Video Producer is developed in the M4-S4/PotionUI fork and imported here (see [Following the fork](#following-the-fork)); its page ships its own stylesheet (see [Tailwind classes](#tailwind-classes)). Preset Editor is developed here; [its notes](../preset-editor/docs/development.md#what-is-left-to-do) list what is left to do. Media Converter is developed here as well; it adds tools and no page, so it has no frontend and no dist. LoRA Trainer is in development here: it is not in the catalogue and has no release yet.
 
 `dev/archive/` holds the older copies of `model-browser` and `deepseek-provider`, with their core-side tests and the design variants of Model Browser. Both plugins now live upstream, reworked, in PotionUI/PotionUI (`content/plugins/marketplace/`): install them from PotionUI itself. Nothing in `dev/archive/` is in the catalogue, the CI or the scripts' scope.
 
@@ -30,6 +30,8 @@ Every text file is stored with LF line endings (`.gitattributes`), whatever `cor
 ## The pinned core
 
 `dev/core.ref` holds the PotionUI commit that the CI and the releases check out from the official repository, PotionUI/PotionUI. Every core change that Video Producer needs is merged there, so it is a commit of its `master` branch: today the commit that the tag `v0.3.0` of release 0.3.0 names. Each catalogue entry states the PotionUI version it needs in `requires.core` (see [Catalogue](#catalogue)).
+
+An entry of the CI matrix can name another core commit in `core-ref`, and its job checks out that one instead. LoRA Trainer needs PotionUI 0.4.0, so its entry names the commit of that release; the other plugins and the releases stay on `dev/core.ref`.
 
 ## Day-to-day work
 
@@ -102,10 +104,10 @@ and commit `plugins.json`. The command checks the zip (name, manifest version, d
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest`. Its `hygiene` job needs no core: it runs `dev/scripts/check-public-hygiene.py` on every tracked file, then the check's self-tests. Its `audit` job runs the tests of `dev/audit/` on Ubuntu and Windows. Next to them runs one job per plugin of its matrix (`video-producer`, `preset-editor`, `media-convert`; each entry names the plugin's core-side test files and Node test globs, both empty for Media Converter, and says whether the plugin builds a dist). Each of these jobs:
+`.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest`. Its `hygiene` job needs no core: it runs `dev/scripts/check-public-hygiene.py` on every tracked file, then the check's self-tests. Its `audit` job runs the tests of `dev/audit/` on Ubuntu and Windows. Next to them runs one job per plugin of its matrix (`video-producer`, `preset-editor`, `media-convert`, `lora-trainer`; each entry names the plugin's core-side test files and Node test globs, both empty for Media Converter, and says whether the plugin builds a dist; an entry may also name its own core commit in `core-ref`, see [The pinned core](#the-pinned-core)). Each of these jobs:
 
 1. checks the catalogue;
-2. checks out PotionUI/PotionUI at `dev/core.ref`, installs Python 3.12 with the core's `requirements-ci.txt` (CPU-only torch) as the core's own `backend-tests.yml` does, and Node 24 with `npm ci` in `content/plugins/` and in `frontend/`, whose packages compile the stylesheet a plugin page ships;
+2. checks out PotionUI/PotionUI at `dev/core.ref`, or at the `core-ref` of its matrix entry, installs Python 3.12 with the core's `requirements-ci.txt` (CPU-only torch) as the core's own `backend-tests.yml` does, and Node 24 with `npm ci` in `content/plugins/` and in `frontend/`, whose packages compile the stylesheet a plugin page ships;
 3. copies its plugin into `content/plugins/local/` of the core with `dev/scripts/sync-plugins.ps1`, puts this repository's copy in place of the core's own `content/plugins/marketplace/<id>/` when the core has one (the fork's core has Video Producer there; PotionUI/PotionUI has none of the three plugins), and puts the plugin's core-side tests from `dev/core-tests/<id>/` in place of the core's copies in `tests/plugins/marketplace/`;
 4. builds the dist and publishes it as the `<id>-dist` artifact of the run; Media Converter has no frontend, so its job builds nothing and publishes no dist;
 5. runs the plugin's pytest suite and its core-side tests with the markers of the core's CI (`not requires_gpu and not requires_models and not gc_sensitive`), and its Node tests (`frontend/src/i18n/*.test.js` and `frontend/src/lib/*.test.js` for Video Producer, `frontend/src/lib/*.test.js` for Preset Editor; Media Converter has neither core-side tests nor Node tests).

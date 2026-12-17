@@ -91,9 +91,16 @@ jobs:
             core-tests: ""
             node-tests: ""
             dist: false
+          - id: lora-trainer
+            name: LoRA Trainer
+            core-tests: test_lora_trainer_*.py
+            node-tests: ""
+            dist: false
+            core-ref: 9a8cb8d40acdcddedb32c608c4db8436a7a7affb
     env:
       PLUGIN_ID: ${{ matrix.id }}
       CORE_TESTS: ${{ matrix.core-tests }}
+      CORE_REF: ${{ matrix.core-ref }}
     steps:
       - name: Check out this repository
         uses: actions/checkout@v4
@@ -102,7 +109,7 @@ jobs:
 
       - name: Read the pinned core
         id: core
-        run: echo "ref=$(tr -d '[:space:]' < plugins/dev/core.ref)" >> "$GITHUB_OUTPUT"
+        run: echo "ref=${CORE_REF:-$(tr -d '[:space:]' < plugins/dev/core.ref)}" >> "$GITHUB_OUTPUT"
 
       - name: Check out the core
         uses: actions/checkout@v4
