@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from engine.errors import EngineError
+from .errors import EngineError
 
 LORA_DTYPE = torch.float32
 KAIMING_A = math.sqrt(5)

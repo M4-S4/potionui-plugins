@@ -5,8 +5,8 @@ from pathlib import Path
 
 import yaml
 
-from engine import CONFIG_SCHEMA
-from engine.errors import EngineError
+from . import CONFIG_SCHEMA
+from .errors import EngineError
 
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 ABSOLUTE_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]|\\\\[^\\/]")

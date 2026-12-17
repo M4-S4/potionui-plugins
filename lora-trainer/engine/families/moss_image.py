@@ -3,13 +3,13 @@ import inspect
 import torch
 from torch import nn
 
-from engine import ENGINE_VERSION
-from engine.config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
-from engine.core_versions import VALIDATED_CORE_VERSIONS
-from engine.errors import EngineError
-from engine.families import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
-from engine.lora import KIND_FUSED_QKV, KIND_LINEAR, Target
-from engine.noise import sample_sigmas
+from .. import ENGINE_VERSION
+from ..config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
+from ..core_versions import VALIDATED_CORE_VERSIONS
+from ..errors import EngineError
+from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
+from ..noise import sample_sigmas
+from . import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
 
 ARCHITECTURE = "moss-image-base"
 STEM_PREFIX = "lora_unet_layers"
@@ -107,12 +107,12 @@ class MossImageAdapter(FamilyAdapter):
     load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
 
     def accepts(self, path):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.accepts(path)
 
     def layout(self, path):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         denoiser_format, widths = moss_image_io.layout(path)
         return Layout(denoiser_format, tuple(
@@ -120,42 +120,42 @@ class MossImageAdapter(FamilyAdapter):
         ))
 
     def load_text_encoder(self, path):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.load_text_encoder(path)
 
     def encode_captions(self, encoder, texts):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return Conditioning(*moss_image_io.encode_captions(encoder, texts))
 
     def load_vae(self, path):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.load_vae(path)
 
     def encode_images(self, vae, pixels):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.encode_images(vae, pixels)
 
     def decode(self, vae, latents):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.decode(vae, latents)
 
     def load_denoiser(self, path):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.load_denoiser(path)
 
     def move(self, component, device):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.move(component, device)
 
     def latent_shape(self, module, batch, height, width):
-        from engine.families import moss_image_io
+        from . import moss_image_io
 
         return moss_image_io.latent_shape(module.cfg.in_channels, batch, height, width)
 

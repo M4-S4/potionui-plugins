@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from torch import Tensor
 
-from engine.errors import EngineError
+from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
 REQUIRED_ATTRIBUTES = (

@@ -2,7 +2,7 @@ import math
 
 import torch
 
-from engine.errors import EngineError
+from .errors import EngineError
 
 
 def _adamw(parameters, cfg):

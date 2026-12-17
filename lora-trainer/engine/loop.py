@@ -9,15 +9,15 @@ from pathlib import Path
 
 import torch
 
-from engine import ENGINE_VERSION, checkpoint, memory, optim
-from engine.cache import TensorCache, fingerprint
-from engine.config import load_config
-from engine.data import epoch_batches, load_pixels, read_dataset
-from engine.errors import EngineError, classify
-from engine.families import Conditioning, get
-from engine.lora import inject
-from engine.protocol import CHECKPOINT, DONE, FAILED, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat
-from engine.sampling import denoise, sample_side, write_png
+from . import ENGINE_VERSION, checkpoint, memory, optim
+from .cache import TensorCache, fingerprint
+from .config import load_config
+from .data import epoch_batches, load_pixels, read_dataset
+from .errors import EngineError, classify
+from .families import Conditioning, get
+from .lora import inject
+from .protocol import CHECKPOINT, DONE, FAILED, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat
+from .sampling import denoise, sample_side, write_png
 
 CONFIG_FILE = "config.yaml"
 LOG_FILE = "engine.log"

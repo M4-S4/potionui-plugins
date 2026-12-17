@@ -5,9 +5,9 @@ from pathlib import Path
 
 import torch
 
-from engine.config import BF16 as BF16_FORMAT
-from engine.config import INT8_CONVROT
-from engine.errors import EngineError
+from ..config import BF16 as BF16_FORMAT
+from ..config import INT8_CONVROT
+from ..errors import EngineError
 
 HEADER_SIZE_BYTES = 8
 METADATA_KEY = "__metadata__"

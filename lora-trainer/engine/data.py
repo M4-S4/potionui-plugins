@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import torch
 from PIL import Image, ImageOps
 
-from engine.errors import EngineError
+from .errors import EngineError
 
 CAPTIONS_FILE = "captions.json"
 SCHEMA = 1

@@ -1,4 +1,5 @@
 import asyncio
+import importlib
 import shutil
 import sys
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,8 @@ from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT
 PACKAGE = PLUGIN_ID.replace("-", "_")
 STATUS_URL = f"/api/plugins/{PLUGIN_ID}/status"
 RUNS_URL = f"/api/plugins/{PLUGIN_ID}/runs"
+BASE_MODELS_URL = f"/api/plugins/{PLUGIN_ID}/base-models"
+FAMILY = "moss_image"
 SOCKET_PATH = f"/ws/plugins/{PLUGIN_ID}"
 BEFORE_START = "generation.before_start"
 LOCAL_BACKEND = {"id": "native-1", "execution_device": "this_host_gpu", "vram_free_gb": 11.0, "vram_total_gb": 12.0}
@@ -150,6 +153,23 @@ def test_the_mounted_routes_list_no_run_for_a_signed_in_user_and_the_socket_is_m
     assert response.status_code == 200, response.text
     assert response.json() == {"success": True, "data": []}
     assert SOCKET_PATH in {getattr(route, "path", None) for route in server.app.router.routes}
+
+
+def test_the_mounted_route_answers_for_the_family_the_engine_the_core_loaded_knows(server):
+    with TestClient(server.app) as client:
+        response = client.post(BASE_MODELS_URL, json={"model_ids": []})
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["data"]["family"], response.json()["data"]["models"]) == (FAMILY, [])
+
+
+def test_the_engine_the_core_loaded_raises_the_errors_the_backend_of_the_plugin_catches(server):
+    families = importlib.import_module(f"{PACKAGE}.engine.families")
+    errors = importlib.import_module(f"{PACKAGE}.engine.errors")
+
+    assert families.get(FAMILY).family == FAMILY
+    with pytest.raises(errors.EngineError):
+        families.get("unknown")
 
 
 def test_the_core_calls_the_plugin_before_a_local_generation_and_waits_for_the_card_it_asked_for(server, monkeypatch):

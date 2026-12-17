@@ -1,7 +1,7 @@
 import argparse
 import sys
 
-from engine.loop import main
+from .loop import main
 
 parser = argparse.ArgumentParser(prog="engine")
 parser.add_argument("--run-dir", required=True)

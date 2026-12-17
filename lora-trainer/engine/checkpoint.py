@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file, save_file
 
-from engine.errors import EngineError
+from .errors import EngineError
 
 CHECKPOINTS_DIR = "checkpoints"
 STEP_PREFIX = "step-"
