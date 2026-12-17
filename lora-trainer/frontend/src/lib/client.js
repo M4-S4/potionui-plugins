@@ -1,0 +1,84 @@
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const MODEL_PAGE = 500;
+const CODE_BY_STATUS = { 401: 'unauthorized', 403: 'forbidden', 404: 'not_found' };
+const FALLBACK_CODE = 'request_failed';
+const REFUSED = 'The server refused the request';
+const SERVER_FAILED = 'The server could not complete the request';
+const NO_API = { code: 'no_api', message: 'The page has no connection to the server', status: 0 };
+const NETWORK = { code: 'network_error', message: 'Could not reach the server', status: 0 };
+const UNEXPECTED = { code: 'invalid_response', message: 'Unexpected response from the server' };
+
+function isObject(value) {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function text(value) {
+	return typeof value === 'string' ? value : '';
+}
+
+function statusCode(status) {
+	return CODE_BY_STATUS[status] ?? FALLBACK_CODE;
+}
+
+function statusMessage(status) {
+	return status >= 500 ? SERVER_FAILED : REFUSED;
+}
+
+export function normalizeError(body, status) {
+	const detail = isObject(body) ? body.detail : undefined;
+	if (Array.isArray(detail)) {
+		const message = detail.map((entry) => text(entry?.msg)).filter(Boolean).join('; ');
+		return { code: 'invalid_request', message: message || statusMessage(status), status };
+	}
+	if (typeof detail === 'string') {
+		return { code: statusCode(status), message: detail || statusMessage(status), status };
+	}
+	const fields = isObject(detail) ? detail : isObject(body) ? body : {};
+	return { code: text(fields.error) || statusCode(status), message: text(fields.message) || statusMessage(status), status };
+}
+
+async function exchange(fetcher, path, method, body) {
+	if (typeof fetcher !== 'function') return { ok: false, error: NO_API };
+	const init = body === undefined ? { method } : { method, headers: JSON_HEADERS, body: JSON.stringify(body) };
+	let response;
+	try {
+		response = await fetcher(path, init);
+	} catch {
+		return { ok: false, error: NETWORK };
+	}
+	const payload = await response.json().catch(() => null);
+	if (!response.ok) return { ok: false, error: normalizeError(payload, response.status) };
+	if (!isObject(payload) || payload.success !== true) return { ok: false, error: { ...UNEXPECTED, status: response.status } };
+	return { ok: true, data: payload.data ?? null };
+}
+
+function plugin(api, method, path, body) {
+	return exchange(api?.fetchRaw, path, method, body);
+}
+
+function app(api, path) {
+	return exchange(api?.fetchRawFromApp, path, 'GET');
+}
+
+const segment = (value) => encodeURIComponent(String(value));
+const datasetPath = (id) => `/datasets/${segment(id)}`;
+const itemPath = (id) => `/items/${segment(id)}`;
+
+export const getStatus = (api) => plugin(api, 'GET', '/status');
+export const listDatasets = (api) => plugin(api, 'GET', '/datasets');
+export const createDataset = (api, fields) => plugin(api, 'POST', '/datasets', fields);
+export const getDataset = (api, id) => plugin(api, 'GET', datasetPath(id));
+export const renameDataset = (api, id, name) => plugin(api, 'PATCH', datasetPath(id), { name });
+export const deleteDataset = (api, id) => plugin(api, 'DELETE', datasetPath(id));
+export const listItems = (api, id) => plugin(api, 'GET', `${datasetPath(id)}/items`);
+export const addItems = (api, id, refs) => plugin(api, 'POST', `${datasetPath(id)}/items`, { refs });
+export const setCaption = (api, id, caption) => plugin(api, 'PATCH', itemPath(id), { caption });
+export const setItemState = (api, id, state) => plugin(api, 'PATCH', itemPath(id), { state });
+export const removeItem = (api, id) => plugin(api, 'DELETE', itemPath(id));
+export const getCaptionWriter = (api) => plugin(api, 'GET', '/captions/writer');
+export const getCaptionJob = (api, id) => plugin(api, 'GET', `${datasetPath(id)}/captions`);
+export const startCaptions = (api, id) => plugin(api, 'POST', `${datasetPath(id)}/captions`);
+export const cancelCaptions = (api, id) => plugin(api, 'DELETE', `${datasetPath(id)}/captions`);
+export const runPreflight = (api, id, plan) => plugin(api, 'POST', `${datasetPath(id)}/preflight`, plan);
+export const listModels = (api, type) => app(api, `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false`);
+export const getLibraryItem = (api, id) => app(api, `/api/library/items/${segment(id)}`);

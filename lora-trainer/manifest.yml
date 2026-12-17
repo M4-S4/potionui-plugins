@@ -4,11 +4,21 @@ version: "0.0.1"
 description: "Train a LoRA from your own images on this server (in development, nothing to use yet)"
 author: "M4-S4"
 license: "GPL-3.0"
-type: "backend-only"
+type: "full-stack"
 category: "tools"
 
 api:
   module: "backend/api.py"
+
+pages:
+  - route: "lora-trainer"
+    component: "LoraTrainerPage.js"
+    label: "LoRA Trainer"
+sidebar:
+  - label: "LoRA Trainer"
+    route: "lora-trainer"
+    icon: "M12 3l8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 17l8 4 8-4"
+    order: 80
 
 hooks:
   backend:

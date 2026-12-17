@@ -24,10 +24,22 @@ def test_the_manifest_names_the_plugin_and_its_version():
     assert MANIFEST["license"] == "GPL-3.0"
 
 
-def test_the_plugin_is_a_server_side_tool_with_no_page_yet():
-    assert MANIFEST["type"] == "backend-only"
+def test_the_plugin_is_a_tool_with_a_server_side_and_a_page():
+    assert MANIFEST["type"] == "full-stack"
     assert MANIFEST["category"] == "tools"
-    assert "pages" not in MANIFEST and "sidebar" not in MANIFEST
+
+
+def test_the_plugin_declares_one_page_named_after_it():
+    assert MANIFEST["pages"] == [{"route": PLUGIN_ID, "component": "LoraTrainerPage.js", "label": "LoRA Trainer"}]
+
+
+def test_the_sidebar_opens_the_page_for_every_user_and_lets_the_page_refuse():
+    [item] = MANIFEST["sidebar"]
+
+    assert item["route"] == MANIFEST["pages"][0]["route"]
+    assert item["label"] == "LoRA Trainer"
+    assert item["icon"].strip()
+    assert "require_role" not in item
 
 
 def test_the_manifest_points_at_the_module_that_holds_the_routes_of_the_plugin():

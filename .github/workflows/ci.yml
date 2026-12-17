@@ -94,8 +94,8 @@ jobs:
           - id: lora-trainer
             name: LoRA Trainer
             core-tests: test_lora_trainer_*.py
-            node-tests: ""
-            dist: false
+            node-tests: "'frontend/src/lib/*.test.js'"
+            dist: true
             core-ref: 9a8cb8d40acdcddedb32c608c4db8436a7a7affb
     env:
       PLUGIN_ID: ${{ matrix.id }}
