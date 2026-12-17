@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_access
 
-from . import PLUGIN_ID, PLUGIN_VERSION, access, compat
+from . import PLUGIN_ID, PLUGIN_VERSION, access, compat, routes_datasets
 
 router = APIRouter(
     prefix=f"/api/plugins/{PLUGIN_ID}",
@@ -25,3 +25,6 @@ async def status(request: Request, current_user: User = Depends(get_current_acti
             "training": {"available": training.available, "reason": training.reason, "families": list(training.families)},
         },
     }
+
+
+router.include_router(routes_datasets.router)

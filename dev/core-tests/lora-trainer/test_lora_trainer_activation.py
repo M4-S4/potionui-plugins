@@ -118,3 +118,14 @@ def test_the_stored_administrator_switch_opens_training_on_a_core_version_that_w
     PluginRepository().set_plugin_setting(PLUGIN_ID, "force_unvalidated_core", "true")
 
     assert status(server)["training"]["available"] is True
+
+
+def test_a_dataset_is_created_and_listed_through_the_mounted_routes_on_the_tables_the_boot_created(server):
+    fields = {"name": "Portraits", "recipe": "character", "trigger_word": "zxq", "class_word": "woman"}
+    with TestClient(server.app) as client:
+        created = client.post(f"/api/plugins/{PLUGIN_ID}/datasets", json=fields)
+        listed = client.get(f"/api/plugins/{PLUGIN_ID}/datasets")
+
+    assert created.status_code == 200, created.text
+    assert listed.json()["data"] == [created.json()["data"]]
+    assert {key: listed.json()["data"][0][key] for key in fields} == fields

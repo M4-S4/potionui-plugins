@@ -65,3 +65,6 @@ def plugin_db(tmp_path):
     database = scratch_database(tmp_path / "test.sqlite", core_schema=False)
     with use_database(database):
         yield database
+
+
+from .dataset_support import library, trainers  # noqa: F401
