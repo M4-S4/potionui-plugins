@@ -1,5 +1,5 @@
 export const MODEL_ROLES = [
-	{ role: 'denoiser', type: 'diffusion_model', label: 'Diffusion model' },
+	{ role: 'denoiser', type: 'diffusion_model', label: 'Base model' },
 	{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder' },
 	{ role: 'vae', type: 'vae', label: 'VAE' }
 ];

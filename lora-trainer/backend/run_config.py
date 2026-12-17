@@ -28,6 +28,8 @@ PROMPTS_LIMIT = 4
 PROMPT_LIMIT = 500
 UPSCALE = False
 FORMAT = "format"
+RESOLUTION = "resolution"
+SCHEDULER = "scheduler"
 NO_PRESET = (
     "no_memory_preset",
     "No measured memory preset exists for this base model format yet. Use the int8 base model.",
@@ -72,12 +74,17 @@ def _kept(name, value):
     return value
 
 
+def choices(adapter) -> dict:
+    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS)}
+
+
 def settle(recipe, adapter, dataset, raw) -> dict:
     raw = {} if raw is None else raw
     if not isinstance(raw, dict):
         raise _invalid("options", "a mapping of option names to values")
     max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
     low_rate, high_rate = LEARNING_RATE_BOUNDS
+    offered = choices(adapter)
     rules = {
         "rank": (recipe.rank, partial(_whole, low=1, high=RANK_LIMIT)),
         "alpha": (recipe.alpha, partial(
@@ -87,8 +94,8 @@ def settle(recipe, adapter, dataset, raw) -> dict:
             _real, accepts=lambda value: low_rate <= value <= high_rate, expected=f"a number from {low_rate} to {high_rate}",
         )),
         MAX_STEPS: (max_steps, _kept),
-        "resolution": (max(adapter.resolutions), partial(_choice, options=adapter.resolutions)),
-        "scheduler": (recipe.scheduler, partial(_choice, options=SCHEDULERS)),
+        RESOLUTION: (max(offered[RESOLUTION]), partial(_choice, options=offered[RESOLUTION])),
+        SCHEDULER: (recipe.scheduler, partial(_choice, options=offered[SCHEDULER])),
         "warmup_steps": (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
         "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
         "checkpoint_every": (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
@@ -102,7 +109,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
 
 
 def buckets(adapter, options) -> dict:
-    return {"area": options["resolution"] ** 2, "step": adapter.bucket_step, "upscale": UPSCALE}
+    return {"area": options[RESOLUTION] ** 2, "step": adapter.bucket_step, "upscale": UPSCALE}
 
 
 def _preset(adapter, denoiser_format):
@@ -135,7 +142,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "name": recipe.optimizer,
             "lr": options["learning_rate"],
             "weight_decay": recipe.weight_decay,
-            "scheduler": options["scheduler"],
+            SCHEDULER: options[SCHEDULER],
             "warmup_steps": options["warmup_steps"],
         },
         "training": {

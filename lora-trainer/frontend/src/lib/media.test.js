@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addedNotes, createThumbnails, refOf, refsOf } from './media.js';
+import { addedNotes, createSampleImages, createThumbnails, refOf, refsOf } from './media.js';
 
 const library = (itemId, mediaType = 'image') => ({ key: itemId, mediaType, origin: { kind: 'library', itemId } });
 const history = (generationId, fileId, mediaType = 'image') => ({ key: `${generationId}:${fileId}`, mediaType, origin: { kind: 'history', generationId, fileId } });
@@ -81,4 +81,42 @@ test('the notes after an addition tell what was left out and what was there alre
 	assert.deepEqual(addedNotes(1, 0), ['1 picked file is not an image and was left out']);
 	assert.deepEqual(addedNotes(3, 2), ['3 picked files are not images and were left out', '2 images were already in the dataset']);
 	assert.deepEqual(addedNotes(0, 1), ['1 image was already in the dataset']);
+});
+
+function fakeUrls() {
+	const made = [];
+	const revoked = [];
+	return { made, revoked, create: (blob) => (made.push(blob), `blob:${blob}`), revoke: (url) => revoked.push(url) };
+}
+
+test('a sample is fetched once and shown through a local address', async () => {
+	const asked = [];
+	const urls = fakeUrls();
+	const samples = createSampleImages(async (name) => (asked.push(name), { ok: true, data: `image ${name}` }), urls);
+
+	assert.equal(await samples.source('a.png'), 'blob:image a.png');
+	assert.equal(await samples.source('a.png'), 'blob:image a.png');
+	assert.deepEqual(asked, ['a.png']);
+	assert.deepEqual(urls.made, ['image a.png']);
+});
+
+test('a sample that cannot be fetched shows no image', async () => {
+	const urls = fakeUrls();
+	const samples = createSampleImages(async () => ({ ok: false, error: { code: 'sample_not_found' } }), urls);
+
+	assert.equal(await samples.source('a.png'), null);
+	assert.deepEqual(urls.made, []);
+});
+
+test('releasing the samples frees every local address made, once', async () => {
+	const urls = fakeUrls();
+	const samples = createSampleImages(async (name) => (name === 'gone.png' ? { ok: false } : { ok: true, data: name }), urls);
+	await samples.source('a.png');
+	samples.source('b.png');
+	samples.source('gone.png');
+
+	await samples.release();
+	await samples.release();
+
+	assert.deepEqual(urls.revoked, ['blob:a.png', 'blob:b.png']);
 });

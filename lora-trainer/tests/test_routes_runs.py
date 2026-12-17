@@ -355,3 +355,46 @@ def test_every_event_type_keeps_only_its_shown_fields(site):
     events = data(site().get(f"{RUNS}/{run['id']}/events"))["events"]
 
     assert events == [{key: value for key, value in event.items() if key != "secret"} for event in written]
+
+
+BASE_MODELS = f"{BASE}/base-models"
+OFFERED = {"family": "moss_image", "models": [{"model_id": "denoiser-1", "format": "int8_convrot", "memory_preset": "moss-int8-12gb"}]}
+
+
+@pytest.fixture
+def offers(monkeypatch):
+    recorder = Recorder()
+
+    def base_models(user, request):
+        recorder(user.id, request)
+        return OFFERED
+
+    monkeypatch.setattr(planning, "base_models", base_models)
+    return recorder
+
+
+def test_the_base_models_route_hands_the_asked_ids_to_planning_and_answers_its_list(site, offers):
+    assert data(site().post(BASE_MODELS, json={"model_ids": ["denoiser-1", "other"], "family": "moss_image"})) == OFFERED
+    assert data(site().post(BASE_MODELS, json={"model_ids": []})) == OFFERED
+
+    assert offers.calls == [
+        (OWNER, {"model_ids": ["denoiser-1", "other"], "family": "moss_image"}),
+        (OWNER, {"model_ids": [], "family": None}),
+    ]
+
+
+@pytest.mark.parametrize("body", [
+    {},
+    {"model_ids": "denoiser-1"},
+    {"model_ids": [3]},
+    {"model_ids": [""]},
+    {"model_ids": ["m"] * 501},
+    {"model_ids": ["denoiser-1"], "extra": True},
+])
+def test_the_base_models_route_refuses_a_body_that_is_not_a_bounded_list_of_ids(site, offers, body):
+    assert site().post(BASE_MODELS, json=body).status_code == 422
+    assert offers.calls == []
+
+
+def test_the_base_models_route_takes_five_hundred_ids(site, offers):
+    data(site().post(BASE_MODELS, json={"model_ids": ["m"] * 500}))

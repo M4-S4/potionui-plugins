@@ -9,7 +9,7 @@ from backend.api import router
 from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
 from backend.recipes import CHARACTER
-from engine.config import ABSOLUTE_PATH_PATTERN
+from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
@@ -300,3 +300,36 @@ def test_the_temporary_copies_are_gone_after_a_preflight_and_after_a_failure(wor
     with pytest.raises(RuntimeError):
         preflight(world)
     assert scratch_entries() == []
+
+
+def base_models(world, asked, user=None, family=None):
+    return planning.base_models(user or world.owner, {"model_ids": asked, "family": family})
+
+
+def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_format_and_memory_preset(world):
+    world.catalogue.add("bf16", "diffusion_model", build=moss_file, visible_to=(OWNER,))
+    world.catalogue.add("other", "diffusion_model", visible_to=(OWNER,))
+
+    found = base_models(world, ["other", "bf16", MODELS["text_encoder"], MODELS["denoiser"]])
+
+    assert found["family"] == "moss_image"
+    assert found["models"] == [
+        {"model_id": "bf16", "format": "bf16", "memory_preset": None},
+        {"model_id": MODELS["denoiser"], "format": "int8_convrot", "memory_preset": "moss-int8-12gb"},
+    ]
+
+
+def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_that_are_choices(world):
+    choices = base_models(world, [])["choices"]
+
+    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS)}
+    for name, values in choices.items():
+        for value in values:
+            assert preflight(world, request={**REQUEST, "options": {name: value}})["options"][name] == value
+
+
+def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unknown_family(world):
+    asked = [MODELS["denoiser"]]
+
+    assert refused(Forbidden, base_models, world, asked, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
+    assert refused(Invalid, base_models, world, asked, family="sdxl").code == "invalid_family"

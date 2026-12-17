@@ -1,0 +1,135 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { RUN_POLL_MS, isLive, runActions, runSummary } from './runs.js';
+
+const STATES = ['queued', 'preparing', 'caching', 'training', 'yielded', 'interrupted', 'selecting', 'exporting', 'done', 'failed', 'cancelled'];
+
+const run = (fields) => ({
+	id: 'r1',
+	state: 'training',
+	step: 0,
+	intent: null,
+	interrupted_by: null,
+	error_code: null,
+	error_message: null,
+	config: { training: { max_steps: 2000 } },
+	created_at: '2026-12-17 09:00:00.000000',
+	started_at: null,
+	finished_at: null,
+	queue_position: null,
+	...fields
+});
+
+test('every state of a run is told in plain words, an unknown one by its name', () => {
+	const words = Object.fromEntries(STATES.map((state) => [state, runSummary(run({ state })).state]));
+
+	assert.deepEqual(words, {
+		queued: 'Waiting in the queue',
+		preparing: 'Preparing',
+		caching: 'Preparing the images and captions',
+		training: 'Training',
+		yielded: 'Paused for a generation',
+		interrupted: 'Interrupted',
+		selecting: 'Training finished',
+		exporting: 'Exporting',
+		done: 'Done',
+		failed: 'Failed',
+		cancelled: 'Cancelled'
+	});
+	assert.equal(runSummary(run({ state: 'melting' })).state, 'melting');
+	assert.equal(runSummary(run({ state: 12 })).state, '');
+});
+
+test('the step is told against the steps of the run, and alone when the total is unknown', () => {
+	assert.equal(runSummary(run({ step: 120 })).step, 'Step 120 of 2000');
+	assert.equal(runSummary(run({ step: 0 })).step, 'Step 0 of 2000');
+	for (const config of [null, {}, { training: { max_steps: '2000' } }, { training: { max_steps: 0 } }, { training: { max_steps: 2.5 } }]) {
+		assert.equal(runSummary(run({ step: 7, config })).step, 'Step 7', JSON.stringify(config));
+	}
+	assert.equal(runSummary(run({ step: null })).step, 'Step 0 of 2000');
+	assert.equal(runSummary(run({ step: -3 })).step, 'Step 0 of 2000');
+});
+
+test('a queued run tells its place in the line, counted from one', () => {
+	assert.equal(runSummary(run({ state: 'queued', queue_position: 0 })).queue, 'Next in the queue');
+	assert.equal(runSummary(run({ state: 'queued', queue_position: 2 })).queue, 'Position 3 in the queue');
+	for (const position of [null, -1, 1.5, '1']) assert.equal(runSummary(run({ state: 'queued', queue_position: position })).queue, '', String(position));
+});
+
+test('an interrupted run tells why, with the stored message of the server', () => {
+	const causes = Object.fromEntries(
+		['user', 'engine', 'server', 'generation', 'gpu'].map((cause) => [cause, runSummary(run({ state: 'interrupted', interrupted_by: cause })).cause])
+	);
+
+	assert.deepEqual(causes, {
+		user: 'You stopped the run. Resume it to continue from its last checkpoint.',
+		engine: 'The training engine stopped answering.',
+		server: 'The server stopped during the run. The run goes back to its place in the queue by itself.',
+		generation: 'A generation needed the graphics card. The run goes back to its place in the queue by itself.',
+		gpu: 'The graphics card did not have enough free memory to start the run.'
+	});
+	assert.equal(runSummary(run({ state: 'interrupted', interrupted_by: 'cosmic ray' })).cause, '');
+	assert.equal(runSummary(run({ state: 'queued', interrupted_by: 'user' })).cause, '');
+	assert.equal(runSummary(run({ state: 'interrupted', interrupted_by: 'gpu', error_message: 'Only 3 GB free' })).error, 'Only 3 GB free');
+	assert.equal(runSummary(run({ state: 'failed', error_message: 'Out of memory' })).error, 'Out of memory');
+	assert.equal(runSummary(run({ error_message: 42 })).error, '');
+});
+
+test('a stop or a cancel already asked is told until the engine ends', () => {
+	assert.equal(runSummary(run({ intent: 'stop' })).intent, 'Stopping at the next step');
+	assert.equal(runSummary(run({ intent: 'cancel' })).intent, 'Cancelling at the next step');
+	assert.equal(runSummary(run({ intent: null })).intent, '');
+});
+
+test('only a run that gave the graphics card to a generation shows the pause banner', () => {
+	for (const state of STATES) assert.equal(runSummary(run({ state })).yielded, state === 'yielded', state);
+});
+
+test('the times of the run are read from the server, a missing one is no time', () => {
+	const summary = runSummary(run({ started_at: '2026-12-17 10:00:00.5', finished_at: null }));
+
+	assert.equal(summary.created.getTime(), Date.UTC(2026, 11, 17, 9, 0, 0));
+	assert.equal(summary.started.getTime(), Date.UTC(2026, 11, 17, 10, 0, 0));
+	assert.equal(summary.finished, null);
+});
+
+test('a run is followed while it waits, prepares, trains or is paused for a generation', () => {
+	const live = STATES.filter((state) => isLive(run({ state })));
+
+	assert.deepEqual(live, ['queued', 'preparing', 'caching', 'training', 'yielded']);
+	assert.equal(isLive(null), false);
+});
+
+test('a run interrupted by the server or a generation is still followed, as the server queues it again by itself', () => {
+	const followed = ['user', 'engine', 'server', 'generation', 'gpu'].filter((cause) => isLive(run({ state: 'interrupted', interrupted_by: cause })));
+
+	assert.deepEqual(followed, ['server', 'generation']);
+});
+
+test('each state offers only the actions the server accepts', () => {
+	const offered = Object.fromEntries(STATES.map((state) => [state, runActions(run({ state }))]));
+
+	assert.deepEqual(offered, {
+		queued: { stop: false, cancel: true, resume: false },
+		preparing: { stop: true, cancel: true, resume: false },
+		caching: { stop: true, cancel: true, resume: false },
+		training: { stop: true, cancel: true, resume: false },
+		yielded: { stop: true, cancel: true, resume: false },
+		interrupted: { stop: false, cancel: true, resume: true },
+		selecting: { stop: false, cancel: true, resume: false },
+		exporting: { stop: false, cancel: false, resume: false },
+		done: { stop: false, cancel: false, resume: false },
+		failed: { stop: false, cancel: false, resume: false },
+		cancelled: { stop: false, cancel: false, resume: false }
+	});
+	assert.deepEqual(runActions(null), { stop: false, cancel: false, resume: false });
+});
+
+test('a running run whose stop is asked offers only cancel, and nothing more once cancel is asked', () => {
+	assert.deepEqual(runActions(run({ state: 'training', intent: 'stop' })), { stop: false, cancel: true, resume: false });
+	assert.deepEqual(runActions(run({ state: 'caching', intent: 'cancel' })), { stop: false, cancel: false, resume: false });
+});
+
+test('a followed run is read again every two seconds', () => {
+	assert.equal(RUN_POLL_MS, 2000);
+});

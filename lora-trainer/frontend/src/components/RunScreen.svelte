@@ -1,0 +1,165 @@
+<script>
+	import { onDestroy, onMount } from 'svelte';
+	import ActionButton from './ActionButton.svelte';
+	import LossCurve from './LossCurve.svelte';
+	import Notice from './Notice.svelte';
+	import SampleImage from './SampleImage.svelte';
+	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
+	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
+	import { eventTime } from '../lib/format.js';
+	import { confirm, toast } from '../lib/host.js';
+	import { createSampleImages } from '../lib/media.js';
+	import { createPoller } from '../lib/poller.js';
+	import { RUN_POLL_MS, isLive, runActions, runSummary } from '../lib/runs.js';
+	import { openRunSignal } from '../lib/socket.js';
+
+	let { api, runId, onBack } = $props();
+
+	const TONES = { warning: 'text-warning', danger: 'text-danger' };
+
+	let run = $state.raw(null);
+	let feed = $state.raw(emptyFeed());
+	let loadError = $state('');
+	let pollError = $state('');
+	let busy = $state(false);
+	let closeSignal = () => {};
+
+	const samples = createSampleImages((name) => getSample(api, runId, name), {
+		create: (blob) => URL.createObjectURL(blob),
+		revoke: (url) => URL.revokeObjectURL(url)
+	});
+	const poller = createPoller(step, { set: (callback, delay) => setTimeout(callback, delay), clear: (id) => clearTimeout(id) }, RUN_POLL_MS);
+	const host = () => window.__potionui;
+	const summary = $derived(run ? runSummary(run) : null);
+	const actions = $derived(runActions(run));
+	const figures = $derived(progressFigures(feed.progress));
+	const groups = $derived(sampleGroups(feed.samples));
+
+	onMount(() => {
+		poller.poll();
+		closeSignal = openRunSignal({
+			getTicket: () => getSocketTicket(api),
+			location: window.location,
+			createSocket: (url) => new WebSocket(url),
+			runId,
+			onSignal: poller.poll
+		});
+	});
+
+	onDestroy(() => {
+		poller.close();
+		closeSignal();
+		samples.release();
+	});
+
+	async function step() {
+		const [found, read] = await Promise.all([getRun(api, runId), readEvents((offset) => getRunEvents(api, runId, offset), feed)]);
+		if (poller.closed()) return false;
+		feed = read.feed;
+		if (found.ok) run = found.data;
+		else if (!run) loadError = found.error.message;
+		pollError = (found.ok ? read.error : found.error)?.message ?? '';
+		return isLive(run);
+	}
+
+	async function act(call) {
+		busy = true;
+		const result = await call(api, runId);
+		busy = false;
+		if (!result.ok) return toast(host(), 'error', result.error.message);
+		run = result.data;
+		poller.poll();
+	}
+
+	async function cancel() {
+		const sure = await confirm(host(), {
+			title: 'Cancel run',
+			message: 'Cancel this run? A cancelled run cannot be resumed.',
+			variant: 'danger',
+			confirmLabel: 'Cancel run'
+		});
+		if (sure) act(cancelRun);
+	}
+</script>
+
+<section class="flex flex-col gap-4">
+	<div class="flex flex-wrap items-center gap-3">
+		<ActionButton onclick={onBack}>All datasets and runs</ActionButton>
+		{#if summary}
+			<div class="flex min-w-0 flex-1 flex-col">
+				<h1 class="truncate text-lg font-semibold text-fg">{summary.state}</h1>
+				<p class="text-xs text-fg-muted">
+					{summary.step}{summary.queue ? ` · ${summary.queue}` : ''}{summary.intent ? ` · ${summary.intent}` : ''}
+				</p>
+				<p class="text-xs text-fg-subtle">
+					{#if summary.started}Started {summary.started.toLocaleString()}{/if}{#if summary.finished} · Finished {summary.finished.toLocaleString()}{/if}
+				</p>
+			</div>
+			{#if actions.stop}<ActionButton disabled={busy} onclick={() => act(stopRun)}>Stop</ActionButton>{/if}
+			{#if actions.resume}<ActionButton variant="primary" disabled={busy} onclick={() => act(resumeRun)}>Resume</ActionButton>{/if}
+			{#if actions.cancel}<ActionButton variant="danger" disabled={busy} onclick={cancel}>Cancel</ActionButton>{/if}
+		{/if}
+	</div>
+
+	{#if loadError}
+		<Notice tone="danger" text={loadError} />
+	{:else if summary}
+		{#if summary.yielded}
+			<Notice tone="warning" text="The graphics card was handed to a generation. The run resumes by itself." />
+		{/if}
+		{#if summary.cause}
+			<Notice tone="warning" text={summary.cause} />
+		{/if}
+		{#if summary.error}
+			<Notice tone="danger" text={summary.error} />
+		{/if}
+		{#if pollError}
+			<Notice tone="danger" text={pollError} />
+		{/if}
+
+		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
+			<h2 class="text-md font-semibold text-fg">Progress</h2>
+			{#if figures.length}
+				<dl class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+					{#each figures as figure (figure.label)}
+						<div class="flex flex-col">
+							<dt class="text-xs text-fg-muted">{figure.label}</dt>
+							<dd class="font-mono text-sm text-fg">{figure.value}</dd>
+						</div>
+					{/each}
+				</dl>
+			{/if}
+			<LossCurve points={feed.points} />
+		</section>
+
+		{#if groups.length}
+			<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
+				<h2 class="text-md font-semibold text-fg">Samples</h2>
+				{#each groups as group (group.step)}
+					<div class="flex flex-col gap-2">
+						<h3 class="text-sm font-medium text-fg">Step {group.step}</h3>
+						<ul class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+							{#each group.names as name (name)}
+								<SampleImage {name} {samples} />
+							{/each}
+						</ul>
+					</div>
+				{/each}
+			</section>
+		{/if}
+
+		{#if feed.journal.length}
+			<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
+				<h2 class="text-md font-semibold text-fg">Journal</h2>
+				<ol class="flex flex-col gap-1 text-sm">
+					{#each feed.journal as entry, index (index)}
+						<li class="flex gap-3">
+							<span class="shrink-0 font-mono text-xs text-fg-subtle">{eventTime(entry.ts)?.toLocaleTimeString() ?? ''}</span>
+							<span class={TONES[entry.tone] ?? 'text-fg'}>{entry.text}</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
+		{/if}
+	{/if}
+</section>

@@ -62,6 +62,21 @@ export function createThumbnails(fetchLibraryItem) {
 	};
 }
 
+export function createSampleImages(fetchSample, urls) {
+	const made = new Map();
+	return {
+		source(name) {
+			if (!made.has(name)) made.set(name, fetchSample(name).then((result) => (result.ok ? urls.create(result.data) : null)));
+			return made.get(name);
+		},
+		async release() {
+			const pending = [...made.values()];
+			made.clear();
+			for (const url of await Promise.all(pending)) if (url) urls.revoke(url);
+		}
+	};
+}
+
 function plural(count, one, many) {
 	return `${count} ${count === 1 ? one : many}`;
 }

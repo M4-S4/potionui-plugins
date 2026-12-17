@@ -3,12 +3,13 @@
 	import ActionButton from './ActionButton.svelte';
 	import DatasetForm from './DatasetForm.svelte';
 	import Notice from './Notice.svelte';
+	import RunsList from './RunsList.svelte';
 	import { FIELD, FIELD_ERROR } from './field.js';
 	import { deleteDataset, listDatasets, renameDataset } from '../lib/client.js';
 	import { nameError, recipeLabel } from '../lib/datasetForm.js';
 	import { confirm, toast } from '../lib/host.js';
 
-	let { api, canTrain, onOpen } = $props();
+	let { api, canTrain, onOpen, onOpenRun } = $props();
 
 	let datasets = $state.raw([]);
 	let loaded = $state(false);
@@ -94,4 +95,6 @@
 			{/each}
 		</ul>
 	{/if}
+
+	<RunsList {api} onOpen={onOpenRun} />
 </section>

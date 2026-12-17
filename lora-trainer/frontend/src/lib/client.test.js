@@ -1,25 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	EVENT_PAGE,
+	SOCKET_PATH,
 	addItems,
 	cancelCaptions,
+	cancelRun,
 	createDataset,
+	createRun,
 	deleteDataset,
 	getCaptionJob,
 	getCaptionWriter,
 	getDataset,
 	getLibraryItem,
+	getRun,
+	getRunEvents,
+	getSample,
+	getSocketTicket,
 	getStatus,
+	findBaseModels,
 	listDatasets,
 	listItems,
 	listModels,
+	listRuns,
 	normalizeError,
 	removeItem,
 	renameDataset,
+	resumeRun,
 	runPreflight,
 	setCaption,
 	setItemState,
-	startCaptions
+	startCaptions,
+	stopRun
 } from './client.js';
 
 function reply(body, status = 200) {
@@ -53,7 +65,16 @@ const ROUTES = [
 	['cancelCaptions', () => cancelCaptions, ['d1'], 'plugin', 'DELETE', '/datasets/d1/captions', undefined],
 	['runPreflight', () => runPreflight, ['d1', { models: { vae: 'v' } }], 'plugin', 'POST', '/datasets/d1/preflight', { models: { vae: 'v' } }],
 	['listModels', () => listModels, ['text encoder'], 'app', 'GET', '/api/models?model_type=text%20encoder&limit=500&include_tags=false', undefined],
-	['getLibraryItem', () => getLibraryItem, ['u/1'], 'app', 'GET', '/api/library/items/u%2F1', undefined]
+	['getLibraryItem', () => getLibraryItem, ['u/1'], 'app', 'GET', '/api/library/items/u%2F1', undefined],
+	['findBaseModels', () => findBaseModels, [['m1', 'm2']], 'plugin', 'POST', '/base-models', { model_ids: ['m1', 'm2'] }],
+	['listRuns', () => listRuns, [], 'plugin', 'GET', '/runs', undefined],
+	['createRun', () => createRun, [{ dataset_id: 'd1' }], 'plugin', 'POST', '/runs', { dataset_id: 'd1' }],
+	['getRun', () => getRun, ['r 1'], 'plugin', 'GET', '/runs/r%201', undefined],
+	['stopRun', () => stopRun, ['r/1'], 'plugin', 'POST', '/runs/r%2F1/stop', undefined],
+	['cancelRun', () => cancelRun, ['r1'], 'plugin', 'POST', '/runs/r1/cancel', undefined],
+	['resumeRun', () => resumeRun, ['r1'], 'plugin', 'POST', '/runs/r1/resume', undefined],
+	['getRunEvents', () => getRunEvents, ['r1', 120], 'plugin', 'GET', '/runs/r1/events?offset=120&limit=2000', undefined],
+	['getSocketTicket', () => getSocketTicket, [], 'app', 'POST', '/api/auth/ws-ticket', { path: '/ws/plugins/lora-trainer' }]
 ];
 
 for (const [name, call, args, scope, method, path, body] of ROUTES) {
@@ -153,4 +174,51 @@ test('a page without its client says so instead of throwing', async () => {
 
 	assert.deepEqual(await getStatus(undefined), { ok: false, error: missing });
 	assert.deepEqual(await getLibraryItem({ fetchRaw: async () => reply({}) }, 'u1'), { ok: false, error: missing });
+});
+
+test('a refusal that lists its items keeps them, as the findings of a refused launch', () => {
+	const items = [{ code: 'too_few_images', severity: 'blocking', message: 'Add images' }];
+
+	assert.deepEqual(normalizeError({ detail: { error: 'preflight_failed', message: 'See the findings.', items } }, 400), {
+		code: 'preflight_failed',
+		message: 'See the findings.',
+		status: 400,
+		items
+	});
+	assert.equal('items' in normalizeError({ detail: { error: 'x', items: 'rank' } }, 400), false);
+});
+
+test('events are read by pages of the largest size the server gives, and the socket is the one of the plugin', () => {
+	assert.equal(EVENT_PAGE, 2000);
+	assert.equal(SOCKET_PATH, '/ws/plugins/lora-trainer');
+});
+
+test('a sample is fetched with the authentication of the page and comes back as its image', async () => {
+	const api = fakeApi(() => new Response('png bytes', { status: 200 }));
+
+	const result = await getSample(api, 'r/1', '000120-0.png');
+
+	assert.deepEqual(api.calls.map(({ scope, path, method }) => ({ scope, path, method })), [{ scope: 'plugin', path: '/runs/r%2F1/samples/000120-0.png', method: 'GET' }]);
+	assert.equal(result.ok, true);
+	assert.equal(await result.data.text(), 'png bytes');
+
+	await getSample(api, 'r1', 'a b#1.png');
+
+	assert.equal(api.calls.at(-1).path, '/runs/r1/samples/a%20b%231.png');
+});
+
+test('a sample that cannot be read gives the refusal of the server, or a network failure', async () => {
+	const missing = fakeApi(() => reply({ detail: { success: false, error: 'sample_not_found', message: 'This sample does not exist.' } }, 404));
+	const broken = { fetchRaw: async () => ({ ok: true, blob: async () => { throw new TypeError('lost'); } }) };
+	const offline = fakeApi(() => {
+		throw new TypeError('Failed to fetch');
+	});
+
+	const mute = fakeApi(() => new Response('<html>', { status: 502 }));
+
+	assert.deepEqual(await getSample(mute, 'r1', 'x.png'), { ok: false, error: { code: 'request_failed', message: 'The server could not complete the request', status: 502 } });
+	assert.deepEqual(await getSample(missing, 'r1', 'x.png'), { ok: false, error: { code: 'sample_not_found', message: 'This sample does not exist.', status: 404 } });
+	assert.deepEqual(await getSample(broken, 'r1', 'x.png'), { ok: false, error: { code: 'network_error', message: 'Could not reach the server', status: 0 } });
+	assert.deepEqual(await getSample(offline, 'r1', 'x.png'), { ok: false, error: { code: 'network_error', message: 'Could not reach the server', status: 0 } });
+	assert.deepEqual(await getSample(undefined, 'r1', 'x.png'), { ok: false, error: { code: 'no_api', message: 'The page has no connection to the server', status: 0 } });
 });

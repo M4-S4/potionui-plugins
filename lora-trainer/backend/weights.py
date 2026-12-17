@@ -49,12 +49,28 @@ def _one(role, model_id, visible):
     return {"model_id": model_id, "sha256": record["sha256"], "path": path}
 
 
-def resolve(user, models) -> dict:
+def _visible(user):
     from src.plugin_api.models import visible_model_ids
 
+    return None if access.is_admin(user) else set(visible_model_ids(user.id))
+
+
+def resolve(user, models) -> dict:
     _check_request(models)
-    visible = None if access.is_admin(user) else set(visible_model_ids(user.id))
+    visible = _visible(user)
     return {role: _one(role, models[role], visible) for role in ROLES}
+
+
+def denoisers(user, model_ids) -> list:
+    visible = _visible(user)
+    found = []
+    for model_id in model_ids:
+        if visible is not None and model_id not in visible:
+            continue
+        path, record = _present(model_id)
+        if path is not None and record["model_type"] == ROLES[DENOISER]:
+            found.append((model_id, path))
+    return found
 
 
 def locate(model_id, sha256) -> Path:

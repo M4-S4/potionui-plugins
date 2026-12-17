@@ -1,7 +1,7 @@
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
@@ -24,6 +24,7 @@ router = APIRouter()
 GENERATE = [key_scope(ApiScope.GENERATE)]
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 2000
+CANDIDATES_LIMIT = 500
 CONFIG = "config"
 RUN_FIELDS = (
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
@@ -64,6 +65,11 @@ class Plan(Strict):
 
 class NewRun(Plan):
     dataset_id: str
+
+
+class Candidates(Strict):
+    model_ids: List[Annotated[str, Field(min_length=1)]] = Field(max_length=CANDIDATES_LIMIT)
+    family: Optional[str] = None
 
 
 def run_view(run):
@@ -140,6 +146,11 @@ def events_page(user, run_id, offset, limit):
 @router.post("/datasets/{dataset_id}/preflight")
 def preflight(dataset_id: str, body: Plan, request: Request, user: User = Depends(get_current_active_user)):
     return answer(lambda: planning.preflight(user, request.app, dataset_id, plan_of(body)))
+
+
+@router.post("/base-models")
+def base_models(body: Candidates, user: User = Depends(get_current_active_user)):
+    return answer(lambda: planning.base_models(user, body.model_dump()))
 
 
 @router.post("/runs", dependencies=GENERATE)

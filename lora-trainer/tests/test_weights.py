@@ -160,3 +160,28 @@ def test_locate_accepts_a_model_the_server_is_hashing_again(stocked):
     catalogue.models[CHOSEN["vae"]]["sha256"] = None
 
     assert weights.locate(CHOSEN["vae"], SHAS["vae"]) == paths["vae"]
+
+
+def denoisers(catalogue, asked, user_id=OWNER):
+    return weights.denoisers(make_user(user_id, admin=user_id == ADMIN), asked)
+
+
+def test_the_denoisers_are_the_asked_diffusion_models_the_user_may_use_with_their_files(catalogue):
+    first = catalogue.add("first", "diffusion_model", visible_to=(OWNER,))
+    second = catalogue.add("second", "diffusion_model", visible_to=(OWNER,))
+    catalogue.add("unasked", "diffusion_model", visible_to=(OWNER,))
+    catalogue.add("encoder", "text_encoder", visible_to=(OWNER,))
+    catalogue.add("hidden", "diffusion_model", visible_to=(OTHER,))
+    catalogue.add("offline", "diffusion_model", present=False, visible_to=(OWNER,))
+    catalogue.add("vanished", "diffusion_model", visible_to=(OWNER,)).unlink()
+
+    asked = ["second", "no-such-model", "encoder", "hidden", "offline", "vanished", "first"]
+
+    assert denoisers(catalogue, asked) == [("second", second), ("first", first)]
+
+
+def test_an_admin_is_offered_a_denoiser_assigned_to_nobody(catalogue):
+    path = catalogue.add("loose", "diffusion_model")
+
+    assert denoisers(catalogue, ["loose"], ADMIN) == [("loose", path)]
+    assert denoisers(catalogue, ["loose"]) == []

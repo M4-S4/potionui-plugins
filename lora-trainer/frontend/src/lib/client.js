@@ -1,5 +1,7 @@
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const MODEL_PAGE = 500;
+export const EVENT_PAGE = 2000;
+export const SOCKET_PATH = '/ws/plugins/lora-trainer';
 const CODE_BY_STATUS = { 401: 'unauthorized', 403: 'forbidden', 404: 'not_found' };
 const FALLBACK_CODE = 'request_failed';
 const REFUSED = 'The server refused the request';
@@ -34,35 +36,51 @@ export function normalizeError(body, status) {
 		return { code: statusCode(status), message: detail || statusMessage(status), status };
 	}
 	const fields = isObject(detail) ? detail : isObject(body) ? body : {};
-	return { code: text(fields.error) || statusCode(status), message: text(fields.message) || statusMessage(status), status };
+	const error = { code: text(fields.error) || statusCode(status), message: text(fields.message) || statusMessage(status), status };
+	return Array.isArray(fields.items) ? { ...error, items: fields.items } : error;
+}
+
+async function send(fetcher, path, method, body) {
+	if (typeof fetcher !== 'function') return { error: NO_API };
+	const init = body === undefined ? { method } : { method, headers: JSON_HEADERS, body: JSON.stringify(body) };
+	try {
+		return { response: await fetcher(path, init) };
+	} catch {
+		return { error: NETWORK };
+	}
 }
 
 async function exchange(fetcher, path, method, body) {
-	if (typeof fetcher !== 'function') return { ok: false, error: NO_API };
-	const init = body === undefined ? { method } : { method, headers: JSON_HEADERS, body: JSON.stringify(body) };
-	let response;
-	try {
-		response = await fetcher(path, init);
-	} catch {
-		return { ok: false, error: NETWORK };
-	}
+	const { response, error } = await send(fetcher, path, method, body);
+	if (error) return { ok: false, error };
 	const payload = await response.json().catch(() => null);
 	if (!response.ok) return { ok: false, error: normalizeError(payload, response.status) };
 	if (!isObject(payload) || payload.success !== true) return { ok: false, error: { ...UNEXPECTED, status: response.status } };
 	return { ok: true, data: payload.data ?? null };
 }
 
+async function fetchBlob(fetcher, path) {
+	const { response, error } = await send(fetcher, path, 'GET');
+	if (error) return { ok: false, error };
+	if (!response.ok) return { ok: false, error: normalizeError(await response.json().catch(() => null), response.status) };
+	return response.blob().then(
+		(data) => ({ ok: true, data }),
+		() => ({ ok: false, error: NETWORK })
+	);
+}
+
 function plugin(api, method, path, body) {
 	return exchange(api?.fetchRaw, path, method, body);
 }
 
-function app(api, path) {
-	return exchange(api?.fetchRawFromApp, path, 'GET');
+function app(api, method, path, body) {
+	return exchange(api?.fetchRawFromApp, path, method, body);
 }
 
 const segment = (value) => encodeURIComponent(String(value));
 const datasetPath = (id) => `/datasets/${segment(id)}`;
 const itemPath = (id) => `/items/${segment(id)}`;
+const runPath = (id) => `/runs/${segment(id)}`;
 
 export const getStatus = (api) => plugin(api, 'GET', '/status');
 export const listDatasets = (api) => plugin(api, 'GET', '/datasets');
@@ -80,5 +98,15 @@ export const getCaptionJob = (api, id) => plugin(api, 'GET', `${datasetPath(id)}
 export const startCaptions = (api, id) => plugin(api, 'POST', `${datasetPath(id)}/captions`);
 export const cancelCaptions = (api, id) => plugin(api, 'DELETE', `${datasetPath(id)}/captions`);
 export const runPreflight = (api, id, plan) => plugin(api, 'POST', `${datasetPath(id)}/preflight`, plan);
-export const listModels = (api, type) => app(api, `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false`);
-export const getLibraryItem = (api, id) => app(api, `/api/library/items/${segment(id)}`);
+export const listModels = (api, type) => app(api, 'GET', `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false`);
+export const getLibraryItem = (api, id) => app(api, 'GET', `/api/library/items/${segment(id)}`);
+export const findBaseModels = (api, modelIds) => plugin(api, 'POST', '/base-models', { model_ids: modelIds });
+export const listRuns = (api) => plugin(api, 'GET', '/runs');
+export const createRun = (api, fields) => plugin(api, 'POST', '/runs', fields);
+export const getRun = (api, id) => plugin(api, 'GET', runPath(id));
+export const stopRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/stop`);
+export const cancelRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/cancel`);
+export const resumeRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/resume`);
+export const getRunEvents = (api, id, offset) => plugin(api, 'GET', `${runPath(id)}/events?offset=${segment(offset)}&limit=${EVENT_PAGE}`);
+export const getSample = (api, id, name) => fetchBlob(api?.fetchRaw, `${runPath(id)}/samples/${segment(name)}`);
+export const getSocketTicket = (api) => app(api, 'POST', '/api/auth/ws-ticket', { path: SOCKET_PATH });

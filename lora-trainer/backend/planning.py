@@ -110,6 +110,23 @@ def _plan(user, app, dataset_id, request):
     return plan
 
 
+def base_models(user, request) -> dict:
+    if not access.can_train(user):
+        raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
+    engine = _engine()
+    family = _family(request, engine.families.FAMILIES)
+    adapter = engine.families.get(family)
+    presets = {preset[run_config.FORMAT]: preset["id"] for preset in adapter.memory_presets}
+    offered = []
+    for model_id, path in weights.denoisers(user, request["model_ids"]):
+        try:
+            layout = adapter.layout(path)
+        except Exception:
+            continue
+        offered.append({"model_id": model_id, run_config.FORMAT: layout.format, "memory_preset": presets.get(layout.format)})
+    return {FAMILY: family, "models": offered, "choices": run_config.choices(adapter)}
+
+
 def _estimate(estimate):
     return None if estimate is None else {**asdict(estimate), "total": estimate.total}
 

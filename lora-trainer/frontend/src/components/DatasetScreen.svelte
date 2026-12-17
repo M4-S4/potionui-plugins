@@ -4,7 +4,6 @@
 	import CaptionPanel from './CaptionPanel.svelte';
 	import ItemCard from './ItemCard.svelte';
 	import Notice from './Notice.svelte';
-	import PreflightPanel from './PreflightPanel.svelte';
 	import { POLL_MS, isRunning, nextJob, readJob, readWriter } from '../lib/captions.js';
 	import {
 		addItems,
@@ -24,7 +23,7 @@
 	import { ACTIVE, EXCLUDED, idsToSwitch, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from '../lib/items.js';
 	import { addedNotes, createThumbnails, refsOf } from '../lib/media.js';
 
-	let { api, datasetId, onBack } = $props();
+	let { api, datasetId, onBack, onTrain } = $props();
 
 	let dataset = $state.raw(null);
 	let items = $state.raw([]);
@@ -166,6 +165,7 @@
 				</p>
 			</div>
 			<ActionButton variant="primary" onclick={addImages}>Add images</ActionButton>
+			<ActionButton onclick={onTrain}>Train a LoRA with this dataset</ActionButton>
 		{/if}
 	</div>
 
@@ -216,7 +216,5 @@
 				<p>Add images of the subject from your Library, your History or your Kits.</p>
 			</div>
 		{/if}
-
-		<PreflightPanel {api} {datasetId} {items} />
 	{/if}
 </section>

@@ -6,7 +6,7 @@ const finding = (code, severity, item_id = null) => ({ code, severity, message: 
 
 test('the three base models are asked by their role, each from the models of its type', () => {
 	assert.deepEqual(MODEL_ROLES, [
-		{ role: 'denoiser', type: 'diffusion_model', label: 'Diffusion model' },
+		{ role: 'denoiser', type: 'diffusion_model', label: 'Base model' },
 		{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder' },
 		{ role: 'vae', type: 'vae', label: 'VAE' }
 	]);
