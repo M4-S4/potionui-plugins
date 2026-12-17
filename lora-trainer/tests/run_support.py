@@ -5,7 +5,11 @@ from .dataset_support import ADMIN, OWNER, make_user
 
 MODEL = "model-1"
 SHA256 = "a" * 64
-CONFIG = {"rank": 16, "steps": 1200, "optimizer": {"name": "adamw", "lr": 0.0001}, "tags": ["b", "a"]}
+MEASURED = {"driver_peak_mib": 11483, "idle_mib": 862}
+CONFIG = {
+    "rank": 16, "steps": 1200, "optimizer": {"name": "adamw", "lr": 0.0001}, "tags": ["b", "a"],
+    "memory_preset": {"measured": MEASURED},
+}
 ERROR = ("engine_crashed", "The training engine stopped")
 TRAINED = (runs.PREPARING, runs.CACHING, runs.TRAINING)
 SELECTED = (*TRAINED, runs.SELECTING)

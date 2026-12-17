@@ -1,0 +1,77 @@
+import logging
+import threading
+from datetime import timedelta
+
+from . import preflight, settings
+
+LOGGER = logging.getLogger("plugins.lora-trainer")
+THIS_HOST = "this_host_gpu"
+MIB_PER_GB = 1024
+HEADROOM_MIB = 379
+STATE = threading.Lock()
+HOLDS = 0
+LAST_BUSY = None
+
+
+def _local_backends():
+    from src.plugin_api import backends
+
+    return [entry for entry in backends.list_backends() if entry["execution_device"] == THIS_HOST]
+
+
+def is_local(backend_id) -> bool:
+    try:
+        return any(entry["id"] == backend_id for entry in _local_backends())
+    except Exception:
+        LOGGER.exception("The backends could not be listed, the generation is treated as local")
+        return True
+
+
+def note(now) -> None:
+    global LAST_BUSY
+    with STATE:
+        LAST_BUSY = now
+
+
+def enter() -> None:
+    global HOLDS
+    with STATE:
+        HOLDS += 1
+
+
+def leave(now) -> None:
+    global HOLDS, LAST_BUSY
+    with STATE:
+        HOLDS -= 1
+        LAST_BUSY = now
+
+
+def _models():
+    from src.plugin_api import hooks
+
+    return hooks.get_container().model_lifecycle
+
+
+def clear(now) -> bool:
+    from src.plugin_api import generation
+
+    if HOLDS or generation.generation_active() or _models().stats()["active_leases"]:
+        note(now)
+        return False
+    return LAST_BUSY is None or now - LAST_BUSY >= timedelta(seconds=settings.resume_delay_s())
+
+
+def needed_mib(run) -> int:
+    measured = run["config"]["memory_preset"]["measured"]
+    return measured["driver_peak_mib"] - measured["idle_mib"] + HEADROOM_MIB
+
+
+def free_mib():
+    readings = [entry["vram_free_gb"] for entry in _local_backends() if entry["vram_free_gb"] is not None]
+    return int(min(readings) * MIB_PER_GB) if readings else None
+
+
+def admit(run):
+    _models().invalidate()
+    findings = preflight.check_vram(free_mib(), needed_mib(run))
+    return (findings[0].code, findings[0].message) if findings else None

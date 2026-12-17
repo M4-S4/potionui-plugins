@@ -1,18 +1,23 @@
+import asyncio
 import shutil
 import sys
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.features.generation.queue import GenerationQueue, QueuedGeneration
 from src.features.plugins.records import Plugin
 from src.features.plugins.repository import PluginRepository
 from src.platform.plugins import runtime_registries
+from src.platform.plugins.hooks import HOOK_BLOCKING_WAITS_KEY, await_hook_blocking_waits
 from src.platform.plugins.registry import PluginRegistry, PluginState
 from src.platform.plugins.router_mounter import PluginRouterMounter
+from src.platform.runtime.model_lifecycle.lifecycle import ModelLifecycle
 from src.platform.version import POTIONUI_VERSION
-from src.plugin_api import AccountType, User, get_current_active_user, plugin_settings
+from src.plugin_api import AccountType, HookContext, User, backends, get_current_active_user, plugin_settings
 from src.plugin_api.testing import scratch_database, use_database
 from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT
 
@@ -20,6 +25,9 @@ PACKAGE = PLUGIN_ID.replace("-", "_")
 STATUS_URL = f"/api/plugins/{PLUGIN_ID}/status"
 RUNS_URL = f"/api/plugins/{PLUGIN_ID}/runs"
 SOCKET_PATH = f"/ws/plugins/{PLUGIN_ID}"
+BEFORE_START = "generation.before_start"
+LOCAL_BACKEND = {"id": "native-1", "execution_device": "this_host_gpu", "vram_free_gb": 11.0, "vram_total_gb": 12.0}
+MEASURED_RUN = {"config": {"memory_preset": {"measured": {"driver_peak_mib": 11483, "idle_mib": 862}}}}
 UNVALIDATED = "9.9.9"
 TABLES = {
     "lora_trainer_datasets",
@@ -140,3 +148,83 @@ def test_the_mounted_routes_list_no_run_for_a_signed_in_user_and_the_socket_is_m
     assert response.status_code == 200, response.text
     assert response.json() == {"success": True, "data": []}
     assert SOCKET_PATH in {getattr(route, "path", None) for route in server.app.router.routes}
+
+
+def test_the_core_calls_the_plugin_before_a_local_generation_and_waits_for_the_card_it_asked_for(server, monkeypatch):
+    monkeypatch.setattr(backends, "list_backends", lambda: [LOCAL_BACKEND])
+    context = HookContext(
+        hook_name=BEFORE_START, plugin_id="system",
+        data={"generation_id": "generation-1", "backend_id": LOCAL_BACKEND["id"], "form_data": {}},
+    )
+    guard = sys.modules[f"{PACKAGE}.backend.gpu_guard"]
+    seen = {}
+
+    async def submitted():
+        handled, success = server.registry.execute_hook(BEFORE_START, context)
+        seen["left"] = len(handled.data.get(HOOK_BLOCKING_WAITS_KEY, []))
+        await await_hook_blocking_waits(handled)
+        return handled, success
+
+    handled, success = asyncio.run(submitted())
+
+    assert success is True
+    assert seen["left"] == 1 and HOOK_BLOCKING_WAITS_KEY not in handled.data
+    assert guard.HOLDS == 0 and guard.LAST_BUSY is not None
+
+
+def test_the_core_drops_every_loaded_model_before_the_plugin_reads_the_free_memory_of_the_card(server, monkeypatch):
+    lifecycle = ModelLifecycle(gpu_monitor=None, settings=None)
+    lifecycle.acquire("denoiser", "fingerprint", object)
+    loaded = lifecycle.stats()["entries"]
+    monkeypatch.setattr(runtime_registries, "_container", SimpleNamespace(model_lifecycle=lifecycle))
+    monkeypatch.setattr(backends, "list_backends", lambda: [LOCAL_BACKEND])
+    guard = sys.modules[f"{PACKAGE}.backend.gpu_guard"]
+
+    refusal = guard.admit(MEASURED_RUN)
+
+    assert (loaded, lifecycle.stats()["entries"], refusal) == (1, 0, None)
+
+
+def test_the_plugin_sees_the_card_taken_while_the_generation_queue_of_the_core_holds_a_generation(server, monkeypatch):
+    guard = sys.modules[f"{PACKAGE}.backend.gpu_guard"]
+    now = datetime.now(UTC)
+    seen = []
+
+    async def dispatch(item):
+        return None
+
+    async def generating():
+        queue = GenerationQueue(dispatch=dispatch)
+        monkeypatch.setattr(runtime_registries, "_container", SimpleNamespace(
+            generation_orchestrator=SimpleNamespace(queue=queue),
+            model_lifecycle=ModelLifecycle(gpu_monitor=None, settings=None),
+        ))
+        seen.append(guard.clear(now))
+        await queue.enqueue(QueuedGeneration(generation_id="generation-1", backend_id=LOCAL_BACKEND["id"]))
+        seen.append(guard.clear(now + timedelta(seconds=1)))
+        await queue.release(LOCAL_BACKEND["id"], "generation-1")
+        seen.append(guard.clear(now + timedelta(seconds=2)))
+        seen.append(guard.clear(now + timedelta(seconds=1 + plugin_settings(PLUGIN_ID)["resume_delay_s"])))
+
+    asyncio.run(generating())
+
+    assert seen == [True, False, False, True]
+
+
+def test_the_plugin_sees_the_card_taken_while_another_feature_of_the_core_leases_a_model(server, monkeypatch):
+    guard = sys.modules[f"{PACKAGE}.backend.gpu_guard"]
+    lifecycle = ModelLifecycle(gpu_monitor=None, settings=None)
+
+    async def dispatch(item):
+        return None
+
+    async def leasing():
+        monkeypatch.setattr(runtime_registries, "_container", SimpleNamespace(
+            generation_orchestrator=SimpleNamespace(queue=GenerationQueue(dispatch=dispatch)), model_lifecycle=lifecycle,
+        ))
+        lifecycle.begin_lease("caption-1")
+        during = guard.clear(datetime.now(UTC))
+        lifecycle.end_lease("caption-1")
+        return during, guard.clear(datetime.now(UTC) + timedelta(hours=1))
+
+    assert asyncio.run(leasing()) == (False, True)

@@ -24,7 +24,7 @@ ACTIVE = RUNNING + (YIELDED,)
 FINAL = (DONE, FAILED, CANCELLED)
 TRANSITIONS = {
     QUEUED: (PREPARING, CANCELLED),
-    PREPARING: (CACHING, INTERRUPTED, SELECTING, FAILED, CANCELLED),
+    PREPARING: (CACHING, YIELDED, INTERRUPTED, SELECTING, FAILED, CANCELLED),
     CACHING: (TRAINING, YIELDED, INTERRUPTED, FAILED, CANCELLED),
     TRAINING: (YIELDED, INTERRUPTED, SELECTING, FAILED, CANCELLED),
     YIELDED: (PREPARING, INTERRUPTED, CANCELLED),
@@ -39,7 +39,8 @@ USER = "user"
 ENGINE = "engine"
 SERVER = "server"
 GENERATION = "generation"
-INTERRUPTERS = (USER, ENGINE, SERVER, GENERATION)
+GPU = "gpu"
+INTERRUPTERS = (USER, ENGINE, SERVER, GENERATION, GPU)
 STOP = "stop"
 CANCEL = "cancel"
 INTENTS = (STOP, CANCEL)
@@ -84,8 +85,8 @@ def _check_details(target, interrupted_by, error):
     ):
         raise ValueError(f"interrupted_by must be one of {INTERRUPTERS} for {INTERRUPTED} only")
     pair = isinstance(error, tuple) and len(error) == 2 and all(isinstance(part, str) for part in error)
-    if (target == FAILED) != (error is not None) or (error is not None and not pair):
-        raise ValueError(f"error must be a (code, message) pair for {FAILED} only")
+    if (target == FAILED and error is None) or (error is not None and (target not in (FAILED, INTERRUPTED) or not pair)):
+        raise ValueError(f"error must be a (code, message) pair, needed for {FAILED} and allowed for {INTERRUPTED}")
 
 
 def _move(cursor, row, target, interrupted_by=None, error=None):
@@ -101,7 +102,9 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
         changes["finished_at"] = now
     if target == QUEUED and row["interrupted_by"] not in KEEP_PLACE:
         changes["queued_at"] = now
-    if target == FAILED:
+    if target == QUEUED:
+        changes["error_code"], changes["error_message"] = None, None
+    if error is not None:
         changes["error_code"], changes["error_message"] = error
     return _write(cursor, row["id"], changes)
 

@@ -7,11 +7,12 @@ import pytest
 from backend import launcher, monitor, paths, queue, run_config, runs
 from engine.protocol import (
     CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, CONTROL_DIR, DONE, ENCODING, ERROR, EVENTS_FILE, EXPORTING, FAILED, FINISHED,
-    PHASE, PROGRESS, SAMPLING, STARTED, STATE_FILE, STOP, STOPPED, TRAINING, YIELDED, EventWriter, read_state,
+    PHASE, PROGRESS, SAMPLING, STARTED, STATE_FILE, STOP, STOPPED, TRAINING, YIELD, YIELDED, EventWriter, read_state,
 )
 
 from .dataset_support import OWNER
 from .fixtures import FAKE_MODULE, FAKE_PATH, configure, events_of, lingers, of_type, reaping, recorded_children, wait_until
+from .gpu_support import INVALIDATE, READ, card  # noqa: F401
 from .run_support import at, create, user
 
 LOGGER = "plugins.lora-trainer"
@@ -34,7 +35,7 @@ def reaper():
 
 
 @pytest.fixture(autouse=True)
-def fresh_state(monkeypatch):
+def fresh_state(monkeypatch, card):  # noqa: F811
     monkeypatch.setattr(monitor, "ENGINES", {})
     monkeypatch.setattr(monitor, "SUBSCRIBERS", [])
     monkeypatch.setattr(monitor, "HALTED", monitor.threading.Event())
@@ -405,7 +406,7 @@ def test_an_events_file_with_a_broken_line_fails_the_run_kills_the_engine_and_is
 
 def test_a_batch_the_state_machine_refuses_fails_the_run_and_is_not_read_again(trainers):
     run = at(runs.PREPARING)
-    write_events(run, started(), (PROGRESS, {"step": 1}), finished(YIELDED, 1))
+    write_events(run, started(), (PROGRESS, {"step": 1}), (PHASE, {"phase": TRAINING}))
 
     monitor.follow(run, datetime.now(UTC))
 
@@ -522,10 +523,10 @@ def test_an_adopted_engine_that_crashes_interrupts_the_run_as_a_started_engine_d
     assert (ended["state"], ended["interrupted_by"]) == (runs.INTERRUPTED, runs.ENGINE)
 
 
-def test_reconcile_requeues_only_the_runs_the_server_interrupted(trainers, monkeypatch):
+def test_reconcile_requeues_only_the_runs_the_server_or_a_generation_interrupted(trainers, monkeypatch):
     interrupted = {
         interrupter: runs.transition(at(runs.PREPARING)["id"], runs.INTERRUPTED, interrupted_by=interrupter)
-        for interrupter in (runs.SERVER, runs.USER, runs.ENGINE)
+        for interrupter in (runs.SERVER, runs.GENERATION, runs.USER, runs.ENGINE, runs.GPU)
     }
     launched = []
     monkeypatch.setattr(monitor, "launch", lambda run: launched.append(run["id"]))
@@ -533,7 +534,161 @@ def test_reconcile_requeues_only_the_runs_the_server_interrupted(trainers, monke
     monitor.reconcile()
 
     assert launched == [interrupted[runs.SERVER]["id"]]
-    assert [runs.find(run["id"])["state"] for run in interrupted.values()] == [runs.PREPARING, runs.INTERRUPTED, runs.INTERRUPTED]
+    assert [runs.find(run["id"])["state"] for run in interrupted.values()] == [
+        runs.PREPARING, runs.QUEUED, runs.INTERRUPTED, runs.INTERRUPTED, runs.INTERRUPTED,
+    ]
+
+
+def test_no_run_starts_while_a_generation_runs_and_the_first_starts_once_the_card_stayed_free_for_the_delay(
+    trainers, card, monkeypatch,  # noqa: F811
+):
+    run = create()
+    launched = []
+    monkeypatch.setattr(monitor, "launch", lambda taken: launched.append(taken["id"]))
+    card.generating = True
+
+    monitor.tick(STATE_TIME)
+    card.generating = False
+    monitor.tick(STATE_TIME + timedelta(seconds=29))
+    waiting = (runs.find(run["id"])["state"], list(launched))
+    monitor.tick(STATE_TIME + timedelta(seconds=30))
+
+    assert waiting == (runs.QUEUED, [])
+    assert launched == [run["id"]]
+
+
+def test_the_models_of_the_server_are_unloaded_and_the_free_memory_read_before_an_engine_starts(engines, options, card):  # noqa: F811
+    options.update(QUICK)
+    run = create()
+    started_after = []
+    monitor.subscribe(lambda current, event: event is None and started_after.append(list(card.calls)))
+
+    until_state(run, runs.SELECTING)
+
+    assert started_after == [[INVALIDATE, READ]]
+
+
+def test_a_run_the_card_has_no_room_for_is_interrupted_with_the_memory_read_and_no_engine_starts(engines, card, monkeypatch):  # noqa: F811
+    first, second = create(), create()
+    card.free_gb = 4.0
+    monkeypatch.setattr(launcher, "start", lambda run_dir: pytest.fail("an engine was started"))
+
+    monitor.tick()
+    after_one = [runs.find(run["id"])["state"] for run in (first, second)]
+    monitor.tick()
+
+    refused = runs.find(first["id"])
+    assert after_one == [runs.INTERRUPTED, runs.QUEUED]
+    assert (refused["interrupted_by"], refused["error_code"]) == (runs.GPU, "not_enough_vram")
+    assert "4096" in refused["error_message"]
+    assert runs.find(second["id"])["state"] == runs.INTERRUPTED
+    assert engines == {}
+
+
+def test_a_run_refused_for_the_card_starts_once_its_user_resumes_it_with_room_on_the_card(engines, options, card):  # noqa: F811
+    options.update(QUICK)
+    run = create()
+    card.free_gb = 4.0
+    monitor.tick()
+    card.free_gb = 11.9
+
+    runs.resume(user(OWNER), run["id"])
+    done = until_state(run, runs.SELECTING)
+
+    assert (done["error_code"], done["error_message"], done["interrupted_by"]) == (None, None, None)
+
+
+def test_a_run_asked_to_release_the_card_saves_and_leaves_and_is_then_paused(engines, options):
+    options.update(steps=1000, step_seconds=0.02, checkpoint_every=1000)
+    run = create()
+    ticking(run, lambda current: current["step"] >= 2)
+
+    busy = monitor.release(True)
+    wait_until(lambda: not monitor.release(True))
+
+    paused = runs.find(run["id"])
+    assert busy is True
+    assert paused["state"] == runs.YIELDED
+    assert [event["status"] for event in of_type(events_of(folder(run)), FINISHED)] == [YIELDED]
+    assert steps_of(paused)[-1] == paused["step"]
+    assert engines == {}
+
+
+def test_a_run_that_is_only_watched_keeps_the_card_and_is_not_asked_to_leave(engines, options):
+    options.update(steps=40, step_seconds=0.02, checkpoint_every=1000)
+    run = create()
+    ticking(run, lambda current: current["step"] >= 2)
+
+    busy = monitor.release(False)
+    wait_until(lambda: not monitor.release(False))
+
+    assert busy is True
+    assert runs.find(run["id"])["state"] == runs.SELECTING
+    assert not (folder(run) / CONTROL_DIR / YIELD).exists()
+
+
+def test_a_paused_run_takes_the_card_again_and_ends_with_every_step(engines, options):
+    options.update(steps=12, step_seconds=0.02, checkpoint_every=1000)
+    run = create()
+    ticking(run, lambda current: current["step"] >= 2)
+    wait_until(lambda: not monitor.release(True))
+    paused = runs.find(run["id"])
+
+    done = until_state(run, runs.SELECTING)
+
+    launches = of_type(events_of(folder(run)), STARTED)
+    assert paused["state"] == runs.YIELDED and 2 <= paused["step"] < 12
+    assert [event["resumed_step"] for event in launches] == [None, paused["step"]]
+    assert done["step"] == 12
+
+
+def test_evicting_kills_an_engine_that_keeps_the_card_and_the_run_is_queued_again_at_its_place(engines, options):
+    options.update(LONG_RUN, children=1, ignore_commands=True)
+    run = create()
+    later = create()
+    ticking(run, lambda current: current["step"] >= 1)
+    engine = engines[run["id"]].engine
+
+    monitor.evict(runs.GENERATION)
+    evicted = runs.find(run["id"])
+    options.update(steps=3, ignore_commands=False)
+    monitor.tick()
+
+    assert (evicted["state"], evicted["interrupted_by"]) == (runs.INTERRUPTED, runs.GENERATION)
+    assert [pid for pid in [engine.pid, *recorded_children(folder(run))] if lingers(pid)] == []
+    assert (runs.find(run["id"])["state"], runs.find(later["id"])["state"]) == (runs.PREPARING, runs.QUEUED)
+
+
+@pytest.mark.parametrize("intent", ASKED)
+def test_an_engine_that_ignores_what_its_user_asked_is_killed_after_a_minute_and_the_run_ends_as_asked(engines, options, intent):
+    options.update(LONG_RUN, ignore_commands=True)
+    run = create()
+    ask, ending = ASKED[intent]
+    ticking(run, lambda current: current["step"] >= 1)
+    engine = engines[run["id"]].engine
+    assert ask(user(OWNER), run["id"])[1]
+    monitor.request_stop(run["id"])
+
+    monitor.tick(STATE_TIME)
+    monitor.tick(STATE_TIME + timedelta(seconds=60))
+    patient = (runs.find(run["id"])["state"], launcher.alive(engine))
+    monitor.tick(STATE_TIME + timedelta(seconds=61))
+
+    ended = runs.find(run["id"])
+    assert patient == (runs.TRAINING, True)
+    assert (ended["state"], ended["interrupted_by"]) == ending
+    assert not launcher.alive(engine)
+
+
+def test_an_engine_nobody_asked_to_stop_is_never_killed_for_being_slow(engines, options):
+    options.update(LONG_RUN)
+    run = create()
+    ticking(run, lambda current: current["step"] >= 1)
+
+    monitor.tick(STATE_TIME)
+    monitor.tick(STATE_TIME + timedelta(hours=5))
+
+    assert runs.find(run["id"])["state"] == runs.TRAINING
 
 
 def test_shutdown_stops_a_cooperative_engine_and_leaves_the_run_interrupted_by_the_server(engines, options):

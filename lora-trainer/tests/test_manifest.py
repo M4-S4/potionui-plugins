@@ -12,6 +12,7 @@ HANDLERS = {
     "plugin.lifecycle.boot": "on_boot",
     "plugin.lifecycle.ready": "on_ready",
     "plugin.lifecycle.disable": "on_disable",
+    "generation.before_start": "on_before_start",
 }
 
 
@@ -38,7 +39,7 @@ def test_the_manifest_points_at_the_module_that_holds_the_routes_of_the_plugin()
 
 
 @pytest.mark.parametrize("hook, function", HANDLERS.items())
-def test_the_manifest_declares_each_lifecycle_handler_once(hook, function):
+def test_the_manifest_declares_each_handler_once(hook, function):
     handlers = [entry["handler"] for entry in MANIFEST["hooks"]["backend"] if entry["hook"] == hook]
 
     assert len(handlers) == 1

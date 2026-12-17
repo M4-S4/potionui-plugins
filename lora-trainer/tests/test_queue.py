@@ -53,10 +53,30 @@ def test_take_starts_preparing_the_first_waiting_run(trainers):
 @pytest.mark.parametrize("state", runs.ACTIVE)
 def test_a_run_that_holds_the_slot_keeps_it(trainers, state):
     holder = at(state)
+    waiting = create()
+
+    taken = queue.take()
+
+    assert queue.active()["id"] == holder["id"]
+    assert queue.waiting() == [waiting]
+    assert taken is None or taken["id"] == holder["id"]
+
+
+@pytest.mark.parametrize("state", runs.RUNNING)
+def test_nothing_is_taken_while_a_run_is_running(trainers, state):
+    at(state)
     create()
 
     assert queue.take() is None
-    assert queue.active()["id"] == holder["id"]
+
+
+def test_a_run_that_gave_the_card_away_is_taken_again_before_the_runs_that_wait(trainers):
+    paused = at(runs.YIELDED)
+    create()
+
+    taken = queue.take()
+
+    assert (taken["id"], taken["state"]) == (paused["id"], runs.PREPARING)
 
 
 @pytest.mark.parametrize("state", LEFT_THE_SLOT)

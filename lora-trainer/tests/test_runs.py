@@ -64,7 +64,7 @@ def test_find_gives_none_for_an_unknown_run(trainers):
 
 ALLOWED = {
     "queued": {"preparing", "cancelled"},
-    "preparing": {"caching", "interrupted", "selecting", "failed", "cancelled"},
+    "preparing": {"caching", "yielded", "interrupted", "selecting", "failed", "cancelled"},
     "caching": {"training", "yielded", "interrupted", "failed", "cancelled"},
     "training": {"yielded", "interrupted", "selecting", "failed", "cancelled"},
     "yielded": {"preparing", "interrupted", "cancelled"},
@@ -113,7 +113,7 @@ def test_a_transition_of_an_unknown_run_is_not_found(trainers):
         (runs.PREPARING, runs.FAILED, {"error": (*ERROR, "extra")}),
         (runs.PREPARING, runs.FAILED, {"error": (ERROR[0], None)}),
         (runs.PREPARING, runs.FAILED, {"error": ERROR, "interrupted_by": runs.INTERRUPTERS[0]}),
-        (runs.PREPARING, runs.INTERRUPTED, {"interrupted_by": runs.INTERRUPTERS[0], "error": ERROR}),
+        (runs.PREPARING, runs.INTERRUPTED, {"interrupted_by": runs.INTERRUPTERS[0], "error": "boom"}),
         (runs.QUEUED, runs.PREPARING, {"interrupted_by": runs.INTERRUPTERS[0]}),
         (runs.QUEUED, runs.PREPARING, {"error": ERROR}),
         (runs.QUEUED, runs.CANCELLED, {"error": ERROR}),
@@ -161,7 +161,7 @@ def test_an_interruption_records_who_interrupted(trainers, interrupter):
 
 
 @pytest.mark.parametrize("interrupter, queued_at", [
-    (runs.USER, LATER), (runs.ENGINE, LATER), (runs.SERVER, EARLY), (runs.GENERATION, EARLY),
+    (runs.USER, LATER), (runs.ENGINE, LATER), (runs.SERVER, EARLY), (runs.GENERATION, EARLY), (runs.GPU, LATER),
 ])
 def test_resuming_clears_who_interrupted_and_keeps_the_place_only_after_a_server_or_generation_interruption(
     trainers, clock, interrupter, queued_at,
@@ -172,6 +172,26 @@ def test_resuming_clears_who_interrupted_and_keeps_the_place_only_after_a_server
     resumed = runs.transition(run["id"], runs.QUEUED)
 
     assert (resumed["interrupted_by"], resumed["queued_at"]) == (None, queued_at)
+
+
+def test_the_interrupters_are_the_user_the_engine_the_server_a_generation_and_the_graphics_card():
+    assert set(runs.INTERRUPTERS) == {"user", "engine", "server", "generation", "gpu"}
+
+
+def test_an_interruption_may_carry_its_reason_and_resuming_clears_it(trainers):
+    run = at(runs.PREPARING)
+
+    interrupted = runs.transition(run["id"], runs.INTERRUPTED, interrupted_by=runs.GPU, error=ERROR)
+    resumed = runs.transition(run["id"], runs.QUEUED)
+
+    assert (interrupted["error_code"], interrupted["error_message"]) == ERROR
+    assert (resumed["error_code"], resumed["error_message"]) == (None, None)
+
+
+def test_an_interruption_without_a_reason_keeps_none(trainers):
+    run = runs.transition(at(runs.PREPARING)["id"], runs.INTERRUPTED, interrupted_by=runs.USER)
+
+    assert (run["error_code"], run["error_message"]) == (None, None)
 
 
 def test_the_intent_is_kept_while_the_run_stays_running(trainers):

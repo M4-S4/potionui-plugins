@@ -18,6 +18,8 @@ hooks:
       handler: "hooks.lifecycle_hooks.on_ready"
     - hook: "plugin.lifecycle.disable"
       handler: "hooks.lifecycle_hooks.on_disable"
+    - hook: "generation.before_start"
+      handler: "hooks.generation_hooks.on_before_start"
 
 settings:
   - name: "allowed_group"

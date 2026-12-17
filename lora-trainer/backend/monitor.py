@@ -3,24 +3,26 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Optional
 
-from . import launcher, paths, queue, run_config, runs
+from . import gpu_guard, launcher, paths, queue, run_config, runs
 from .errors import Conflict
 
 if __name__.count(".") >= 2:
     from ..engine.protocol import (
         CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, DONE, ERROR, FAILED, FINISHED, PHASE, PROGRESS, STARTED, STOP, STOPPED,
-        TRAINING, YIELDED, Control, EngineError, EventReader, read_state,
+        TRAINING, YIELD, YIELDED, Control, EngineError, EventReader, read_state,
     )
 else:
     from engine.protocol import (
         CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, DONE, ERROR, FAILED, FINISHED, PHASE, PROGRESS, STARTED, STOP, STOPPED,
-        TRAINING, YIELDED, Control, EngineError, EventReader, read_state,
+        TRAINING, YIELD, YIELDED, Control, EngineError, EventReader, read_state,
     )
 
 LOGGER = logging.getLogger("plugins.lora-trainer")
 HEARTBEAT_LIMIT = timedelta(seconds=30)
 STOP_GRACE = 30.0
+STOP_LIMIT = timedelta(seconds=60)
 FINISH_WAIT = 5.0
 WATCH_INTERVAL = 1.0
 ENGINE_FAILED = "The training engine failed. The engine log of this run has the detail."
@@ -43,6 +45,7 @@ STOP_ENDINGS = {
 class Tracked:
     engine: launcher.Engine
     started: bool
+    asked_at: Optional[datetime] = None
 
 
 ENGINES = {}
@@ -86,6 +89,10 @@ def _clear_control(run_dir):
 
 
 def launch(run):
+    refusal = gpu_guard.admit(run)
+    if refusal is not None:
+        _settle(run["id"], runs.INTERRUPTED, interrupted_by=runs.GPU, error=refusal)
+        return
     run_dir = folder(run["id"])
     run_dir.mkdir(parents=True, exist_ok=True)
     run_config.write(run, run_dir)
@@ -192,12 +199,19 @@ def _settle(run_id, target, **details):
     publish(run)
 
 
+def _overdue(run_id, tracked, now):
+    if runs.find(run_id)["intent"] not in runs.INTENTS:
+        return False
+    tracked.asked_at = tracked.asked_at or now
+    return now - tracked.asked_at > STOP_LIMIT
+
+
 def follow(run, now):
     run_id = run["id"]
     if _read(run_id):
         return
     tracked = ENGINES.get(run_id)
-    if tracked is not None and launcher.alive(tracked.engine):
+    if tracked is not None and launcher.alive(tracked.engine) and not _overdue(run_id, tracked, now):
         return
     if tracked is None and now - _beat(runs.find(run_id), folder(run_id)) <= HEARTBEAT_LIMIT:
         return
@@ -214,8 +228,16 @@ def follow(run, now):
 
 def _requeue():
     for run in runs.in_states((runs.INTERRUPTED,)):
-        if run["interrupted_by"] == runs.SERVER:
+        if run["interrupted_by"] in runs.KEEP_PLACE:
             _settle(run["id"], runs.QUEUED)
+
+
+def _follow_all(now):
+    for run in runs.in_states(runs.RUNNING):
+        try:
+            follow(run, now)
+        except Exception:
+            LOGGER.exception("Run %s could not be followed", run["id"])
 
 
 def tick(now=None):
@@ -223,13 +245,19 @@ def tick(now=None):
     with TICK_LOCK:
         if HALTED.is_set():
             return
-        for run in runs.in_states(runs.RUNNING):
-            try:
-                follow(run, now)
-            except Exception:
-                LOGGER.exception("Run %s could not be followed", run["id"])
+        _follow_all(now)
         _requeue()
-        queue.pump(launch)
+        if gpu_guard.clear(now):
+            queue.pump(launch)
+
+
+def release(ask, now=None):
+    with TICK_LOCK:
+        if ask:
+            for run in runs.in_states(runs.RUNNING):
+                Control(folder(run["id"])).request(YIELD)
+        _follow_all(now or datetime.now(UTC))
+        return bool(runs.in_states(runs.RUNNING))
 
 
 def reconcile(now=None):
@@ -244,20 +272,29 @@ def reconcile(now=None):
         tick(now)
 
 
+def _end(interrupter, grace):
+    for run_id, tracked in list(ENGINES.items()):
+        try:
+            launcher.stop(tracked.engine, folder(run_id), grace)
+            _read(run_id)
+            if runs.find(run_id)["state"] in runs.RUNNING:
+                _settle(run_id, runs.INTERRUPTED, interrupted_by=interrupter)
+        except Exception:
+            LOGGER.exception("The engine of run %s could not be stopped cleanly", run_id)
+        finally:
+            _forget(run_id)
+
+
+def evict(interrupter):
+    with TICK_LOCK:
+        _end(interrupter, 0.0)
+
+
 def shutdown(grace=STOP_GRACE):
     stop_watching()
     with TICK_LOCK:
         HALTED.set()
-        for run_id, tracked in list(ENGINES.items()):
-            try:
-                launcher.stop(tracked.engine, folder(run_id), grace)
-                _read(run_id)
-                if runs.find(run_id)["state"] in runs.RUNNING:
-                    _settle(run_id, runs.INTERRUPTED, interrupted_by=runs.SERVER)
-            except Exception:
-                LOGGER.exception("The engine of run %s could not be stopped cleanly", run_id)
-            finally:
-                _forget(run_id)
+        _end(runs.SERVER, grace)
 
 
 async def watch(interval=WATCH_INTERVAL):

@@ -13,7 +13,7 @@ from src.plugin_api import HookContext
 from .dataset_support import OWNER
 from .fixtures import events_of, of_type
 from .run_support import create, user
-from .test_monitor import engines, folder, fresh_state, options, reaper, ticking, until_state  # noqa: F401
+from .test_monitor import card, engines, folder, fresh_state, options, reaper, ticking, until_state  # noqa: F401
 from .test_tables import _table_names
 
 OTHER_PLUGIN = "other-plugin"

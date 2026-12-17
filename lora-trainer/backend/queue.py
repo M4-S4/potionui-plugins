@@ -21,10 +21,11 @@ def position(run_id):
 
 def take():
     with runs.LOCK:
+        held = active()
+        if held is not None:
+            return runs.transition(held["id"], runs.PREPARING) if held["state"] == runs.YIELDED else None
         line = waiting()
-        if active() is not None or not line:
-            return None
-        return runs.transition(line[0]["id"], runs.PREPARING)
+        return runs.transition(line[0]["id"], runs.PREPARING) if line else None
 
 
 def pump(launch):
