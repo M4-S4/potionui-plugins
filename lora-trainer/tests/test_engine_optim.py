@@ -113,4 +113,5 @@ def test_the_cosine_schedule_with_no_total_steps_is_a_config_error():
     with pytest.raises(EngineError) as caught:
         build_scheduler(optimizer, settings(scheduler="cosine"), 0)
     assert caught.value.error_class == "config"
-    assert "total_steps" in caught.value.message
+    assert caught.value.message.startswith("training.max_steps:")
+    assert caught.value.detail == {"key": "training.max_steps"}

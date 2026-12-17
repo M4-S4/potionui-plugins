@@ -89,6 +89,16 @@ class MossImageAdapter(FamilyAdapter):
 
         return moss_image_io.load_denoiser(path)
 
+    def move(self, component, device):
+        from engine.families import moss_image_io
+
+        return moss_image_io.move(component, device)
+
+    def latent_shape(self, module, batch, height, width):
+        from engine.families import moss_image_io
+
+        return moss_image_io.latent_shape(module.cfg.in_channels, batch, height, width)
+
     def check_contract(self, module):
         layers = getattr(module, "layers", None)
         if not isinstance(layers, nn.ModuleList) or not len(layers):

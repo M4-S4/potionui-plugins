@@ -41,7 +41,9 @@ def _constant_with_warmup(cfg, total_steps):
 
 def _cosine(cfg, total_steps):
     if total_steps < 1:
-        raise EngineError("config", "the cosine schedule needs total_steps >= 1", {"key": "total_steps"})
+        raise EngineError(
+            "config", "training.max_steps: the cosine schedule needs a step limit of at least 1", {"key": "training.max_steps"}
+        )
     decay_steps = max(1, total_steps - cfg.warmup_steps)
 
     def factor(step):

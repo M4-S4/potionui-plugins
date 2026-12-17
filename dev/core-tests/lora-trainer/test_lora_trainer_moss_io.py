@@ -427,6 +427,28 @@ def test_the_padded_context_can_feed_a_trainable_layer(engine, caption_encoder):
     assert layer.weight.grad is not None
 
 
+class Placed:
+    def __init__(self):
+        self.devices = []
+
+    def to(self, device):
+        self.devices.append(device)
+        return self
+
+
+def test_move_places_the_text_encoder_and_the_denoiser_themselves_and_the_module_of_the_autoencoder(adapter):
+    direct, inner = Placed(), Placed()
+    wrapper = SimpleNamespace(module=inner, compute_dtype=torch.bfloat16)
+    assert adapter.move(direct, "cuda:0") is direct
+    assert adapter.move(wrapper, "cuda:0") is wrapper
+    assert (direct.devices, inner.devices) == (["cuda:0"], ["cuda:0"])
+
+
+def test_move_keeps_the_loaded_autoencoder_usable_on_the_processor(adapter, vae_file):
+    vae = adapter.move(adapter.load_vae(vae_file), "cpu")
+    assert adapter.encode_images(vae, torch.zeros(1, 3, 16, 16)).shape == (1, 128, 1, 1)
+
+
 def model_file(component):
     variable = MODEL_FILES[component]
     if not os.environ.get(variable):

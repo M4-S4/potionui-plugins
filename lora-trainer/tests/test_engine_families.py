@@ -14,7 +14,7 @@ from .test_engine_config import EXAMPLE, SHA, write
 METHODS = {
     "accepts": 1, "load_text_encoder": 1, "encode_captions": 2, "load_vae": 1, "encode_images": 2, "decode": 2,
     "load_denoiser": 1, "check_contract": 1, "blocks": 1, "lora_targets": 1, "sample_sigmas": 3, "noisy_input": 3,
-    "target": 2, "forward": 4, "sample": 8, "export_metadata": 1,
+    "target": 2, "forward": 4, "sample": 8, "export_metadata": 1, "move": 2, "latent_shape": 4,
 }
 ATTRIBUTES = {"family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",)}
 

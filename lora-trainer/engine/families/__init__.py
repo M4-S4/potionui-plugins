@@ -10,7 +10,7 @@ REQUIRED_ATTRIBUTES = ("family", "adapter_version", "validated_core_versions")
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
     "check_contract", "blocks", "lora_targets", "sample_sigmas", "noisy_input", "target", "forward", "sample",
-    "export_metadata",
+    "export_metadata", "move", "latent_shape",
 )
 
 _ADAPTERS = {}
@@ -74,6 +74,12 @@ class FamilyAdapter:
         raise NotImplementedError
 
     def export_metadata(self, config):
+        raise NotImplementedError
+
+    def move(self, component, device):
+        raise NotImplementedError
+
+    def latent_shape(self, module, batch, height, width):
         raise NotImplementedError
 
 

@@ -182,6 +182,16 @@ def load_vae(path):
     return loaded
 
 
+def move(component, device):
+    placed = component if hasattr(component, "to") else _attribute(component, "module", AUTOENCODER)
+    placed.to(device)
+    return component
+
+
+def latent_shape(channels, batch, height, width):
+    return (batch, channels, height // SIDE_MULTIPLE, width // SIDE_MULTIPLE)
+
+
 def encode_captions(encoder, texts):
     rows = []
     for text in texts:

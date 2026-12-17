@@ -1,0 +1,105 @@
+import torch
+from PIL import Image
+
+from src.platform.runtime.native.lora.key_mapping import map_lora_keys
+from src.plugin_api import native
+from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
+from test_lora_trainer_support import engine  # noqa: F401
+from test_lora_trainer_tiny_run import (
+    CHECKPOINTS, IMAGES, SAMPLE_SIDE, cache_files, checkpoint_steps, denoiser_128, edit_config, events, finished, lora_weights,  # noqa: F401
+    make_run, on_call, of_type, run,  # noqa: F401
+)
+
+PROMPTS = 2
+TEXTS = len(IMAGES) + 1 + PROMPTS
+FLIPS = 2
+PROGRESS_FIELDS = ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "eta_s")
+
+
+def ignore(count):
+    return None
+
+
+def test_the_caching_phases_store_one_text_entry_per_distinct_text_and_one_latent_entry_per_item_and_flip(make_run):
+    run_dir = make_run(training__max_steps=1)
+    assert run(run_dir) == 0
+    assert len(cache_files(run_dir, "text")) == TEXTS
+    assert len(cache_files(run_dir, "latents")) == len(IMAGES) * FLIPS
+    phases = [event["phase"] for event in of_type(events(run_dir), "phase")]
+    assert phases == ["caching_text", "caching_latents", "training"]
+    assert [event["type"] for event in events(run_dir)][:2] == ["started", "phase"]
+    assert (finished(run_dir)["status"], finished(run_dir)["step"]) == ("done", 1)
+
+
+def test_a_second_run_on_complete_caches_loads_neither_the_text_encoder_nor_the_autoencoder(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=1)
+    assert run(run_dir) == 0
+    calls = [on_call(monkeypatch, name, ignore) for name in ("load_text_encoder", "load_vae")]
+    edit_config(run_dir, training__max_steps=2)
+    assert run(run_dir) == 0
+    assert calls == [[], []]
+    assert finished(run_dir)["step"] == 2
+
+
+def test_a_changed_text_encoder_digest_makes_the_old_text_entries_ignored(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=1)
+    assert run(run_dir) == 0
+    calls = on_call(monkeypatch, "encode_captions", ignore)
+    edit_config(run_dir, weights__text_encoder__sha256="d" * 64, training__max_steps=2)
+    assert run(run_dir) == 0
+    assert len(calls) == TEXTS
+    assert len(cache_files(run_dir, "text")) == 2 * TEXTS
+
+
+def test_twenty_steps_on_the_four_images_give_finite_losses_and_complete_progress_events(make_run):
+    run_dir = make_run(training__max_steps=20)
+    assert run(run_dir) == 0
+    progress = of_type(events(run_dir), "progress")
+    assert [event["step"] for event in progress] == list(range(1, 21))
+    for event in progress:
+        assert set(PROGRESS_FIELDS) <= set(event)
+        assert event["total"] == 20
+        assert torch.isfinite(torch.tensor([event["loss"], event["loss_ema"], event["lr"], event["it_s"]])).all()
+        assert event["vram_peak_mb"] is None
+        assert event["eta_s"] >= 0
+    assert progress[-1]["eta_s"] == 0
+
+
+def test_training_changes_the_lora_weights(make_run):
+    run_dir = make_run(training__max_steps=10)
+    assert run(run_dir) == 0
+    early, late = lora_weights(run_dir, 5), lora_weights(run_dir, 10)
+    ups = [name for name in late if name.endswith("lora_up.weight")]
+    assert all(late[name].abs().sum() > 0 for name in ups)
+    assert any(not torch.equal(early[name], late[name]) for name in late)
+
+
+def test_checkpoints_and_samples_come_at_their_period_and_at_the_end_once_per_step(make_run):
+    run_dir = make_run(training__max_steps=12, samples__every_steps=5, checkpoints__keep_optimizer=False)
+    assert run(run_dir) == 0
+    found = events(run_dir)
+    assert checkpoint_steps(run_dir) == [5, 10, 12]
+    assert [(event["step"], event["path"]) for event in of_type(found, "checkpoint")] == [
+        (step, f"{CHECKPOINTS}/step-{step:08d}") for step in (5, 10, 12)
+    ]
+    samples = of_type(found, "sample")
+    assert [(event["step"], event["prompt_index"], event["seed"]) for event in samples] == [
+        (step, index, seed) for step in (0, 5, 10, 12) for index, seed in enumerate((1, 2))
+    ]
+    for event in samples:
+        assert event["path"] == f"samples/step-{event['step']:08d}-{event['prompt_index']}.png"
+        with Image.open(run_dir / event["path"]) as image:
+            assert (image.format, image.size, image.mode) == ("PNG", (SAMPLE_SIDE, SAMPLE_SIDE), "RGB")
+    phases = [event["phase"] for event in of_type(found, "phase")]
+    assert phases == ["caching_text", "caching_latents", "training"] + ["sampling", "training"] * 3 + ["sampling"]
+    optimizers = sorted(path.parent.name for path in (run_dir / CHECKPOINTS).glob("*/optimizer.pt"))
+    assert optimizers == ["step-00000012"]
+
+
+def test_the_checkpoint_lora_file_is_read_by_the_core_lora_loader_with_no_unmatched_key(make_run, denoiser_128):
+    run_dir = make_run(training__max_steps=2, checkpoints__every_steps=2)
+    assert run(run_dir) == 0
+    module = native.load_native_component(denoiser_128, "diffusion_model").module
+    mapped, unmatched = map_lora_keys(dict(lora_weights(run_dir, 2)), module)
+    assert unmatched == []
+    assert len(mapped) == 12

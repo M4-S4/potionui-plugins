@@ -91,3 +91,7 @@ def test_blocks_refuses_a_model_that_breaks_the_contract_instead_of_handing_its_
     with pytest.raises(importlib.import_module("engine.errors").EngineError) as caught:
         adapter.blocks(model)
     assert caught.value.detail == {"block": 2, "attribute": "proj.ffn_down"}
+
+
+def test_the_latent_shape_has_the_input_channels_of_the_denoiser_and_one_cell_per_16_pixels(adapter):
+    assert adapter.latent_shape(tiny_moss(), 2, 64, 48) == (2, tiny_moss().cfg.in_channels, 4, 3)
