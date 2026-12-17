@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import DatasetForm from './DatasetForm.svelte';
-	import Notice from './Notice.svelte';
+	import LoadFailure from './LoadFailure.svelte';
 	import RunsList from './RunsList.svelte';
 	import { FIELD, FIELD_ERROR } from './field.js';
 	import { deleteDataset, listDatasets, renameDataset } from '../lib/client.js';
@@ -17,12 +17,14 @@
 	let creating = $state(false);
 	let renaming = $state(null);
 
-	onMount(async () => {
+	onMount(load);
+
+	async function load() {
 		const result = await listDatasets(api);
 		loaded = true;
 		if (result.ok) datasets = result.data ?? [];
-		else loadError = result.error.message;
-	});
+		loadError = result.ok ? '' : result.error.message;
+	}
 
 	function created(dataset) {
 		creating = false;
@@ -66,7 +68,7 @@
 	{/if}
 
 	{#if loadError}
-		<Notice tone="danger" text={loadError} />
+		<LoadFailure text={loadError} onRetry={load} />
 	{:else if loaded && !datasets.length}
 		<div class="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
 			<p class="font-medium text-fg">No dataset yet</p>

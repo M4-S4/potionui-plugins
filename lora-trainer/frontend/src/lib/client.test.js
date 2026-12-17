@@ -6,6 +6,8 @@ import {
 	addItems,
 	cancelCaptions,
 	cancelRun,
+	computeScores,
+	exportRun,
 	createDataset,
 	createRun,
 	deleteDataset,
@@ -13,6 +15,8 @@ import {
 	getCaptionWriter,
 	getDataset,
 	getLibraryItem,
+	getPurge,
+	getResult,
 	getRun,
 	getRunEvents,
 	getSample,
@@ -24,6 +28,7 @@ import {
 	listModels,
 	listRuns,
 	normalizeError,
+	purgeRun,
 	removeItem,
 	renameDataset,
 	resumeRun,
@@ -31,6 +36,7 @@ import {
 	setCaption,
 	setItemState,
 	startCaptions,
+	startLoadTest,
 	stopRun
 } from './client.js';
 
@@ -74,6 +80,12 @@ const ROUTES = [
 	['cancelRun', () => cancelRun, ['r1'], 'plugin', 'POST', '/runs/r1/cancel', undefined],
 	['resumeRun', () => resumeRun, ['r1'], 'plugin', 'POST', '/runs/r1/resume', undefined],
 	['getRunEvents', () => getRunEvents, ['r1', 120], 'plugin', 'GET', '/runs/r1/events?offset=120&limit=2000', undefined],
+	['getResult', () => getResult, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/result', undefined],
+	['computeScores', () => computeScores, ['r 1'], 'plugin', 'POST', '/runs/r%201/scores', undefined],
+	['exportRun', () => exportRun, ['r?1', 'c1', 'Ann v2'], 'plugin', 'POST', '/runs/r%3F1/export', { checkpoint_id: 'c1', name: 'Ann v2' }],
+	['startLoadTest', () => startLoadTest, ['r#1'], 'plugin', 'POST', '/runs/r%231/load-test', undefined],
+	['getPurge', () => getPurge, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/purge', undefined],
+	['purgeRun', () => purgeRun, ['r/1'], 'plugin', 'POST', '/runs/r%2F1/purge', undefined],
 	['getSocketTicket', () => getSocketTicket, [], 'app', 'POST', '/api/auth/ws-ticket', { path: '/ws/plugins/lora-trainer' }]
 ];
 

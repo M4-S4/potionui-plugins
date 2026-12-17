@@ -1,7 +1,10 @@
+import { hasResult } from './runs.js';
+
 export const DATASETS = 'datasets';
 export const DATASET = 'dataset';
 export const NEW_RUN = 'new_run';
 export const RUN = 'run';
+export const RESULT = 'result';
 
 function view(screen, datasetId, runId) {
 	return { screen, datasetId, runId };
@@ -21,4 +24,12 @@ export function newRunView(datasetId) {
 
 export function runView(runId) {
 	return view(RUN, null, runId);
+}
+
+export function resultView(runId) {
+	return view(RESULT, null, runId);
+}
+
+export function openRun(run) {
+	return hasResult(run) ? resultView(run.id) : runView(run.id);
 }

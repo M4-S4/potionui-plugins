@@ -22,8 +22,8 @@ class Choice(Strict):
     name: str
 
 
-def checkpoint_view(row):
-    return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": runs.samples_of(row)}
+def checkpoint_view(run, row):
+    return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": identity.samples(run, row["step"])}
 
 
 def result(user, run_id):
@@ -32,7 +32,7 @@ def result(user, run_id):
         raise Conflict("run_not_finished", "This run has not finished training yet.")
     return {
         **run_view(run),
-        "checkpoints": [checkpoint_view(row) for row in runs.checkpoints_of(run_id)],
+        "checkpoints": [checkpoint_view(run, row) for row in runs.checkpoints_of(run_id)],
         "load_test": load_test.state(user, run),
     }
 

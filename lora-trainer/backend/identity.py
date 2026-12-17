@@ -45,7 +45,7 @@ def _reference(run, detect_faces, embed_faces):
     return _unit([sum(column) / len(found) for column in zip(*found)])
 
 
-def _samples(run, step):
+def samples(run, step):
     engine = _engine()
     prefix = f"{engine.checkpoint.step_name(step)}-"
     suffix = engine.loop.PNG_SUFFIX
@@ -71,7 +71,7 @@ def score(run_id, detect_faces, embed_faces):
     if not pending:
         return runs.checkpoints_of(run_id)
     reference = _reference(run, detect_faces, embed_faces)
-    listed = {row["id"]: _samples(run, row["step"]) for row in pending}
+    listed = {row["id"]: samples(run, row["step"]) for row in pending}
     files = [sample["path"] for row in pending for sample in listed[row["id"]]] if reference is not None else []
     folder = monitor.folder(run_id)
     found = dict(zip(files, _vectors([folder / path for path in files], detect_faces, embed_faces)))

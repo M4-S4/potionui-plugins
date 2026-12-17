@@ -1,0 +1,111 @@
+import { sampleName } from './events.js';
+import { formatBytes } from './format.js';
+import { resultActions } from './runs.js';
+
+export const LOAD_TEST_POLL_MS = 3000;
+const SCORE_DIGITS = 2;
+const NAME_LIMIT = 64;
+const UNSAFE = /[^A-Za-z0-9_-]/gu;
+const SEPARATOR = '-';
+const EDGE_SEPARATORS = /^-+|-+$/g;
+const NAME_ERROR = `Give the model a name of 1 to ${NAME_LIMIT} letters, digits, dashes or underscores.`;
+const IN_LIBRARY = 'The LoRA is now in the model library of the app, for the owner of this run.';
+const TAG_BY_HAND = 'Tag its base model by hand in the model library, so the app stops warning that the LoRA has no base model.';
+const NO_FACE_MODELS = 'The server has no face models, so no identity score was computed.';
+const START_TEST = 'Test the LoRA with a short generation';
+const TEST_AGAIN = 'Test again';
+const PENDING = 'pending';
+const RUNNING = 'running';
+const FAILED = 'failed';
+const CANCELLED = 'cancelled';
+const UNKNOWN = 'unknown';
+const FOLLOWED = [PENDING, RUNNING];
+const RETRIED = [FAILED, CANCELLED, UNKNOWN];
+const TEST_WORDS = {
+	[PENDING]: 'The test generation is waiting to start.',
+	[RUNNING]: 'The test generation is running.',
+	completed: 'The test generation finished.',
+	[FAILED]: 'The test generation failed.',
+	[CANCELLED]: 'The test generation was cancelled.',
+	[UNKNOWN]: 'The test generation can no longer be found.'
+};
+const NOTHING_TO_PURGE = 'Nothing is left to clean up.';
+const GOES = 'the optimizer states and the caches';
+const STAYS = 'the samples and the journal';
+
+function list(value) {
+	return Array.isArray(value) ? value : [];
+}
+
+function filled(value) {
+	return typeof value === 'string' && value.length > 0;
+}
+
+function finite(value) {
+	return typeof value === 'number' && Number.isFinite(value);
+}
+
+function cellOf(checkpoint, index) {
+	return sampleName(list(checkpoint.samples).find((sample) => sample.prompt_index === index)?.path) || null;
+}
+
+export function resultGrid(data) {
+	const prompts = list(data.config?.samples?.prompts);
+	const checkpoints = [...list(data.checkpoints)].sort((left, right) => right.step - left.step);
+	const best = Math.max(...checkpoints.map((checkpoint) => checkpoint.identity_score).filter(finite));
+	return {
+		prompts,
+		rows: checkpoints.map((checkpoint) => {
+			const score = checkpoint.identity_score;
+			return {
+				id: checkpoint.id,
+				step: checkpoint.step,
+				score: finite(score) ? score.toFixed(SCORE_DIGITS) : '',
+				best: score === best,
+				chosen: checkpoint.id === data.chosen_checkpoint_id,
+				cells: prompts.map((_, index) => cellOf(checkpoint, index))
+			};
+		})
+	};
+}
+
+export function exportName(text) {
+	const name = text.replace(UNSAFE, SEPARATOR).replace(EDGE_SEPARATORS, '');
+	return { name, error: name.length >= 1 && name.length <= NAME_LIMIT ? '' : NAME_ERROR };
+}
+
+export function exportReady(run, checkpointId, name) {
+	return resultActions(run).export && Boolean(checkpointId) && !exportName(name).error;
+}
+
+export function exportNotes(exported) {
+	const notes = filled(exported?.file) ? [`Saved as ${exported.file}.`, IN_LIBRARY] : [IN_LIBRARY];
+	return exported?.base_model_tagged === true ? notes : [...notes, TAG_BY_HAND];
+}
+
+export function scoreNote(data) {
+	return data.identity_available === true ? '' : NO_FACE_MODELS;
+}
+
+export function loadTestState(loadTest) {
+	if (!loadTest) return { text: '', action: START_TEST, live: false };
+	const { status } = loadTest;
+	return { text: TEST_WORDS[status] ?? status, action: RETRIED.includes(status) ? TEST_AGAIN : '', live: FOLLOWED.includes(status) };
+}
+
+export function purgeEstimate(data) {
+	const size = formatBytes(data.bytes);
+	const ready = size !== '' && data.bytes > 0;
+	return { size, text: ready ? `Cleaning up frees ${size}.` : NOTHING_TO_PURGE, ready };
+}
+
+export function purgeConfirm(run, size) {
+	const message = filled(run.chosen_checkpoint_id)
+		? `Goes: the checkpoints that were not chosen, ${GOES}. Stays: the chosen LoRA, ${STAYS}.`
+		: `Goes: the checkpoints, ${GOES}. Stays: ${STAYS}.`;
+	return { title: 'Clean up run', message: `Free ${size}? ${message}`, variant: 'danger', confirmLabel: 'Clean up' };
+}
+
+export function freedNote(data) {
+	return `Freed ${formatBytes(data.bytes)}.`;
+}

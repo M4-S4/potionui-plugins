@@ -6,9 +6,9 @@ const finding = (code, severity, item_id = null) => ({ code, severity, message: 
 
 test('the three base models are asked by their role, each from the models of its type', () => {
 	assert.deepEqual(MODEL_ROLES, [
-		{ role: 'denoiser', type: 'diffusion_model', label: 'Base model' },
-		{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder' },
-		{ role: 'vae', type: 'vae', label: 'VAE' }
+		{ role: 'denoiser', type: 'diffusion_model', label: 'Base model', empty: 'No base model in the model library can be trained here.' },
+		{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder', empty: 'No text encoder is in the model library.' },
+		{ role: 'vae', type: 'vae', label: 'VAE', empty: 'No VAE is in the model library.' }
 	]);
 });
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUN_POLL_MS, isLive, runActions, runSummary } from './runs.js';
+import { RUN_POLL_MS, hasResult, isLive, resultActions, runActions, runSummary } from './runs.js';
 
 const STATES = ['queued', 'preparing', 'caching', 'training', 'yielded', 'interrupted', 'selecting', 'exporting', 'done', 'failed', 'cancelled'];
 
@@ -110,26 +110,41 @@ test('each state offers only the actions the server accepts', () => {
 	const offered = Object.fromEntries(STATES.map((state) => [state, runActions(run({ state }))]));
 
 	assert.deepEqual(offered, {
-		queued: { stop: false, cancel: true, resume: false },
-		preparing: { stop: true, cancel: true, resume: false },
-		caching: { stop: true, cancel: true, resume: false },
-		training: { stop: true, cancel: true, resume: false },
-		yielded: { stop: true, cancel: true, resume: false },
-		interrupted: { stop: false, cancel: true, resume: true },
-		selecting: { stop: false, cancel: true, resume: false },
-		exporting: { stop: false, cancel: false, resume: false },
-		done: { stop: false, cancel: false, resume: false },
-		failed: { stop: false, cancel: false, resume: false },
-		cancelled: { stop: false, cancel: false, resume: false }
+		queued: { stop: false, cancel: true, resume: false, result: false, purge: false },
+		preparing: { stop: true, cancel: true, resume: false, result: false, purge: false },
+		caching: { stop: true, cancel: true, resume: false, result: false, purge: false },
+		training: { stop: true, cancel: true, resume: false, result: false, purge: false },
+		yielded: { stop: true, cancel: true, resume: false, result: false, purge: false },
+		interrupted: { stop: false, cancel: true, resume: true, result: false, purge: false },
+		selecting: { stop: false, cancel: true, resume: false, result: true, purge: false },
+		exporting: { stop: false, cancel: false, resume: false, result: true, purge: false },
+		done: { stop: false, cancel: false, resume: false, result: true, purge: false },
+		failed: { stop: false, cancel: false, resume: false, result: false, purge: true },
+		cancelled: { stop: false, cancel: false, resume: false, result: false, purge: true }
 	});
-	assert.deepEqual(runActions(null), { stop: false, cancel: false, resume: false });
+	assert.deepEqual(runActions(null), { stop: false, cancel: false, resume: false, result: false, purge: false });
 });
 
 test('a running run whose stop is asked offers only cancel, and nothing more once cancel is asked', () => {
-	assert.deepEqual(runActions(run({ state: 'training', intent: 'stop' })), { stop: false, cancel: true, resume: false });
-	assert.deepEqual(runActions(run({ state: 'caching', intent: 'cancel' })), { stop: false, cancel: false, resume: false });
+	assert.deepEqual(runActions(run({ state: 'training', intent: 'stop' })), { stop: false, cancel: true, resume: false, result: false, purge: false });
+	assert.deepEqual(runActions(run({ state: 'caching', intent: 'cancel' })), { stop: false, cancel: false, resume: false, result: false, purge: false });
 });
 
 test('a followed run is read again every two seconds', () => {
 	assert.equal(RUN_POLL_MS, 2000);
+});
+
+test('only a run that finished training has a result to choose from, export and clean up', () => {
+	assert.deepEqual(STATES.filter((state) => hasResult(run({ state }))), ['selecting', 'exporting', 'done']);
+	assert.equal(hasResult(null), false);
+});
+
+test('the result of a run is exported while it waits for a choice, then tried and cleaned up once done', () => {
+	const offered = Object.fromEntries(['selecting', 'exporting', 'done'].map((state) => [state, resultActions(run({ state }))]));
+
+	assert.deepEqual(offered, {
+		selecting: { export: true, exported: false, loadTest: false, purge: false },
+		exporting: { export: false, exported: false, loadTest: false, purge: false },
+		done: { export: false, exported: true, loadTest: true, purge: true }
+	});
 });

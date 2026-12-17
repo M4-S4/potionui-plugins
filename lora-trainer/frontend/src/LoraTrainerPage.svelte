@@ -4,10 +4,11 @@
 	import DatasetsScreen from './components/DatasetsScreen.svelte';
 	import NewRunScreen from './components/NewRunScreen.svelte';
 	import Notice from './components/Notice.svelte';
+	import ResultScreen from './components/ResultScreen.svelte';
 	import RunScreen from './components/RunScreen.svelte';
 	import { getStatus } from './lib/client.js';
 	import { readStatus, statusNotice } from './lib/status.js';
-	import { DATASET, NEW_RUN, RUN, datasetView, listView, newRunView, runView } from './lib/view.js';
+	import { DATASET, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, resultView, runView } from './lib/view.js';
 
 	let { api } = $props();
 
@@ -35,13 +36,15 @@
 	{:else if view.screen === NEW_RUN}
 		<NewRunScreen {api} datasetId={view.datasetId} onBack={() => (view = datasetView(view.datasetId))} onLaunched={(id) => (view = runView(id))} />
 	{:else if view.screen === RUN}
-		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} />
+		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} />
+	{:else if view.screen === RESULT}
+		<ResultScreen {api} runId={view.runId} onBack={() => (view = listView())} onRun={() => (view = runView(view.runId))} />
 	{:else}
 		<DatasetsScreen
 			{api}
 			canTrain={status?.canTrain === true}
 			onOpen={(id) => (view = datasetView(id))}
-			onOpenRun={(id) => (view = runView(id))}
+			onOpenRun={(opened) => (view = opened)}
 		/>
 	{/if}
 </div>

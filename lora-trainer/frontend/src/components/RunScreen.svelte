@@ -1,8 +1,10 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
+	import LoadFailure from './LoadFailure.svelte';
 	import LossCurve from './LossCurve.svelte';
 	import Notice from './Notice.svelte';
+	import PurgePanel from './PurgePanel.svelte';
 	import SampleImage from './SampleImage.svelte';
 	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
 	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
@@ -13,7 +15,7 @@
 	import { RUN_POLL_MS, isLive, runActions, runSummary } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 
-	let { api, runId, onBack } = $props();
+	let { api, runId, onBack, onResult } = $props();
 
 	const TONES = { warning: 'text-warning', danger: 'text-danger' };
 
@@ -57,7 +59,7 @@
 		if (poller.closed()) return false;
 		feed = read.feed;
 		if (found.ok) run = found.data;
-		else if (!run) loadError = found.error.message;
+		loadError = run ? '' : found.error.message;
 		pollError = (found.ok ? read.error : found.error)?.message ?? '';
 		return isLive(run);
 	}
@@ -98,11 +100,12 @@
 			{#if actions.stop}<ActionButton disabled={busy} onclick={() => act(stopRun)}>Stop</ActionButton>{/if}
 			{#if actions.resume}<ActionButton variant="primary" disabled={busy} onclick={() => act(resumeRun)}>Resume</ActionButton>{/if}
 			{#if actions.cancel}<ActionButton variant="danger" disabled={busy} onclick={cancel}>Cancel</ActionButton>{/if}
+			{#if actions.result}<ActionButton variant="primary" onclick={onResult}>Choose and export</ActionButton>{/if}
 		{/if}
 	</div>
 
 	{#if loadError}
-		<Notice tone="danger" text={loadError} />
+		<LoadFailure text={loadError} onRetry={poller.poll} />
 	{:else if summary}
 		{#if summary.yielded}
 			<Notice tone="warning" text="The graphics card was handed to a generation. The run resumes by itself." />
@@ -114,7 +117,7 @@
 			<Notice tone="danger" text={summary.error} />
 		{/if}
 		{#if pollError}
-			<Notice tone="danger" text={pollError} />
+			<LoadFailure text={pollError} onRetry={poller.poll} />
 		{/if}
 
 		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
@@ -132,25 +135,25 @@
 			<LossCurve points={feed.points} />
 		</section>
 
-		{#if groups.length}
-			<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-				<h2 class="text-md font-semibold text-fg">Samples</h2>
-				{#each groups as group (group.step)}
-					<div class="flex flex-col gap-2">
-						<h3 class="text-sm font-medium text-fg">Step {group.step}</h3>
-						<ul class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-							{#each group.names as name (name)}
-								<SampleImage {name} {samples} />
-							{/each}
-						</ul>
-					</div>
-				{/each}
-			</section>
-		{/if}
+		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
+			<h2 class="text-md font-semibold text-fg">Samples</h2>
+			{#each groups as group (group.step)}
+				<div class="flex flex-col gap-2">
+					<h3 class="text-sm font-medium text-fg">Step {group.step}</h3>
+					<ul class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+						{#each group.names as name (name)}
+							<SampleImage {name} {samples} />
+						{/each}
+					</ul>
+				</div>
+			{:else}
+				<p class="text-sm text-fg-muted">No sample yet. Samples are drawn while the run trains.</p>
+			{/each}
+		</section>
 
-		{#if feed.journal.length}
-			<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
-				<h2 class="text-md font-semibold text-fg">Journal</h2>
+		<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
+			<h2 class="text-md font-semibold text-fg">Journal</h2>
+			{#if feed.journal.length}
 				<ol class="flex flex-col gap-1 text-sm">
 					{#each feed.journal as entry, index (index)}
 						<li class="flex gap-3">
@@ -159,7 +162,13 @@
 						</li>
 					{/each}
 				</ol>
-			</section>
+			{:else}
+				<p class="text-sm text-fg-muted">Nothing in the journal yet.</p>
+			{/if}
+		</section>
+
+		{#if actions.purge}
+			<PurgePanel {api} {run} />
 		{/if}
 	{/if}
 </section>

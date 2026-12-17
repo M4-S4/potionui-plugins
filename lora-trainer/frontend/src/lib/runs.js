@@ -8,12 +8,18 @@ const TRAINING = 'training';
 const YIELDED = 'yielded';
 const INTERRUPTED = 'interrupted';
 const SELECTING = 'selecting';
+const EXPORTING = 'exporting';
+const DONE = 'done';
+const FAILED = 'failed';
+const CANCELLED = 'cancelled';
 const STOP = 'stop';
 const CANCEL = 'cancel';
 const RUNNING = [PREPARING, CACHING, TRAINING];
 const LIVE = [QUEUED, ...RUNNING, YIELDED];
 const STOPPABLE = [...RUNNING, YIELDED];
 const CANCELLED_AT_ONCE = [QUEUED, YIELDED, INTERRUPTED, SELECTING];
+const RESULT = [SELECTING, EXPORTING, DONE];
+const PURGED_FROM_RUN = [FAILED, CANCELLED];
 const REQUEUED_BY = ['server', 'generation'];
 const BACK_IN_QUEUE = 'The run goes back to its place in the queue by itself.';
 const STATES = {
@@ -24,10 +30,10 @@ const STATES = {
 	[YIELDED]: 'Paused for a generation',
 	[INTERRUPTED]: 'Interrupted',
 	[SELECTING]: 'Training finished',
-	exporting: 'Exporting',
-	done: 'Done',
-	failed: 'Failed',
-	cancelled: 'Cancelled'
+	[EXPORTING]: 'Exporting',
+	[DONE]: 'Done',
+	[FAILED]: 'Failed',
+	[CANCELLED]: 'Cancelled'
 };
 const CAUSES = {
 	user: 'You stopped the run. Resume it to continue from its last checkpoint.',
@@ -80,6 +86,17 @@ export function runActions(run) {
 	return {
 		stop: STOPPABLE.includes(state) && !run.intent,
 		cancel: CANCELLED_AT_ONCE.includes(state) || (running && run.intent !== CANCEL),
-		resume: state === INTERRUPTED
+		resume: state === INTERRUPTED,
+		result: hasResult(run),
+		purge: PURGED_FROM_RUN.includes(state)
 	};
+}
+
+export function hasResult(run) {
+	return RESULT.includes(run?.state);
+}
+
+export function resultActions(run) {
+	const done = run.state === DONE;
+	return { export: run.state === SELECTING, exported: done, loadTest: done, purge: done };
 }

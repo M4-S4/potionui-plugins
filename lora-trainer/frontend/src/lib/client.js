@@ -109,4 +109,10 @@ export const cancelRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/cancel
 export const resumeRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/resume`);
 export const getRunEvents = (api, id, offset) => plugin(api, 'GET', `${runPath(id)}/events?offset=${segment(offset)}&limit=${EVENT_PAGE}`);
 export const getSample = (api, id, name) => fetchBlob(api?.fetchRaw, `${runPath(id)}/samples/${segment(name)}`);
+export const getResult = (api, id) => plugin(api, 'GET', `${runPath(id)}/result`);
+export const computeScores = (api, id) => plugin(api, 'POST', `${runPath(id)}/scores`);
+export const exportRun = (api, id, checkpointId, name) => plugin(api, 'POST', `${runPath(id)}/export`, { checkpoint_id: checkpointId, name });
+export const startLoadTest = (api, id) => plugin(api, 'POST', `${runPath(id)}/load-test`);
+export const getPurge = (api, id) => plugin(api, 'GET', `${runPath(id)}/purge`);
+export const purgeRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/purge`);
 export const getSocketTicket = (api) => app(api, 'POST', '/api/auth/ws-ticket', { path: SOCKET_PATH });

@@ -52,8 +52,12 @@ function withProgress(feed, event) {
 	return { ...feed, progress: event, points };
 }
 
+export function sampleName(path) {
+	return filled(path) ? path.split('/').at(-1) : '';
+}
+
 function withSample(feed, event) {
-	const name = filled(event.path) ? event.path.split('/').at(-1) : '';
+	const name = sampleName(event.path);
 	if (!name || feed.samples.some((known) => known.name === name)) return feed;
 	return { ...feed, samples: [...feed.samples, { step: event.step, name, index: event.prompt_index }] };
 }

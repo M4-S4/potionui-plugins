@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import FindingList from './FindingList.svelte';
+	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import { FIELD, LABEL } from './field.js';
@@ -30,26 +31,26 @@
 	const stale = $derived(isStale(check, plan, form));
 	const ready = $derived(launchReady(check, plan, form));
 
-	onMount(async () => {
+	onMount(load);
+
+	async function load() {
 		const [found, listed, ...lists] = await Promise.all([
 			getDataset(api, datasetId),
 			listItems(api, datasetId),
 			...MODEL_ROLES.map(({ type }) => listModels(api, type))
 		]);
-		const refused = [found, listed].find((result) => !result.ok);
-		if (refused) {
-			loadError = refused.error.message;
-			return;
-		}
+		const refused = [found, listed, ...lists].find((result) => !result.ok);
+		loadError = refused?.error.message ?? '';
+		if (refused) return;
 		dataset = found.data;
 		items = listed.data ?? [];
-		const listedChoices = lists.map((result) => (result.ok ? modelChoices(result.data) : []));
+		const listedChoices = lists.map((result) => modelChoices(result.data));
 		const offered = await findBaseModels(api, listedChoices[0].map((choice) => choice.id));
 		if (!offered.ok) refusal = offered.error.message;
 		const base = readBaseModels(listedChoices[0], offered.ok ? offered.data : null);
 		optionChoices = base.choices;
 		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? listedChoices[index] : base.models]));
-	});
+	}
 
 	async function runCheck() {
 		const asked = plan;
@@ -90,12 +91,12 @@
 	</div>
 
 	{#if loadError}
-		<Notice tone="danger" text={loadError} />
+		<LoadFailure text={loadError} onRetry={load} />
 	{:else if dataset}
 		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
 			<h2 class="text-md font-semibold text-fg">Models</h2>
 			<div class="grid gap-3 sm:grid-cols-3">
-				{#each MODEL_ROLES as { role, label } (role)}
+				{#each MODEL_ROLES as { role, label, empty } (role)}
 					<label class={LABEL}>
 						{label}
 						<select class={FIELD} bind:value={chosen[role]}>
@@ -104,6 +105,7 @@
 								<option value={choice.id} disabled={Boolean(choice.reason)}>{choice.reason ? `${choice.label} (${choice.reason})` : choice.label}</option>
 							{/each}
 						</select>
+						{#if choices[role]?.length === 0}<span class="text-xs text-fg-subtle">{empty}</span>{/if}
 					</label>
 				{/each}
 			</div>

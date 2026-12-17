@@ -35,15 +35,19 @@ def scores(result):
     return {checkpoint["step"]: checkpoint["identity_score"] for checkpoint in result["checkpoints"]}
 
 
-def test_the_result_of_a_finished_run_gives_the_run_and_its_checkpoints_not_yet_scored(site, world):
+def listed(world, step):
+    seeds = world.run["config"]["samples"]["seeds"]
+    return [{"path": sample_path(step, index), "prompt_index": index, "seed": seeds[index]} for index in range(world.prompts)]
+
+
+def test_the_result_of_a_finished_run_gives_the_run_and_its_checkpoints_with_their_samples_before_any_score(site, world):
     result = data(site().get(url(world, "result")))
 
     assert set(result) == RESULT_KEYS
     assert (result["id"], result["state"], result["load_test"]) == (world.run["id"], runs.SELECTING, None)
     assert [set(checkpoint) for checkpoint in result["checkpoints"]] == [CHECKPOINT_KEYS] * 2
-    assert [(checkpoint["step"], checkpoint["samples"], checkpoint["identity_score"]) for checkpoint in result["checkpoints"]] == [
-        (100, None, None), (STEP, None, None),
-    ]
+    assert [(checkpoint["step"], checkpoint["identity_score"]) for checkpoint in result["checkpoints"]] == [(100, None), (STEP, None)]
+    assert [checkpoint["samples"] for checkpoint in result["checkpoints"]] == [listed(world, 100), listed(world, STEP)]
 
 
 @pytest.mark.parametrize("state", [runs.QUEUED, runs.TRAINING, runs.INTERRUPTED, runs.FAILED, runs.CANCELLED])
@@ -60,10 +64,7 @@ def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(sit
     assert set(result) == RESULT_KEYS | {"identity_available"}
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
-    seeds = world.run["config"]["samples"]["seeds"]
-    assert result["checkpoints"][1]["samples"] == [
-        {"path": sample_path(STEP, index), "prompt_index": index, "seed": seeds[index]} for index in range(world.prompts)
-    ]
+    assert result["checkpoints"][1]["samples"] == listed(world, STEP)
     assert data(site().get(url(world, "result")))["checkpoints"] == result["checkpoints"]
 
 
@@ -76,7 +77,8 @@ def test_without_the_face_models_scoring_computes_nothing_and_says_so(site, worl
     result = data(site().post(url(world, "scores")))
 
     assert result["identity_available"] is False
-    assert [checkpoint["samples"] for checkpoint in result["checkpoints"]] == [None, None]
+    assert [checkpoint["samples"] for checkpoint in result["checkpoints"]] == [listed(world, 100), listed(world, STEP)]
+    assert [checkpoint["identity_score"] for checkpoint in result["checkpoints"]] == [None, None]
     assert faces.detected == []
 
 

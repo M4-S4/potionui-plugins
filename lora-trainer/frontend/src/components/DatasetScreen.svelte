@@ -3,7 +3,7 @@
 	import ActionButton from './ActionButton.svelte';
 	import CaptionPanel from './CaptionPanel.svelte';
 	import ItemCard from './ItemCard.svelte';
-	import Notice from './Notice.svelte';
+	import LoadFailure from './LoadFailure.svelte';
 	import { POLL_MS, isRunning, nextJob, readJob, readWriter } from '../lib/captions.js';
 	import {
 		addItems,
@@ -41,7 +41,9 @@
 	const host = () => window.__potionui;
 	const fail = (error) => toast(host(), 'error', error.message);
 
-	onMount(async () => {
+	onMount(load);
+
+	async function load() {
 		const [found, listed, current, state] = await Promise.all([
 			getDataset(api, datasetId),
 			listItems(api, datasetId),
@@ -49,15 +51,13 @@
 			getCaptionWriter(api)
 		]);
 		const refused = [found, listed].find((result) => !result.ok);
-		if (refused) {
-			loadError = refused.error.message;
-			return;
-		}
+		loadError = refused?.error.message ?? '';
+		if (refused) return;
 		dataset = found.data;
 		items = listed.data ?? [];
 		writer = readWriter(state.ok ? state.data : null);
 		if (current.ok) follow(current.data);
-	});
+	}
 
 	onDestroy(() => {
 		closed = true;
@@ -170,7 +170,7 @@
 	</div>
 
 	{#if loadError}
-		<Notice tone="danger" text={loadError} />
+		<LoadFailure text={loadError} onRetry={load} />
 	{:else if dataset}
 		<CaptionPanel
 			{job}
