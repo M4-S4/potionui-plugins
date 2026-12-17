@@ -1,12 +1,13 @@
 import json
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from src.plugin_api import User, get_current_active_user
 
 from . import dataset_items, datasets
-from .errors import Invalid, TrainerError
+from .errors import Invalid
+from .routes_common import answer
 
 router = APIRouter()
 
@@ -31,17 +32,6 @@ class NewItems(BaseModel):
 class ItemChanges(BaseModel):
     caption: Optional[str] = None
     state: Optional[str] = None
-
-
-def answer(work):
-    try:
-        data = work()
-    except TrainerError as error:
-        detail = {"success": False, "error": error.code, "message": error.message}
-        if error.items:
-            detail["items"] = list(error.items)
-        raise HTTPException(status_code=error.status, detail=detail) from None
-    return {"success": True} if data is None else {"success": True, "data": data}
 
 
 def item_view(item):

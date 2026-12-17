@@ -72,7 +72,7 @@ def list_for(user, dataset_id):
         return [dict(row) for row in cursor.fetchall()]
 
 
-def _item(user, item_id):
+def owned(user, item_id):
     item = datasets.child(user, TABLE, item_id, "item")
     datasets.own(user, item["dataset_id"])
     return item
@@ -81,7 +81,7 @@ def _item(user, item_id):
 def _set(user, item_id, column, value):
     from src.plugin_api import db
 
-    _item(user, item_id)
+    owned(user, item_id)
     with db.get_cursor() as cursor:
         cursor.execute(f"UPDATE {TABLE} SET {column} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (value, item_id))
         return _row(cursor, item_id)
@@ -103,6 +103,6 @@ def set_state(user, item_id, state):
 def remove(user, item_id):
     from src.plugin_api import db
 
-    _item(user, item_id)
+    owned(user, item_id)
     with db.get_cursor() as cursor:
         cursor.execute(f"DELETE FROM {TABLE} WHERE id = ?", (item_id,))

@@ -1,0 +1,217 @@
+import asyncio
+import io
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+
+from PIL import Image, ImageOps
+from src.plugin_api import generate_ulid
+
+from . import dataset_items, datasets, paths
+from .errors import Conflict, TrainerError
+from .recipes import RECIPES
+
+TMP_DIR = "tmp"
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+JPEG_QUALITY = 90
+SIDE_STEP = 0.8
+ONE_FILE_CODES = ("media_unreadable", "media_unsupported", "empty_reply")
+IDLE, RUNNING, DONE, CANCELLED, FAILED = "idle", "running", "done", "cancelled", "failed"
+NO_VISION_MESSAGE = "No language model with vision is available to you, so captions cannot be written automatically."
+UNREADABLE_MESSAGE = "The image of this item can no longer be read."
+EMPTY_MESSAGE = "The language model wrote no caption."
+UNEXPECTED_CODE = "captioning_failed"
+UNEXPECTED_MESSAGE = "Captioning stopped on an unexpected error."
+SEPARATORS = r"[\s,:;.\-]*"
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Job:
+    total: int
+    state: str = RUNNING
+    done: int = 0
+    failed: int = 0
+    error: dict | None = None
+    stopping: bool = False
+    task: asyncio.Task | None = field(default=None, repr=False)
+
+    def view(self):
+        return {"state": self.state, "total": self.total, "done": self.done, "failed": self.failed, "error": self.error}
+
+
+JOBS = {}
+
+
+def writer_state(user):
+    from src.plugin_api import prompts
+
+    status = prompts.prompt_writer_status(user.id)
+    if status["available"] and status["vision"]:
+        return {"available": True, "message": "", "name": status["name"]}
+    return {"available": False, "message": status["message"] or NO_VISION_MESSAGE, "name": None}
+
+
+def template(dataset):
+    return f"{dataset['trigger_word']} {dataset['class_word']}, "
+
+
+def full_caption(dataset, text):
+    return template(dataset) + text.strip()
+
+
+def _clean(dataset, text):
+    trigger, class_word = (re.escape(dataset[key]) for key in ("trigger_word", "class_word"))
+    leading = re.compile(rf"^(?:{trigger}(?:\s+{class_word})?\b|{class_word}(?=\s*[,:])){SEPARATORS}", re.IGNORECASE)
+    line = " ".join(text.split())
+    return leading.sub("", line)[: dataset_items.MAX_CAPTION].strip()
+
+
+def _refused(code, message):
+    from src.plugin_api.prompts import PromptWriteRefused
+
+    return PromptWriteRefused(code, message)
+
+
+def _encoded(image, side):
+    copy = image.copy()
+    copy.thumbnail((side, side))
+    buffer = io.BytesIO()
+    copy.save(buffer, format="JPEG", quality=JPEG_QUALITY)
+    return buffer.getvalue()
+
+
+def _reduce(path):
+    with Image.open(path) as source:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+    side = max(image.size)
+    data = _encoded(image, side)
+    while len(data) > MAX_IMAGE_BYTES:
+        side = int(side * SIDE_STEP)
+        data = _encoded(image, side)
+    path.write_bytes(data)
+
+
+def _local(user, ref, storage):
+    from src.plugin_api import media
+
+    path = media.media_local_path(user, ref)
+    if path is None or not path.resolve().is_relative_to(storage) or path.stat().st_size > MAX_IMAGE_BYTES:
+        return None
+    return path.resolve()
+
+
+def _copy(user, ref):
+    from src.plugin_api import media
+
+    folder = (paths.roots().datasets.parent / TMP_DIR).resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / generate_ulid()
+    try:
+        media.copy_media_file(user, ref, path)
+        if path.stat().st_size > MAX_IMAGE_BYTES:
+            _reduce(path)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
+
+
+def _image(user, ref, storage):
+    from src.plugin_api import media
+
+    try:
+        local = _local(user, ref, storage)
+        return (local, False) if local is not None else (_copy(user, ref), True)
+    except (media.MediaRefError, OSError, Image.DecompressionBombError):
+        raise _refused("media_unreadable", UNREADABLE_MESSAGE) from None
+
+
+async def caption_item(user, dataset, item):
+    from src.plugin_api import prompts
+
+    storage = paths.storage_dir().resolve()
+    path, temporary = await asyncio.to_thread(_image, user, json.loads(item["media_ref"]), storage)
+    try:
+        media = [{"value": path.relative_to(storage).as_posix(), "media_type": dataset_items.IMAGE}]
+        reply = await prompts.write_prompt_for_preset(user.id, RECIPES[dataset["recipe"]].caption_instruction, media=media)
+    finally:
+        if temporary:
+            path.unlink(missing_ok=True)
+    text = _clean(dataset, reply["text"])
+    if not text:
+        raise _refused("empty_reply", EMPTY_MESSAGE)
+    return text
+
+
+def _uncaptioned(item):
+    return item["state"] == dataset_items.ACTIVE and not item["caption"]
+
+
+def _pending(user, item_id):
+    try:
+        item = datasets.child(user, dataset_items.TABLE, item_id, "item")
+    except TrainerError:
+        return None
+    return item if _uncaptioned(item) else None
+
+
+async def _run(user, dataset, item_ids, job):
+    from src.plugin_api.prompts import PromptWriteRefused
+
+    try:
+        for item_id in item_ids:
+            if job.stopping:
+                job.state = CANCELLED
+                return
+            item = _pending(user, item_id)
+            if item is not None:
+                try:
+                    text = await caption_item(user, dataset, item)
+                except PromptWriteRefused as refused:
+                    if refused.code not in ONE_FILE_CODES:
+                        raise
+                    job.failed += 1
+                    continue
+                if _pending(user, item_id) is not None:
+                    dataset_items.set_caption(user, item_id, text)
+            job.done += 1
+        job.state = DONE
+    except PromptWriteRefused as refused:
+        job.state, job.error = FAILED, {"code": refused.code, "message": str(refused)}
+    except TrainerError as error:
+        job.state, job.error = FAILED, {"code": error.code, "message": error.message}
+    except Exception:
+        log.exception("Captioning of dataset %s stopped", dataset["id"])
+        job.state, job.error = FAILED, {"code": UNEXPECTED_CODE, "message": UNEXPECTED_MESSAGE}
+
+
+async def start(user, dataset_id):
+    dataset = datasets.own(user, dataset_id)
+    current = JOBS.get(dataset_id)
+    if current is not None and current.state == RUNNING:
+        raise Conflict("captioning_running", "Captions are already being written for this dataset")
+    writer = writer_state(user)
+    if not writer["available"]:
+        raise Conflict("captioning_unavailable", writer["message"])
+    item_ids = [item["id"] for item in dataset_items.list_for(user, dataset_id) if _uncaptioned(item)]
+    job = Job(total=len(item_ids))
+    JOBS[dataset_id] = job
+    job.task = asyncio.get_running_loop().create_task(_run(user, dataset, item_ids, job))
+    return job.view()
+
+
+def cancel(user, dataset_id):
+    datasets.own(user, dataset_id)
+    job = JOBS.get(dataset_id)
+    if job is not None and job.state == RUNNING:
+        job.stopping = True
+    return state(user, dataset_id)
+
+
+def state(user, dataset_id):
+    datasets.get(user, dataset_id)
+    job = JOBS.get(dataset_id)
+    return Job(total=0, state=IDLE).view() if job is None else job.view()
