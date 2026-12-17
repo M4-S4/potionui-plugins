@@ -16,8 +16,8 @@ EXPECTED_COLUMNS = {
     "lora_trainer_dataset_versions": ["id", "dataset_id", "fingerprint", "created_at"],
     "lora_trainer_runs": [
         "id", "owner_user_id", "dataset_version_id", "base_model_id", "base_model_sha256", "config", "state", "step",
-        "error_code", "error_message", "chosen_checkpoint_id", "output_model_id", "created_at", "updated_at",
-        "started_at", "finished_at",
+        "error_code", "error_message", "chosen_checkpoint_id", "output_model_id", "intent", "interrupted_by", "queued_at",
+        "events_offset", "created_at", "updated_at", "started_at", "finished_at",
     ],
     "lora_trainer_checkpoints": ["id", "run_id", "step", "path", "samples", "identity_score", "created_at"],
 }
@@ -93,7 +93,7 @@ def test_create_tables_keeps_the_rows_already_stored(plugin_db):
         assert [tuple(row) for row in cursor.fetchall()] == [(ULID, "Portraits")]
 
 
-def test_a_new_dataset_item_is_active_and_a_new_run_is_queued_at_step_zero(plugin_db):
+def test_a_new_dataset_item_is_active_and_a_new_run_is_queued_at_step_zero_with_no_event_read(plugin_db):
     tables.create_tables()
     with plugin_db.get_cursor() as cursor:
         cursor.execute("INSERT INTO lora_trainer_dataset_items (id, dataset_id, media_ref) VALUES ('item', 'dataset', 'media')")
@@ -102,11 +102,11 @@ def test_a_new_dataset_item_is_active_and_a_new_run_is_queued_at_step_zero(plugi
         )
         cursor.execute("SELECT state FROM lora_trainer_dataset_items")
         item_state = cursor.fetchone()["state"]
-        cursor.execute("SELECT state, step FROM lora_trainer_runs")
+        cursor.execute("SELECT state, step, events_offset FROM lora_trainer_runs")
         run = tuple(cursor.fetchone())
 
     assert item_state == "active"
-    assert run == ("queued", 0)
+    assert run == ("queued", 0, 0)
 
 
 @pytest.mark.parametrize("table", sorted(EXPECTED_COLUMNS))

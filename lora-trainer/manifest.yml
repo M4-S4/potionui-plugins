@@ -14,6 +14,10 @@ hooks:
   backend:
     - hook: "plugin.lifecycle.boot"
       handler: "hooks.lifecycle_hooks.on_boot"
+    - hook: "plugin.lifecycle.ready"
+      handler: "hooks.lifecycle_hooks.on_ready"
+    - hook: "plugin.lifecycle.disable"
+      handler: "hooks.lifecycle_hooks.on_disable"
 
 settings:
   - name: "allowed_group"

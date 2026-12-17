@@ -5,6 +5,8 @@ from pathlib import Path
 
 import torch
 
+from engine.config import BF16 as BF16_FORMAT
+from engine.config import INT8_CONVROT
 from engine.errors import EngineError
 
 HEADER_SIZE_BYTES = 8
@@ -20,6 +22,8 @@ FLOAT_DTYPES = ("BF16", "F16", "F32")
 BF16 = "BF16"
 INT8 = "I8"
 QUANTISATION_DESCRIPTOR = "comfy_quant"
+FORMATS = {BF16: BF16_FORMAT, INT8: INT8_CONVROT}
+MATRIX_DIMENSIONS = 2
 NEEDED = "MOSS-Image training needs a MOSS-Image diffusion model, Base or SFT, in safetensors format, bf16 or int8 ConvRot with fused qkv"
 DENOISER = "diffusion model"
 TEXT_ENCODER = "text encoder"
@@ -113,9 +117,10 @@ def _check_block(name, tensors, index):
         attention = SPLIT_QKV
     for projection in attention + PROJECTIONS:
         _check_projection(name, tensors, f"{prefix}{projection}")
+    return attention
 
 
-def accepts(path):
+def _checked(path):
     name = Path(path).name
     tensors = _strip_prefix(_read_header(path))
     if not all(key in tensors for key in SIGNATURE_KEYS):
@@ -124,8 +129,35 @@ def accepts(path):
     missing = sorted(set(range(max(indices) + 1)) - indices)
     if missing:
         raise _refuse(name, f"misses block {missing[0]} of its {max(indices) + 1}")
-    for index in sorted(indices):
-        _check_block(name, tensors, index)
+    return name, tensors, [_check_block(name, tensors, index) for index in sorted(indices)]
+
+
+def accepts(path):
+    _checked(path)
+
+
+def _matrix(name, tensors, key):
+    shape = tensors[f"{key}.weight"].get("shape")
+    if not isinstance(shape, list) or len(shape) != MATRIX_DIMENSIONS or not all(type(size) is int and size > 0 for size in shape):
+        raise _refuse(name, f"stores {key} with the shape {shape}, not a matrix")
+    return shape
+
+
+def layout(path):
+    name, tensors, blocks = _checked(path)
+    dtypes = set()
+    widths = []
+    for index, attention in enumerate(blocks):
+        prefix = f"{BLOCK_PREFIX}{index}.proj."
+        block = {}
+        for group, parts in ((FUSED_QKV[0], attention), *((projection, (projection,)) for projection in PROJECTIONS)):
+            shapes = [_matrix(name, tensors, f"{prefix}{part}") for part in parts]
+            dtypes.update(tensors[f"{prefix}{part}.weight"]["dtype"] for part in parts)
+            block[group] = (shapes[0][1], sum(shape[0] for shape in shapes))
+        widths.append(block)
+    if len(dtypes) > 1:
+        raise _refuse(name, f"mixes {' and '.join(FORMATS[dtype] for dtype in sorted(dtypes))} projections")
+    return FORMATS[dtypes.pop()], widths
 
 
 def _attribute(owner, attribute, component):

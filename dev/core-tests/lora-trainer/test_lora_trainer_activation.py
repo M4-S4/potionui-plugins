@@ -18,6 +18,8 @@ from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT
 
 PACKAGE = PLUGIN_ID.replace("-", "_")
 STATUS_URL = f"/api/plugins/{PLUGIN_ID}/status"
+RUNS_URL = f"/api/plugins/{PLUGIN_ID}/runs"
+SOCKET_PATH = f"/ws/plugins/{PLUGIN_ID}"
 UNVALIDATED = "9.9.9"
 TABLES = {
     "lora_trainer_datasets",
@@ -129,3 +131,12 @@ def test_a_dataset_is_created_and_listed_through_the_mounted_routes_on_the_table
     assert created.status_code == 200, created.text
     assert listed.json()["data"] == [created.json()["data"]]
     assert {key: listed.json()["data"][0][key] for key in fields} == fields
+
+
+def test_the_mounted_routes_list_no_run_for_a_signed_in_user_and_the_socket_is_mounted(server):
+    with TestClient(server.app) as client:
+        response = client.get(RUNS_URL)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"success": True, "data": []}
+    assert SOCKET_PATH in {getattr(route, "path", None) for route in server.app.router.routes}

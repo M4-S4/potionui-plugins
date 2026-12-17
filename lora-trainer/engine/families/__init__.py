@@ -6,11 +6,14 @@ from torch import Tensor
 from engine.errors import EngineError
 
 FAMILIES = ("moss_image",)
-REQUIRED_ATTRIBUTES = ("family", "adapter_version", "validated_core_versions")
+REQUIRED_ATTRIBUTES = (
+    "family", "adapter_version", "validated_core_versions", "footprint", "noise", "sampling", "bucket_step",
+    "resolutions", "precision", "memory_presets",
+)
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
     "check_contract", "blocks", "lora_targets", "sample_sigmas", "noisy_input", "target", "forward", "sample",
-    "export_metadata", "move", "latent_shape",
+    "export_metadata", "move", "latent_shape", "layout",
 )
 
 _ADAPTERS = {}
@@ -23,12 +26,38 @@ class Conditioning:
     mask: Tensor
 
 
+@dataclass(frozen=True)
+class Footprint:
+    latent_channels: int
+    latent_factor: int
+    latent_bytes: int
+    text_width: int
+    text_bytes: int
+    template_tokens: int
+
+
+@dataclass(frozen=True)
+class Layout:
+    format: str
+    targets: tuple
+
+
 class FamilyAdapter:
     family: str
     adapter_version: str
     validated_core_versions: tuple
+    footprint: Footprint
+    noise: dict
+    sampling: dict
+    bucket_step: int
+    resolutions: tuple
+    precision: str
+    memory_presets: tuple
 
     def accepts(self, path):
+        raise NotImplementedError
+
+    def layout(self, path):
         raise NotImplementedError
 
     def load_text_encoder(self, path):

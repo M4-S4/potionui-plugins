@@ -4,9 +4,10 @@ import torch
 from torch import nn
 
 from engine import ENGINE_VERSION
+from engine.config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
 from engine.core_versions import VALIDATED_CORE_VERSIONS
 from engine.errors import EngineError
-from engine.families import Conditioning, FamilyAdapter, register
+from engine.families import Conditioning, FamilyAdapter, Footprint, Layout, register
 from engine.lora import KIND_FUSED_QKV, KIND_LINEAR, Target
 from engine.noise import sample_sigmas
 
@@ -49,16 +50,53 @@ def _stem(index, name):
     return f"{STEM_PREFIX}_{index}_proj_{name}"
 
 
+def _block_targets(index, parent, widths):
+    stems = tuple(_stem(index, part) for part in QKV_PARTS)
+    targets = [Target(parent, QKV, KIND_FUSED_QKV, *widths[QKV], stems)]
+    for name in PROJECTIONS[1:]:
+        targets.append(Target(parent, name, KIND_LINEAR, *widths[name], (_stem(index, name),)))
+    return targets
+
+
 @register
 class MossImageAdapter(FamilyAdapter):
     family = "moss_image"
     adapter_version = "1"
     validated_core_versions = VALIDATED_CORE_VERSIONS[family]
+    footprint = Footprint(
+        latent_channels=128, latent_factor=16, latent_bytes=4, text_width=4096, text_bytes=4, template_tokens=10,
+    )
+    noise = {
+        "sampler": NOISE_SAMPLER, "logit_mean": -1.09, "logit_std": 0.95, "cutoff": 0.95, "uniform_ratio": 0.01,
+        "grid_steps": 1000,
+    }
+    sampling = {"steps": 50, "cfg": 3.0, "shift": 5.0}
+    bucket_step = 64
+    resolutions = (512, 768, 1024)
+    precision = BF16
+    memory_presets = (
+        {
+            "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,
+            "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True,
+            "measured": {
+                "date": "2026-12-17", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8227, "reserved_mib": 10370,
+                "driver_peak_mib": 11483, "idle_mib": 862, "steps_per_second": [0.196, 0.205],
+            },
+        },
+    )
 
     def accepts(self, path):
         from engine.families import moss_image_io
 
         return moss_image_io.accepts(path)
+
+    def layout(self, path):
+        from engine.families import moss_image_io
+
+        denoiser_format, widths = moss_image_io.layout(path)
+        return Layout(denoiser_format, tuple(
+            target for index, block in enumerate(widths) for target in _block_targets(index, None, block)
+        ))
 
     def load_text_encoder(self, path):
         from engine.families import moss_image_io
@@ -128,14 +166,8 @@ class MossImageAdapter(FamilyAdapter):
 
     def lora_targets(self, module):
         dim, ffn = module.cfg.dim, module.cfg.ffn_dim
-        widths = {"o": (dim, dim), "ffn_up_gate": (dim, 2 * ffn), "ffn_down": (ffn, dim)}
-        targets = []
-        for index, block in enumerate(self.blocks(module)):
-            stems = tuple(_stem(index, part) for part in QKV_PARTS)
-            targets.append(Target(block.proj, QKV, KIND_FUSED_QKV, dim, len(QKV_PARTS) * dim, stems))
-            for name, (width_in, width_out) in widths.items():
-                targets.append(Target(block.proj, name, KIND_LINEAR, width_in, width_out, (_stem(index, name),)))
-        return targets
+        widths = {QKV: (dim, len(QKV_PARTS) * dim), "o": (dim, dim), "ffn_up_gate": (dim, 2 * ffn), "ffn_down": (ffn, dim)}
+        return [target for index, block in enumerate(self.blocks(module)) for target in _block_targets(index, block.proj, widths)]
 
     def sample_sigmas(self, count, generator, noise):
         return sample_sigmas(

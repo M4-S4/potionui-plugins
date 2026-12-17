@@ -10,10 +10,17 @@ from engine.errors import EngineError
 
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 ABSOLUTE_PATH_PATTERN = re.compile(r"/|[A-Za-z]:[\\/]|\\\\[^\\/]")
-DENOISER_FORMATS = ("int8_convrot", "bf16")
-OPTIMIZER_NAMES = ("adamw", "adafactor")
-SCHEDULERS = ("constant", "constant_with_warmup", "cosine")
-CHECKPOINTING_MODES = ("all", "none")
+INT8_CONVROT = "int8_convrot"
+BF16 = "bf16"
+ADAMW = "adamw"
+CONSTANT = "constant"
+ALL_BLOCKS = "all"
+NOISE_SAMPLER = "truncated_logit_normal"
+DEFAULT_TARGETS = "default"
+DENOISER_FORMATS = (INT8_CONVROT, BF16)
+OPTIMIZER_NAMES = (ADAMW, "adafactor")
+SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
+CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
 BUCKET_STEP_MULTIPLE = 16
 VRAM_BOUNDS = 2
 
@@ -304,11 +311,11 @@ SECTIONS = {
             "upscale": _flag,
         },
     ),
-    "lora": _section(Lora, {"rank": _POSITIVE_WHOLE, "alpha": _POSITIVE_REAL, "targets": _exactly("default")}),
+    "lora": _section(Lora, {"rank": _POSITIVE_WHOLE, "alpha": _POSITIVE_REAL, "targets": _exactly(DEFAULT_TARGETS)}),
     "noise": _section(
         Noise,
         {
-            "sampler": _exactly("truncated_logit_normal"),
+            "sampler": _exactly(NOISE_SAMPLER),
             "logit_mean": _real(),
             "logit_std": _POSITIVE_REAL,
             "cutoff": _real(lambda number: 0 < number <= 1, "in (0, 1]"),
@@ -333,7 +340,7 @@ SECTIONS = {
             "grad_accumulation": _POSITIVE_WHOLE,
             "max_steps": _NON_NEGATIVE_WHOLE,
             "max_hours": _NON_NEGATIVE_REAL,
-            "precision": _exactly("bf16"),
+            "precision": _exactly(BF16),
         },
         _check_limits,
     ),

@@ -1,0 +1,195 @@
+import os
+import random
+import tempfile
+from copy import deepcopy
+from functools import partial
+from pathlib import Path
+
+import yaml
+
+from . import dataset_versions, paths, weights
+from .errors import Invalid
+
+if __name__.count(".") >= 2:
+    from ..engine import CONFIG_SCHEMA
+    from ..engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+else:
+    from engine import CONFIG_SCHEMA
+    from engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+
+CONFIG_FILE = "config.yaml"
+MAX_STEPS = "max_steps"
+RANK_LIMIT = 128
+ALPHA_LIMIT = 128
+LEARNING_RATE_BOUNDS = (1e-6, 1e-2)
+MAX_STEPS_LIMIT = 20000
+SEED_LIMIT = 2**31 - 1
+PROMPTS_LIMIT = 4
+PROMPT_LIMIT = 500
+UPSCALE = False
+FORMAT = "format"
+NO_PRESET = (
+    "no_memory_preset",
+    "No measured memory preset exists for this base model format yet. Use the int8 base model.",
+)
+
+
+def _invalid(name, expected):
+    return Invalid("invalid_option", f"{name}: {expected}", items=[name])
+
+
+def _is_whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _whole(name, value, low, high):
+    if not _is_whole(value) or not low <= value <= high:
+        raise _invalid(name, f"a whole number from {low} to {high}")
+    return value
+
+
+def _real(name, value, accepts, expected):
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not accepts(value):
+        raise _invalid(name, expected)
+    return float(value)
+
+
+def _choice(name, value, options):
+    if not any(value == option and type(value) is type(option) for option in options):
+        raise _invalid(name, f"one of {', '.join(str(option) for option in options)}")
+    return value
+
+
+def _prompts(name, value):
+    if not isinstance(value, list) or not 1 <= len(value) <= PROMPTS_LIMIT or not all(
+        isinstance(text, str) and text.strip() and len(text) <= PROMPT_LIMIT and text.splitlines() == [text] for text in value
+    ):
+        raise _invalid(name, f"a list of 1 to {PROMPTS_LIMIT} prompts, each a single line of 1 to {PROMPT_LIMIT} characters")
+    return list(value)
+
+
+def _kept(name, value):
+    return value
+
+
+def settle(recipe, adapter, dataset, raw) -> dict:
+    raw = {} if raw is None else raw
+    if not isinstance(raw, dict):
+        raise _invalid("options", "a mapping of option names to values")
+    max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
+    low_rate, high_rate = LEARNING_RATE_BOUNDS
+    rules = {
+        "rank": (recipe.rank, partial(_whole, low=1, high=RANK_LIMIT)),
+        "alpha": (recipe.alpha, partial(
+            _real, accepts=lambda value: 0 < value <= ALPHA_LIMIT, expected=f"a number above 0 and at most {ALPHA_LIMIT}",
+        )),
+        "learning_rate": (recipe.learning_rate, partial(
+            _real, accepts=lambda value: low_rate <= value <= high_rate, expected=f"a number from {low_rate} to {high_rate}",
+        )),
+        MAX_STEPS: (max_steps, _kept),
+        "resolution": (max(adapter.resolutions), partial(_choice, options=adapter.resolutions)),
+        "scheduler": (recipe.scheduler, partial(_choice, options=SCHEDULERS)),
+        "warmup_steps": (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
+        "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
+        "checkpoint_every": (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
+        "sample_every": (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
+        "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
+    }
+    unknown = sorted(set(raw) - set(rules))
+    if unknown:
+        raise _invalid(unknown[0], "not a known option")
+    return {name: check(name, raw.get(name, default)) for name, (default, check) in rules.items()}
+
+
+def buckets(adapter, options) -> dict:
+    return {"area": options["resolution"] ** 2, "step": adapter.bucket_step, "upscale": UPSCALE}
+
+
+def _preset(adapter, denoiser_format):
+    for preset in adapter.memory_presets:
+        if preset[FORMAT] == denoiser_format:
+            return {key: deepcopy(value) for key, value in preset.items() if key != FORMAT}
+    raise Invalid(*NO_PRESET)
+
+
+def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
+    denoiser_format = found[weights.DENOISER][FORMAT]
+    chosen = {role: {"model_id": found[role]["model_id"], "sha256": found[role]["sha256"]} for role in weights.ROLES}
+    chosen[weights.DENOISER][FORMAT] = denoiser_format
+    prompts = list(options["sample_prompts"])
+    return {
+        "schema": CONFIG_SCHEMA,
+        "seed": options["seed"],
+        "family": adapter.family,
+        "weights": chosen,
+        "dataset": {
+            "trigger": dataset["trigger_word"],
+            "class_word": dataset["class_word"],
+            "caption_dropout": recipe.caption_dropout,
+            "flip": recipe.flip,
+        },
+        "buckets": buckets(adapter, options),
+        "lora": {"rank": options["rank"], "alpha": options["alpha"], "targets": DEFAULT_TARGETS},
+        "noise": deepcopy(adapter.noise),
+        "optimizer": {
+            "name": recipe.optimizer,
+            "lr": options["learning_rate"],
+            "weight_decay": recipe.weight_decay,
+            "scheduler": options["scheduler"],
+            "warmup_steps": options["warmup_steps"],
+        },
+        "training": {
+            "batch_size": recipe.batch_size,
+            "grad_accumulation": recipe.grad_accumulation,
+            "max_steps": options[MAX_STEPS],
+            "max_hours": max_hours,
+            "precision": adapter.precision,
+        },
+        "memory_preset": _preset(adapter, denoiser_format),
+        "checkpoints": {"every_steps": options["checkpoint_every"], "keep_optimizer": recipe.keep_optimizer},
+        "samples": {
+            "every_steps": options["sample_every"],
+            **deepcopy(adapter.sampling),
+            "prompts": prompts,
+            "seeds": list(range(1, len(prompts) + 1)),
+        },
+    }
+
+
+def document(run, weight_paths, version_dir) -> dict:
+    full = deepcopy(run["config"])
+    full["run_id"] = run["id"]
+    for role, path in weight_paths.items():
+        full["weights"][role]["path"] = str(Path(path).absolute())
+    full["dataset"]["version_dir"] = str(Path(version_dir).absolute())
+    return full
+
+
+def _store(content, path):
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            yaml.safe_dump(content, stream, sort_keys=False)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def parse(content, folder):
+    path = Path(folder) / CONFIG_FILE
+    _store(content, path)
+    return load_config(path)
+
+
+def _version_dir(version_id):
+    version = dataset_versions.find(version_id)
+    if version is None:
+        raise Invalid("dataset_version_not_available", "The dataset version of this run no longer exists.")
+    return paths.version_dir(paths.roots(), version["dataset_id"], version_id)
+
+
+def write(run, run_dir) -> None:
+    chosen = run["config"]["weights"]
+    weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
+    parse(document(run, weight_paths, _version_dir(run["dataset_version_id"])), run_dir)

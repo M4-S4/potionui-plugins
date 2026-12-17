@@ -20,7 +20,7 @@ from src.platform.runtime.native.vae.ae_2d import AutoEncoder2D
 from src.plugin_api import native
 from test_lora_trainer_moss_contract import adapter, inject_everywhere  # noqa: F401
 from test_lora_trainer_moss_flow import SIGMA, conditioning
-from test_lora_trainer_support import DEPTH, REPO_ROOT, TEXT_DIM, engine, tiny_inputs, tiny_moss  # noqa: F401
+from test_lora_trainer_support import DEPTH, PUBLISHED_DEPTH, REPO_ROOT, TEXT_DIM, engine, published_size_moss, tiny_inputs, tiny_moss  # noqa: F401
 from tests.platform.runtime.native._quant_layouts import convrot_descriptor, descriptor_blob, reference_quantize_convrot
 
 MODULE = "engine.families.moss_image_io"
@@ -525,3 +525,46 @@ def test_the_real_autoencoder_reconstructs_a_smooth_picture(engine):
     latents = io().encode_images(vae, pixels)
     assert latents.shape == (1, 128, 16, 16)
     assert (io().decode(vae, latents) - pixels).abs().mean() < 0.05
+
+
+def prefixed_state():
+    return {f"model.diffusion_model.{key}": value for key, value in bf16_state().items()}
+
+
+FORMS = {
+    "bf16": (bf16_state, "bf16"),
+    "int8": (lambda: int8_state(bf16_state()), "int8_convrot"),
+    "separate_qkv": (lambda: split_state(bf16_state(), quantised=False), "bf16"),
+    "prefixed": (prefixed_state, "bf16"),
+}
+
+
+def fields_of(target):
+    return (target.name, target.kind, target.in_features, target.out_features, target.stems)
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_layout_read_from_the_header_matches_the_targets_of_the_loaded_denoiser(adapter, tmp_path, form):
+    build, expected = FORMS[form]
+    path = write(tmp_path / "dit.safetensors", build())
+    disk = importlib.import_module("backend.disk")
+
+    layout = adapter.layout(path)
+    loaded = adapter.lora_targets(io().load_denoiser(path))
+
+    assert layout.format == expected
+    assert [fields_of(target) for target in layout.targets] == [fields_of(target) for target in loaded]
+    assert all(target.parent is None for target in layout.targets)
+    assert disk.lora_file_bytes(layout.targets, 16) == disk.lora_file_bytes(loaded, 16)
+
+
+@pytest.mark.parametrize("listing, expected", [
+    ("moss_image_sft_bf16.keys.txt", "bf16"),
+    ("moss_image_sft_int8_convrot_attn.keys.txt", "int8_convrot"),
+])
+def test_the_layout_of_the_published_bf16_and_int8_headers_has_the_published_targets(adapter, tmp_path, listing, expected):
+    layout = adapter.layout(write_listing(tmp_path / "dit.safetensors", listing))
+
+    assert layout.format == expected
+    assert len(layout.targets) == 4 * PUBLISHED_DEPTH
+    assert [fields_of(target) for target in layout.targets] == [fields_of(target) for target in adapter.lora_targets(published_size_moss())]

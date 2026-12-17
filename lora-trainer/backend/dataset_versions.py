@@ -143,6 +143,13 @@ def freeze(user, dataset_id):
         raise
 
 
+def find(version_id):
+    from src.plugin_api import db
+
+    with db.get_cursor() as cursor:
+        return datasets.fetch(cursor, TABLE, version_id)
+
+
 def get(user, version_id):
     return datasets.child(user, TABLE, version_id, "version")
 

@@ -1,0 +1,302 @@
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from backend import compat, dataset_items, dataset_versions, datasets, disk, paths, planning, runs
+from backend.api import router
+from backend.captions import TMP_DIR
+from backend.errors import Forbidden, Invalid
+from backend.recipes import CHARACTER
+from engine.config import ABSOLUTE_PATH_PATTERN
+
+from .conftest import store_settings
+from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
+from .test_run_config import strings
+from .weight_support import catalogue, int8_file, moss_file  # noqa: F401
+
+VALIDATED = "0.4.0"
+SIDE = 64
+COUNT = CHARACTER.min_images + 2
+MODELS = {"denoiser": "dit", "text_encoder": "te", "vae": "ae"}
+TYPES = {"denoiser": "diffusion_model", "text_encoder": "text_encoder", "vae": "vae"}
+SHAS = {"denoiser": "1" * 64, "text_encoder": "2" * 64, "vae": "3" * 64}
+REQUEST = {"models": MODELS}
+PLENTY = 10**15
+ESTIMATE_PARTS = {"text_cache", "latent_cache", "checkpoints", "samples", "logs", "total"}
+
+
+def app(version=VALIDATED):
+    return SimpleNamespace(version=version)
+
+
+def distinct_vectors(paths):
+    return [[1.0 if column == row else 0.0 for column in range(len(paths))] for row in range(len(paths))]
+
+
+def one_face_each(paths, min_score):
+    return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9}] for _ in paths]
+
+
+@pytest.fixture
+def world(trainers, library, catalogue, monkeypatch):
+    from src.plugin_api import media
+
+    monkeypatch.setattr(media, "embed_images", distinct_vectors)
+    monkeypatch.setattr(media, "detect_faces", one_face_each)
+    monkeypatch.setattr(disk, "free_bytes", lambda path: PLENTY)
+    for role, model_id in MODELS.items():
+        catalogue.add(model_id, TYPES[role], SHAS[role], build=int8_file if role == "denoiser" else None, visible_to=(OWNER,))
+    owner = make_user(OWNER)
+    dataset = datasets.create(owner, "Portraits", "character", "zxq", "woman")
+
+    def fill(count=COUNT):
+        refs = [library.image(OWNER, f"{number}.png", size=(SIDE, SIDE), color=(number * 9, 0, 0)) for number in range(count)]
+        added = dataset_items.add(owner, dataset["id"], refs)["added"]
+        for item in added:
+            dataset_items.set_caption(owner, item["id"], "smiling")
+        return refs, added
+
+    return SimpleNamespace(owner=owner, dataset=dataset, fill=fill, library=library, catalogue=catalogue)
+
+
+def preflight(world, user=None, version=VALIDATED, request=REQUEST):
+    return planning.preflight(user or world.owner, app(version), world.dataset["id"], request)
+
+
+def create(world, user=None, version=VALIDATED, request=REQUEST):
+    return planning.create(user or world.owner, app(version), world.dataset["id"], request)
+
+
+def blocking(result):
+    return {(finding["code"], finding["item_id"]) for finding in result["findings"] if finding["severity"] == "blocking"}
+
+
+def refused(error_class, call, *arguments, **keywords):
+    with pytest.raises(error_class) as caught:
+        call(*arguments, **keywords)
+    return caught.value
+
+
+def scratch_entries():
+    folder = paths.roots().datasets.parent / TMP_DIR
+    return sorted(folder.iterdir()) if folder.is_dir() else []
+
+
+def test_an_unreadable_image_and_an_empty_caption_are_listed_together_and_no_run_is_created(world):
+    refs, items = world.fill()
+    world.library.delete(refs[1])
+    dataset_items.set_caption(world.owner, items[4]["id"], "")
+
+    result = preflight(world)
+    error = refused(Invalid, create, world)
+
+    assert result["can_launch"] is False
+    assert blocking(result) == {("unreadable_image", items[1]["id"]), ("empty_caption", items[4]["id"])}
+    assert result["estimate"] is None
+    assert error.code == "preflight_failed"
+    assert error.message == "The run cannot start. See the findings."
+    assert {(finding["code"], finding["item_id"]) for finding in error.items} == blocking(result)
+    assert runs.list_for(world.owner) == []
+    assert dataset_versions.list_for(world.owner, world.dataset["id"]) == []
+
+
+def test_too_few_images_block_the_launch(world):
+    world.fill(CHARACTER.min_images - 1)
+
+    assert blocking(preflight(world)) == {("too_few_images", None)}
+
+
+def test_a_denoiser_the_family_refuses_is_a_blocking_finding(world):
+    world.fill()
+    world.catalogue.add("other", "diffusion_model", visible_to=(OWNER,))
+
+    result = preflight(world, request={"models": {**MODELS, "denoiser": "other"}})
+
+    assert blocking(result) == {("weights_refused", None)}
+    assert str(world.catalogue.directory) not in json.dumps(result["findings"])
+
+
+def test_a_core_version_not_validated_blocks_unless_an_administrator_forced_it(world, monkeypatch):
+    world.fill()
+
+    assert blocking(preflight(world, version="9.9.9")) == {("core_not_validated", None)}
+
+    store_settings(monkeypatch, {"allowed_group": TRAINERS, "force_unvalidated_core": "true"})
+    assert preflight(world, version="9.9.9")["can_launch"] is True
+
+
+def test_not_enough_free_disk_blocks_the_launch(world, monkeypatch):
+    world.fill()
+    monkeypatch.setattr(disk, "free_bytes", lambda path: 1)
+
+    result = preflight(world)
+
+    assert blocking(result) == {("not_enough_disk", None)}
+    assert result["free_bytes"] == 1
+
+
+@pytest.mark.parametrize("place", ["runs", "datasets"])
+def test_a_run_over_the_disk_quota_of_the_plugin_blocks_the_launch_wherever_the_plugin_holds_its_files(world, monkeypatch, place):
+    world.fill()
+    store_settings(monkeypatch, {"allowed_group": TRAINERS, "disk_quota_gb": "1"})
+    paths.roots().ensure()
+    with open(getattr(paths.roots(), place) / "older.bin", "wb") as handle:
+        handle.truncate(10**9)
+
+    result = preflight(world)
+
+    assert blocking(result) == {("over_disk_quota", None)}
+    finding = next(finding for finding in result["findings"] if finding["code"] == "over_disk_quota")
+    assert "GB" in finding["message"]
+    assert str(paths.roots().runs.parent) not in finding["message"]
+
+
+def test_warnings_alone_do_not_block_and_the_preflight_reports_options_and_estimate(world):
+    world.fill()
+
+    result = preflight(world)
+
+    assert result["can_launch"] is True
+    assert {finding["severity"] for finding in result["findings"]} == {"warning"}
+    assert "few_images" in {finding["code"] for finding in result["findings"]}
+    assert result["options"]["rank"] == CHARACTER.rank
+    assert set(result["estimate"]) == ESTIMATE_PARTS
+    assert result["estimate"]["total"] == sum(value for key, value in result["estimate"].items() if key != "total")
+    assert result["free_bytes"] == PLENTY
+
+
+def test_a_launchable_request_creates_a_queued_run_on_the_frozen_version(world):
+    world.fill()
+
+    run = create(world, request={**REQUEST, "options": {"rank": 8, "max_steps": 600}})
+
+    versions = dataset_versions.list_for(world.owner, world.dataset["id"])
+    assert run["state"] == runs.QUEUED
+    assert run["owner_user_id"] == OWNER
+    assert [version["id"] for version in versions] == [run["dataset_version_id"]]
+    assert (run["base_model_id"], run["base_model_sha256"]) == ("dit", SHAS["denoiser"])
+    assert {role: entry["sha256"] for role, entry in run["config"]["weights"].items()} == SHAS
+    assert run["config"]["lora"]["rank"] == 8
+    assert run["config"]["training"]["max_steps"] == 600
+    assert run["config"]["weights"]["denoiser"]["format"] == "int8_convrot"
+    assert not [text for text in strings(run["config"]) if ABSOLUTE_PATH_PATTERN.match(text)]
+    assert paths.run_dir(paths.roots(), run["id"]).is_dir()
+    assert runs.find(run["id"]) == run
+
+
+def test_an_excluded_image_is_neither_checked_nor_trained_on(world):
+    refs, items = world.fill(COUNT + 1)
+    world.library.delete(refs[0])
+    dataset_items.set_state(world.owner, items[0]["id"], "excluded")
+
+    assert blocking(preflight(world)) == set()
+
+
+def test_a_caption_that_holds_the_trigger_word_of_the_dataset_is_warned_about(world):
+    _, items = world.fill()
+    dataset_items.set_caption(world.owner, items[2]["id"], "zxq smiling")
+
+    findings = preflight(world)["findings"]
+
+    assert [finding["item_id"] for finding in findings if finding["code"] == "trigger_in_caption"] == [items[2]["id"]]
+
+
+def test_a_family_the_core_is_not_validated_for_blocks_the_launch(world, monkeypatch):
+    world.fill()
+    status = compat.training_status(app())
+    monkeypatch.setattr(compat, "training_status", lambda served: replace(status, families=()))
+
+    assert blocking(preflight(world)) == {("core_not_validated", None)}
+
+
+def test_the_longest_run_the_administrator_set_goes_into_the_config(world, monkeypatch):
+    world.fill()
+    store_settings(monkeypatch, {"allowed_group": TRAINERS, "max_run_hours": "7"})
+
+    assert create(world)["config"]["training"]["max_hours"] == 7
+
+
+def test_a_base_model_in_a_format_without_a_measured_preset_is_refused_from_what_its_file_holds(world):
+    world.fill()
+    world.catalogue.add("full", "diffusion_model", build=moss_file, visible_to=(OWNER,))
+
+    error = refused(Invalid, preflight, world, request={"models": {**MODELS, "denoiser": "full"}})
+
+    assert error.code == "no_memory_preset"
+
+
+@pytest.mark.parametrize("body", [{"models": MODELS}, {"models": MODELS, "family": None}, {"models": MODELS, "options": {}}])
+def test_a_run_asked_through_the_routes_with_the_models_alone_is_planned_and_created(world, monkeypatch, body):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from src.plugin_api import get_current_active_user
+
+    world.fill()
+    served = FastAPI(version=VALIDATED)
+    served.include_router(router)
+    served.dependency_overrides[get_current_active_user] = lambda: world.owner
+    client = TestClient(served)
+    base = "/api/plugins/lora-trainer"
+
+    report = client.post(f"{base}/datasets/{world.dataset['id']}/preflight", json=body)
+    made = client.post(f"{base}/runs", json={**body, "dataset_id": world.dataset["id"]})
+
+    assert (report.status_code, made.status_code) == (200, 200), (report.text, made.text)
+    assert report.json()["data"]["can_launch"] is True
+    assert made.json()["data"]["config"]["family"] == "moss_image"
+    assert [run["id"] for run in runs.list_for(world.owner)] == [made.json()["data"]["id"]]
+
+
+def test_a_second_identical_request_reuses_the_frozen_version(world):
+    world.fill()
+
+    first = create(world)
+    second = create(world)
+
+    assert first["id"] != second["id"]
+    assert first["dataset_version_id"] == second["dataset_version_id"]
+    assert len(dataset_versions.list_for(world.owner, world.dataset["id"])) == 1
+
+
+def test_an_admin_cannot_plan_a_run_on_the_dataset_of_another_user(world):
+    world.fill()
+
+    for call in (preflight, create):
+        assert refused(Forbidden, call, world, user=make_user(ADMIN, admin=True)).code == "not_the_owner"
+
+
+def test_a_user_who_may_not_train_is_refused(world):
+    world.fill()
+
+    assert refused(Forbidden, create, world, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
+
+
+def test_an_unknown_family_is_refused(world):
+    world.fill()
+
+    assert refused(Invalid, preflight, world, request={**REQUEST, "family": "sdxl"}).code == "invalid_family"
+
+
+def test_a_bad_option_or_model_is_a_request_error_and_not_a_finding(world):
+    world.fill()
+
+    assert refused(Invalid, preflight, world, request={**REQUEST, "options": {"rank": 0}}).code == "invalid_option"
+    assert refused(Invalid, preflight, world, request={"models": {**MODELS, "vae": "nothing"}}).code == "model_not_available"
+
+
+def test_the_temporary_copies_are_gone_after_a_preflight_and_after_a_failure(world, monkeypatch):
+    from src.plugin_api import media
+
+    world.fill()
+    preflight(world)
+    assert scratch_entries() == []
+
+    def broken(paths):
+        raise RuntimeError("the embedder crashed")
+
+    monkeypatch.setattr(media, "embed_images", broken)
+    with pytest.raises(RuntimeError):
+        preflight(world)
+    assert scratch_entries() == []

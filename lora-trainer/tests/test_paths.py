@@ -19,6 +19,18 @@ def test_default_roots_hang_off_the_storage_directory(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_default_roots_are_absolute_against_the_working_directory_of_the_moment(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "storage_dir", lambda: Path("storage"))
+    monkeypatch.chdir(tmp_path)
+
+    roots = paths.default_roots()
+    monkeypatch.chdir(tmp_path.parent)
+
+    assert roots.datasets == tmp_path / "storage" / "plugins" / PLUGIN_ID / "datasets"
+    assert roots.runs.is_absolute()
+    assert roots.runs == tmp_path / "storage" / "plugins" / PLUGIN_ID / "runs"
+
+
 def test_roots_are_computed_once(monkeypatch):
     calls = []
     monkeypatch.setattr(paths, "_current", None)

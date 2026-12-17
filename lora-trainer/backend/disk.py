@@ -1,5 +1,7 @@
 import math
+import shutil
 from dataclasses import dataclass, fields
+from pathlib import Path
 from types import SimpleNamespace
 
 FLOAT32_BYTES = 4
@@ -20,26 +22,6 @@ PNG_FIXED_BYTES = 1024
 PNG_MARGIN_DIVISOR = 100
 LOG_FIXED_BYTES = 16384
 LOG_STEP_BYTES = 1024
-
-
-@dataclass(frozen=True)
-class Footprint:
-    latent_channels: int
-    latent_factor: int
-    latent_bytes: int
-    text_width: int
-    text_bytes: int
-    template_tokens: int
-
-
-MOSS_IMAGE = Footprint(
-    latent_channels=128,
-    latent_factor=16,
-    latent_bytes=4,
-    text_width=4096,
-    text_bytes=4,
-    template_tokens=10,
-)
 
 
 @dataclass(frozen=True)
@@ -91,7 +73,7 @@ def _png_bytes(side):
     return raw + raw // PNG_MARGIN_DIVISOR + PNG_FIXED_BYTES
 
 
-def estimate_run_bytes(config, items, targets, footprint: Footprint) -> Estimate:
+def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
     steps = config.training.max_steps
     if not steps:
         raise ValueError("the disk estimate needs a step limit: training.max_steps is 0")
@@ -116,3 +98,14 @@ def estimate_run_bytes(config, items, targets, footprint: Footprint) -> Estimate
         side = _engine().sampling.sample_side(config.buckets)
         samples = renders * len(config.samples.prompts) * _png_bytes(side)
     return Estimate(text_cache, latent_cache, checkpoints, samples, LOG_FIXED_BYTES + LOG_STEP_BYTES * steps)
+
+
+def used_bytes(folder) -> int:
+    return sum(path.stat().st_size for path in Path(folder).rglob("*") if path.is_file())
+
+
+def free_bytes(path) -> int:
+    existing = Path(path)
+    while not existing.exists():
+        existing = existing.parent
+    return shutil.disk_usage(existing).free

@@ -29,7 +29,7 @@ def storage_dir() -> Path:
 
 
 def default_roots() -> Roots:
-    plugin_storage = storage_dir() / "plugins" / PLUGIN_ID
+    plugin_storage = storage_dir().absolute() / "plugins" / PLUGIN_ID
     return Roots(datasets=plugin_storage / "datasets", runs=plugin_storage / "runs")
 
 

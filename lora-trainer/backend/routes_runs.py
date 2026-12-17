@@ -1,0 +1,182 @@
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict
+from src.plugin_api import User, get_current_active_user
+from src.plugin_api.identity import ApiScope, key_scope
+
+from . import monitor, planning, queue, runs
+from .errors import Conflict
+from .routes_common import answer
+
+if __name__.count(".") >= 2:
+    from ..engine.protocol import (
+        CHECKPOINT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        EventReader,
+    )
+else:
+    from engine.protocol import (
+        CHECKPOINT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        EventReader,
+    )
+
+router = APIRouter()
+GENERATE = [key_scope(ApiScope.GENERATE)]
+DEFAULT_LIMIT = 500
+MAX_LIMIT = 2000
+CONFIG = "config"
+RUN_FIELDS = (
+    "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
+    "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
+    "chosen_checkpoint_id", "output_model_id",
+)
+CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created_at")
+EVENT_FIELDS = {
+    STARTED: ("resumed_step", "device"),
+    PHASE: ("phase",),
+    PROGRESS: ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "vram_reserved_mb", "eta_s"),
+    SAMPLE: ("step", "path", "prompt_index", "seed"),
+    CHECKPOINT: ("step", "path"),
+    RELEASED: (),
+    WARNING: ("message",),
+    ERROR: ("class",),
+    FINISHED: ("status", "step"),
+}
+ALWAYS = ("type", "ts")
+EVENTS_UNREADABLE = ("events_unreadable", "The events of this run cannot be read")
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Models(Strict):
+    denoiser: str
+    text_encoder: str
+    vae: str
+
+
+class Plan(Strict):
+    models: Models
+    options: Dict[str, Any] = {}
+    family: Optional[str] = None
+
+
+class NewRun(Plan):
+    dataset_id: str
+
+
+def run_view(run):
+    position = queue.position(run["id"]) if run["state"] == runs.QUEUED else None
+    return {**{name: run[name] for name in RUN_FIELDS}, "queue_position": position}
+
+
+def event_view(event):
+    fields = EVENT_FIELDS.get(event.get("type")) if isinstance(event, dict) else None
+    if fields is None:
+        return None
+    return {name: event[name] for name in (*ALWAYS, *fields) if name in event}
+
+
+def plan_of(body):
+    return body.model_dump(include=set(Plan.model_fields))
+
+
+def created(user, app, body):
+    run = planning.create(user, app, body.dataset_id, plan_of(body))
+    monitor.publish(run)
+    return run_view(run)
+
+
+def detailed(user, run_id):
+    run = runs.get(user, run_id)
+    checkpoints = [{name: row[name] for name in CHECKPOINT_FIELDS} for row in runs.checkpoints_of(run_id)]
+    return {**run_view(run), "checkpoints": checkpoints}
+
+
+def acted(run_id, outcome):
+    run, signal = outcome
+    if signal:
+        monitor.request_stop(run_id)
+    monitor.publish(run)
+    return run_view(run)
+
+
+def resumed(user, run_id):
+    run = runs.resume(user, run_id)
+    monitor.publish(run)
+    return run_view(run)
+
+
+def line_ends(path, offset, count):
+    with open(path, "rb") as handle:
+        handle.seek(offset)
+        lines = handle.read().splitlines(keepends=True)[:count]
+    ends, position = [], offset
+    for line in lines:
+        position += len(line)
+        ends.append(position)
+    return ends
+
+
+def events_page(user, run_id, offset, limit):
+    runs.get(user, run_id)
+    reader = EventReader(monitor.folder(run_id), offset)
+    try:
+        events = reader.read()
+    except EngineError:
+        raise Conflict(*EVENTS_UNREADABLE) from None
+    shown = []
+    for index, event in enumerate(events):
+        view = event_view(event)
+        if view is None:
+            continue
+        shown.append(view)
+        if len(shown) == limit:
+            return {"events": shown, "offset": line_ends(reader.path, offset, index + 1)[index]}
+    return {"events": shown, "offset": reader.offset}
+
+
+@router.post("/datasets/{dataset_id}/preflight")
+def preflight(dataset_id: str, body: Plan, request: Request, user: User = Depends(get_current_active_user)):
+    return answer(lambda: planning.preflight(user, request.app, dataset_id, plan_of(body)))
+
+
+@router.post("/runs", dependencies=GENERATE)
+def create_run(body: NewRun, request: Request, user: User = Depends(get_current_active_user)):
+    return answer(lambda: created(user, request.app, body))
+
+
+@router.get("/runs")
+def list_runs(user: User = Depends(get_current_active_user)):
+    return answer(lambda: [run_view(run) for run in runs.list_for(user)])
+
+
+@router.get("/runs/{run_id}")
+def read_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: detailed(user, run_id))
+
+
+@router.post("/runs/{run_id}/stop", dependencies=GENERATE)
+def stop_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: acted(run_id, runs.stop(user, run_id)))
+
+
+@router.post("/runs/{run_id}/cancel", dependencies=GENERATE)
+def cancel_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: acted(run_id, runs.cancel(user, run_id)))
+
+
+@router.post("/runs/{run_id}/resume", dependencies=GENERATE)
+def resume_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: resumed(user, run_id))
+
+
+@router.get("/runs/{run_id}/events")
+def read_events(
+    run_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
+    user: User = Depends(get_current_active_user),
+):
+    return answer(lambda: events_page(user, run_id, offset, limit))

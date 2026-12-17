@@ -1,13 +1,18 @@
 import importlib
 import re
 
+import pytest
 from backend import PLUGIN_ID, PLUGIN_VERSION
 from engine import CONFIG_SCHEMA, ENGINE_VERSION
 
 from .conftest import MANIFEST, PLUGIN_ROOT
 
 VERSION = re.compile(r"\d+\.\d+\.\d+")
-BOOT = "plugin.lifecycle.boot"
+HANDLERS = {
+    "plugin.lifecycle.boot": "on_boot",
+    "plugin.lifecycle.ready": "on_ready",
+    "plugin.lifecycle.disable": "on_disable",
+}
 
 
 def test_the_manifest_names_the_plugin_and_its_version():
@@ -32,11 +37,13 @@ def test_the_manifest_points_at_the_module_that_holds_the_routes_of_the_plugin()
     assert routes and all(route.path.startswith(f"/api/plugins/{PLUGIN_ID}/") for route in routes)
 
 
-def test_the_manifest_runs_the_boot_handler_at_every_start():
-    handlers = [entry["handler"] for entry in MANIFEST["hooks"]["backend"] if entry["hook"] == BOOT]
+@pytest.mark.parametrize("hook, function", HANDLERS.items())
+def test_the_manifest_declares_each_lifecycle_handler_once(hook, function):
+    handlers = [entry["handler"] for entry in MANIFEST["hooks"]["backend"] if entry["hook"] == hook]
 
     assert len(handlers) == 1
     module, name = handlers[0].rsplit(".", 1)
+    assert name == function
     assert callable(getattr(importlib.import_module(module), name))
 
 

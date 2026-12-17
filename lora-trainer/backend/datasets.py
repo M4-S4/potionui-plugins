@@ -13,7 +13,9 @@ TABLE = "lora_trainer_datasets"
 ITEMS_TABLE = "lora_trainer_dataset_items"
 VERSIONS_TABLE = "lora_trainer_dataset_versions"
 RUNS_TABLE = "lora_trainer_runs"
+CHECKPOINTS_TABLE = "lora_trainer_checkpoints"
 TRIGGER_WORD_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")
+TRAINING_NOT_ALLOWED = ("training_not_allowed", "You are not allowed to train")
 
 
 def check_id(value, kind):
@@ -69,7 +71,7 @@ def create(user, name, recipe, trigger_word, class_word):
     from src.plugin_api import db
 
     if not access.can_train(user):
-        raise Forbidden("training_not_allowed", "You are not allowed to train")
+        raise Forbidden(*TRAINING_NOT_ALLOWED)
     values = (_name(name), _recipe(recipe), _trigger_word(trigger_word), _class_word(class_word))
     dataset_id = generate_ulid()
     with db.get_cursor() as cursor:

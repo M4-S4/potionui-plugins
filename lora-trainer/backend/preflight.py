@@ -10,6 +10,7 @@ from .recipes import Recipe
 BLOCKING = "blocking"
 WARNING = "warning"
 SHARPNESS_AREA = 512 * 512
+GIGABYTE = 10**9
 
 
 @dataclass(frozen=True)
@@ -205,8 +206,19 @@ def check_disk(free_bytes: int, needed_bytes: int) -> List[Finding]:
         return []
     return [Finding(
         "not_enough_disk", BLOCKING,
-        f"The run needs about {needed_bytes / 10**9:.1f} GB of disk space and {free_bytes / 10**9:.1f} GB are free. Free some space first.",
+        f"The run needs about {needed_bytes / GIGABYTE:.1f} GB of disk space and {free_bytes / GIGABYTE:.1f} GB are free. Free some space first.",
         detail={"free_bytes": free_bytes, "needed_bytes": needed_bytes},
+    )]
+
+
+def check_quota(used_bytes: int, needed_bytes: int, quota_gb: float) -> List[Finding]:
+    if used_bytes + needed_bytes <= quota_gb * GIGABYTE:
+        return []
+    return [Finding(
+        "over_disk_quota", BLOCKING,
+        f"The run needs about {needed_bytes / GIGABYTE:.1f} GB and the trainer already uses {used_bytes / GIGABYTE:.1f} GB "
+        f"of its {quota_gb} GB quota. Delete old runs or datasets, or ask an administrator to raise the quota.",
+        detail={"used_bytes": used_bytes, "needed_bytes": needed_bytes, "quota_gb": quota_gb},
     )]
 
 
@@ -227,3 +239,13 @@ def check_core(version: Optional[str], forced: bool) -> List[Finding]:
     if availability.available:
         return []
     return [Finding("core_not_validated", BLOCKING, availability.reason)]
+
+
+def check_family(family: str, availability) -> List[Finding]:
+    if not availability.available or family in availability.families:
+        return []
+    return [Finding(
+        "core_not_validated", BLOCKING,
+        f"Training this model family is off because it has not been validated on PotionUI {availability.core_version}. {compat.SWITCH_HINT}",
+        detail={"family": family},
+    )]

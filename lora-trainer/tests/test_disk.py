@@ -34,7 +34,7 @@ class ShapedBlock(nn.Module):
 class ShapedDenoiser(nn.Module):
     def __init__(self, dim, ffn_dim, depth):
         super().__init__()
-        self.cfg = SimpleNamespace(dim=dim, ffn_dim=ffn_dim, in_channels=disk.MOSS_IMAGE.latent_channels)
+        self.cfg = SimpleNamespace(dim=dim, ffn_dim=ffn_dim, in_channels=get("moss_image").footprint.latent_channels)
         self.layers = nn.ModuleList(ShapedBlock() for _ in range(depth))
 
     def forward(self, x, sigma, context, attention_mask=None, skip_layers=None):
@@ -91,8 +91,8 @@ def test_the_checkpoint_files_are_bounded_by_the_estimate(tmp_path, config, opti
 
 
 def test_keeping_the_optimizer_of_every_checkpoint_costs_one_optimizer_file_per_extra_checkpoint(config):
-    kept = disk.estimate_run_bytes(edited(config, checkpoints={"every_steps": 300, "keep_optimizer": True}, training={"max_steps": STEPS}), items(), targets(SMALL), disk.MOSS_IMAGE)
-    dropped = disk.estimate_run_bytes(edited(config, checkpoints={"every_steps": 300, "keep_optimizer": False}, training={"max_steps": STEPS}), items(), targets(SMALL), disk.MOSS_IMAGE)
+    kept = disk.estimate_run_bytes(edited(config, checkpoints={"every_steps": 300, "keep_optimizer": True}, training={"max_steps": STEPS}), items(), targets(SMALL), get("moss_image").footprint)
+    dropped = disk.estimate_run_bytes(edited(config, checkpoints={"every_steps": 300, "keep_optimizer": False}, training={"max_steps": STEPS}), items(), targets(SMALL), get("moss_image").footprint)
 
     assert kept.checkpoints - dropped.checkpoints == 5 * disk.optimizer_file_bytes(targets(SMALL), config.lora.rank, "adamw")
 
@@ -100,7 +100,7 @@ def test_keeping_the_optimizer_of_every_checkpoint_costs_one_optimizer_file_per_
 def test_a_run_that_ends_between_two_intervals_still_writes_its_last_checkpoint(config):
     def checkpoints(steps):
         changed = edited(config, checkpoints={"every_steps": 300, "keep_optimizer": True}, training={"max_steps": steps})
-        return disk.estimate_run_bytes(changed, items(), targets(SMALL), disk.MOSS_IMAGE).checkpoints
+        return disk.estimate_run_bytes(changed, items(), targets(SMALL), get("moss_image").footprint).checkpoints
 
     assert checkpoints(1000) == checkpoints(1200)
     assert checkpoints(900) < checkpoints(901)
@@ -109,7 +109,7 @@ def test_a_run_that_ends_between_two_intervals_still_writes_its_last_checkpoint(
 def test_samples_are_counted_at_step_zero_at_each_interval_and_at_the_end(config):
     def samples(every):
         changed = edited(config, samples={"every_steps": every}, training={"max_steps": STEPS})
-        return disk.estimate_run_bytes(changed, items(), targets(SMALL), disk.MOSS_IMAGE).samples
+        return disk.estimate_run_bytes(changed, items(), targets(SMALL), get("moss_image").footprint).samples
 
     assert samples(0) == 0
     assert samples(600) == 2 * samples(STEPS)
@@ -118,17 +118,34 @@ def test_samples_are_counted_at_step_zero_at_each_interval_and_at_the_end(config
 def test_flipped_images_double_the_latent_cache(config):
     def latents(flip):
         changed = edited(config, dataset={"flip": flip}, training={"max_steps": STEPS})
-        return disk.estimate_run_bytes(changed, items(), targets(SMALL), disk.MOSS_IMAGE).latent_cache
+        return disk.estimate_run_bytes(changed, items(), targets(SMALL), get("moss_image").footprint).latent_cache
 
     assert latents(True) == 2 * latents(False)
 
 
 def test_the_total_adds_every_part(config):
-    estimate = disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), items(), targets(SMALL), disk.MOSS_IMAGE)
+    estimate = disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), items(), targets(SMALL), get("moss_image").footprint)
 
     assert estimate.total == estimate.text_cache + estimate.latent_cache + estimate.checkpoints + estimate.samples + estimate.logs
 
 
 def test_a_run_limited_by_hours_only_has_no_disk_estimate(config):
     with pytest.raises(ValueError, match="max_steps"):
-        disk.estimate_run_bytes(edited(config, training={"max_steps": 0, "max_hours": 2.0}), items(), targets(SMALL), disk.MOSS_IMAGE)
+        disk.estimate_run_bytes(edited(config, training={"max_steps": 0, "max_hours": 2.0}), items(), targets(SMALL), get("moss_image").footprint)
+
+
+def test_used_bytes_add_the_files_under_a_folder_and_a_missing_folder_uses_nothing(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "one.bin").write_bytes(b"x" * 10)
+    (tmp_path / "a" / "b" / "two.bin").write_bytes(b"x" * 32)
+
+    assert disk.used_bytes(tmp_path / "a") == 42
+    assert disk.used_bytes(tmp_path / "missing") == 0
+
+
+def test_free_bytes_are_those_of_the_nearest_existing_folder(tmp_path):
+    free = disk.free_bytes(tmp_path / "not" / "yet")
+
+    assert isinstance(free, int)
+    assert 0 < free
+    assert not (tmp_path / "not").exists()

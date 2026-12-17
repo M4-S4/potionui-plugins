@@ -16,7 +16,7 @@ from engine.data import epoch_batches, load_pixels, read_dataset
 from engine.errors import EngineError, classify
 from engine.families import Conditioning, get
 from engine.lora import inject
-from engine.protocol import Control, EventWriter, Heartbeat
+from engine.protocol import CHECKPOINT, DONE, FAILED, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat
 from engine.sampling import denoise, sample_side, write_png
 
 CONFIG_FILE = "config.yaml"
@@ -38,9 +38,7 @@ HOUR = 3600.0
 CUDA = "cuda"
 CPU = "cpu"
 GRADIENT_CHECKPOINTING_ON = "all"
-DONE, STOPPED, YIELDED, FAILED = "done", "stopped", "yielded", "failed"
-ENDINGS = {"stop": STOPPED, "yield": YIELDED}
-CHECKPOINT_COMMAND = "checkpoint"
+ENDINGS = {STOP: STOPPED, YIELD: YIELDED}
 NOTHING_TO_SAVE = "no training step was made since the last checkpoint, so no checkpoint was written"
 
 logger = logging.getLogger(__name__)
@@ -202,7 +200,7 @@ class Run:
 
     def check_commands(self):
         commands = self.control.poll()
-        if CHECKPOINT_COMMAND in commands and (self.module is None or not self.save()):
+        if CHECKPOINT in commands and (self.module is None or not self.save()):
             self.events.emit("warning", message=NOTHING_TO_SAVE)
         for command, status in ENDINGS.items():
             if command in commands:

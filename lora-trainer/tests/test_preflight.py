@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageFilter
 
-from backend import preflight
+from backend import compat, preflight
 from backend.recipes import CHARACTER
 from engine.config import Buckets
 
@@ -363,3 +363,33 @@ def test_warnings_alone_do_not_block_the_launch():
 
     assert preflight.summarize([warning]).can_launch is True
     assert preflight.summarize([warning, blocking]).can_launch is False
+
+
+@pytest.mark.parametrize("families, blocked", [(("moss_image",), False), (("another_family",), True)])
+def test_a_family_not_validated_on_this_core_blocks_the_launch(families, blocked):
+    availability = compat.TrainingAvailability(True, "", VALIDATED, families)
+
+    findings = preflight.check_family("moss_image", availability)
+
+    assert codes(findings) == (["core_not_validated"] if blocked else [])
+    if blocked:
+        assert findings[0].severity == preflight.BLOCKING
+        assert VALIDATED in findings[0].message
+
+
+def test_a_core_already_refused_as_a_whole_gives_no_second_family_finding():
+    availability = compat.training_availability(UNVALIDATED, False)
+
+    assert preflight.check_family("moss_image", availability) == []
+
+
+def test_a_run_that_would_take_the_plugin_over_its_disk_quota_blocks_the_launch():
+    quota_gb = 2
+    used = 10**9
+
+    finding = only(preflight.check_quota(used, quota_gb * 10**9 - used + 1, quota_gb), "over_disk_quota")
+
+    assert finding.severity == preflight.BLOCKING
+    assert "2 GB" in finding.message and "1.0 GB" in finding.message
+    assert finding.detail == {"used_bytes": used, "needed_bytes": quota_gb * 10**9 - used + 1, "quota_gb": quota_gb}
+    assert preflight.check_quota(used, quota_gb * 10**9 - used, quota_gb) == []

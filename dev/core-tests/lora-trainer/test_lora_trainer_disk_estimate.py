@@ -21,7 +21,7 @@ def estimated_bytes(run_dir):
     adapter = importlib.import_module("engine.families").get(config.family)
     targets = adapter.lora_targets(adapter.load_denoiser(config.weights.denoiser.path))
     disk = importlib.import_module("backend.disk")
-    footprint = dataclasses.replace(disk.MOSS_IMAGE, text_width=TEXT_DIM)
+    footprint = dataclasses.replace(adapter.footprint, text_width=TEXT_DIM)
     return disk.estimate_run_bytes(config, items, targets, footprint).total
 
 

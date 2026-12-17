@@ -9,9 +9,30 @@ from pathlib import Path
 
 from engine.errors import EngineError
 
-EVENT_TYPES = ("started", "phase", "progress", "sample", "checkpoint", "released", "warning", "error", "finished")
-PHASES = ("caching_text", "caching_latents", "training", "sampling", "exporting")
-COMMANDS = ("stop", "yield", "checkpoint")
+STARTED = "started"
+PHASE = "phase"
+PROGRESS = "progress"
+SAMPLE = "sample"
+CHECKPOINT = "checkpoint"
+RELEASED = "released"
+WARNING = "warning"
+ERROR = "error"
+FINISHED = "finished"
+EVENT_TYPES = (STARTED, PHASE, PROGRESS, SAMPLE, CHECKPOINT, RELEASED, WARNING, ERROR, FINISHED)
+CACHING_TEXT = "caching_text"
+CACHING_LATENTS = "caching_latents"
+TRAINING = "training"
+SAMPLING = "sampling"
+EXPORTING = "exporting"
+PHASES = (CACHING_TEXT, CACHING_LATENTS, TRAINING, SAMPLING, EXPORTING)
+STOP = "stop"
+YIELD = "yield"
+COMMANDS = (STOP, YIELD, CHECKPOINT)
+DONE = "done"
+STOPPED = "stopped"
+YIELDED = "yielded"
+FAILED = "failed"
+STATUSES = (DONE, STOPPED, YIELDED, FAILED)
 RESERVED_FIELDS = ("type", "ts")
 EVENTS_FILE = "events.jsonl"
 STATE_FILE = "state.json"

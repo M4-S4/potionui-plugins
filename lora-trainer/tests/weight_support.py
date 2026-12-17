@@ -1,0 +1,116 @@
+import json
+import struct
+
+import pytest
+
+DTYPE_BYTES = {"BF16": 2, "F32": 4, "I8": 1, "U8": 1}
+DIM, FFN, DEPTH = 8, 12, 2
+PUBLISHED = {"dim": 3072, "ffn_dim": 8192, "depth": 42}
+SIGNATURE = "shared_block_modulation.weight"
+DESCRIPTOR = "comfy_quant"
+DESCRIPTOR_SIZE = 72
+SPLIT_PARTS = ("q", "k", "v")
+
+
+def shapes(dim, ffn):
+    return {"qkv": [3 * dim, dim], "o": [dim, dim], "ffn_up_gate": [2 * ffn, dim], "ffn_down": [dim, ffn]}
+
+
+def write_header_file(path, entries):
+    header = {}
+    offset = 0
+    for key, (dtype, shape) in entries.items():
+        size = DTYPE_BYTES[dtype]
+        for dim in shape:
+            size *= dim
+        header[key] = {"dtype": dtype, "shape": shape, "data_offsets": [offset, offset + size]}
+        offset += size
+    raw = json.dumps(header).encode("utf-8")
+    with open(path, "wb") as handle:
+        handle.write(struct.pack("<Q", len(raw)))
+        handle.write(raw)
+        handle.truncate(8 + len(raw) + offset)
+    return path
+
+
+def moss_entries(dim=DIM, ffn_dim=FFN, depth=DEPTH, int8_blocks=(), split=False):
+    entries = {SIGNATURE: ("BF16", [6 * dim, dim])}
+    for index in range(depth):
+        for name, shape in shapes(dim, ffn_dim).items():
+            key = f"layers.{index}.proj.{name}"
+            if split and name == "qkv":
+                for part in SPLIT_PARTS:
+                    entries[f"layers.{index}.proj.{part}.weight"] = ("BF16", [dim, dim])
+            elif index in int8_blocks:
+                entries[f"{key}.weight"] = ("I8", shape)
+                entries[f"{key}.weight_scale"] = ("F32", [shape[0], 1])
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+            else:
+                entries[f"{key}.weight"] = ("BF16", shape)
+    return entries
+
+
+def moss_file(path, **options):
+    return write_header_file(path, moss_entries(**options))
+
+
+def int8_file(path, **options):
+    return moss_file(path, int8_blocks=range(options.get("depth", DEPTH)), **options)
+
+
+class FakeCatalogue:
+    def __init__(self, directory):
+        self.directory = directory
+        self.models = {}
+        self.visible = {}
+
+    def add(self, model_id, model_type, sha256="a" * 64, build=None, folder=False, present=True, visible_to=()):
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / f"{model_id}.safetensors"
+        if folder:
+            path.mkdir()
+        elif build is not None:
+            build(path)
+        else:
+            path.write_bytes(b"weights")
+        self.models[model_id] = {"path": path if present else None, "model_type": model_type, "sha256": sha256, "folder": folder}
+        for user_id in visible_to:
+            self.visible.setdefault(user_id, set()).add(model_id)
+        return path
+
+    def move(self, model_id, path):
+        self.models[model_id]["path"].rename(path)
+        self.models[model_id]["path"] = path
+
+    def resolve(self, model_id):
+        from src.plugin_api.models import ModelFileUnavailable, ModelNotFoundException
+
+        model = self.models.get(model_id)
+        if model is None:
+            raise ModelNotFoundException(f"Model '{model_id}' not found")
+        if model["path"] is None:
+            raise ModelFileUnavailable(f"model '{model_id}' has no present copy reachable on any root")
+        return model["path"]
+
+    def for_path(self, path, admin=False):
+        for model_id, model in self.models.items():
+            if model["path"] is not None and str(model["path"]) == str(path):
+                record = {"id": model_id, "filename": model["path"].name, "model_type": model["model_type"]}
+                if admin:
+                    record.update(sha256=model["sha256"], is_directory=model["folder"])
+                return record
+        return None
+
+    def visible_ids(self, user_id):
+        return sorted(self.visible.get(user_id, ()))
+
+
+@pytest.fixture
+def catalogue(tmp_path, monkeypatch):
+    from src.plugin_api import models
+
+    fake = FakeCatalogue(tmp_path / "models")
+    monkeypatch.setattr(models, "resolve_model_file", fake.resolve)
+    monkeypatch.setattr(models, "model_for_path", fake.for_path)
+    monkeypatch.setattr(models, "visible_model_ids", fake.visible_ids)
+    return fake
