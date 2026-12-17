@@ -62,9 +62,10 @@ def verdict(with_scores, without_scores, images_with, images_without, sigmas=3.0
 def collect(directory, detect, embed):
     paths = sorted(path for path in Path(directory).iterdir() if path.suffix.lower() in IMAGE_SUFFIXES)
     faces = detect([str(path) for path in paths]) if paths else []
+    counts = {path: len(face) for path, face in zip(paths, faces)}
     found = [(path, face[0]["landmarks"]) for path, face in zip(paths, faces) if face]
     vectors = dict(zip((path for path, _ in found), embed([(str(path), landmarks) for path, landmarks in found]) if found else []))
-    return {"images": [{"file": path.name, "vector": vectors.get(path)} for path in paths]}
+    return {"images": [{"file": path.name, "vector": vectors.get(path), "faces": counts[path]} for path in paths]}
 
 
 def load(path):
@@ -136,6 +137,25 @@ def run_vectors(args):
     return EXIT_PASSED
 
 
+def cosine(vector, reference):
+    return scores([vector], reference)[0] if vector is not None and reference is not None else None
+
+
+def run_coherence(args):
+    images = load(args.vectors)
+    reference = centroid([entry["vector"] for entry in images if entry["vector"] is not None])
+    master = centroid(faces_of(args.master)) if args.master else None
+    report = []
+    for entry in images:
+        to_set = cosine(entry["vector"], reference)
+        kept = entry["faces"] == 1 and to_set is not None and to_set >= args.minimum_cosine
+        report.append({"file": entry["file"], "faces": entry["faces"], "cosine": to_set, "master_cosine": cosine(entry["vector"], master), "kept": kept})
+    kept = sum(image["kept"] for image in report)
+    result = {"images": report, "kept": kept, "images_total": len(report), "enough": kept >= args.minimum_kept}
+    print(json.dumps(result))
+    return EXIT_PASSED if result["enough"] else EXIT_FAILED
+
+
 def parser():
     root = argparse.ArgumentParser()
     commands = root.add_subparsers(dest="command", required=True)
@@ -152,6 +172,12 @@ def parser():
     vectors.add_argument("--detector")
     vectors.add_argument("--embedder")
     vectors.set_defaults(run=run_vectors)
+    coherence = commands.add_parser("coherence")
+    coherence.add_argument("--vectors", required=True)
+    coherence.add_argument("--master")
+    coherence.add_argument("--minimum-cosine", type=float, default=0.5)
+    coherence.add_argument("--minimum-kept", type=int, default=15)
+    coherence.set_defaults(run=run_coherence)
     return root
 
 

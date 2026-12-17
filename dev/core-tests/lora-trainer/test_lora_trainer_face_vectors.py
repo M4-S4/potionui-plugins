@@ -61,8 +61,8 @@ def test_the_vectors_tool_given_both_model_files_runs_the_face_functions_of_the_
 
     assert code == 0
     face, none = json.loads(out.read_text())["images"]
-    assert face["file"] == "face.png" and face["vector"] == pytest.approx(UNIT_VECTOR)
-    assert none == {"file": "none.png", "vector": None}
+    assert face["file"] == "face.png" and face["vector"] == pytest.approx(UNIT_VECTOR) and face["faces"] == 1
+    assert none == {"file": "none.png", "vector": None, "faces": 0}
     assert created == [str(detector)] and opened == [str(embedder)]
     assert session.shapes == [(1, 3, face_identity.SIZE, face_identity.SIZE)]
     assert json.loads(capsys.readouterr().out)["faces"] == 1

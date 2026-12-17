@@ -37,8 +37,9 @@ def count(image, color):
     return colours(image).get(color, 0)
 
 
-def vectors_file(path, entries):
-    path.write_text(json.dumps({"images": [{"file": f"{index}.png", "vector": vector} for index, vector in enumerate(entries)]}))
+def vectors_file(path, entries, faces=None):
+    counts = faces or [int(vector is not None) for vector in entries]
+    path.write_text(json.dumps({"images": [{"file": f"{index}.png", "vector": vector, "faces": count} for index, (vector, count) in enumerate(zip(entries, counts))]}))
     return path
 
 
@@ -126,6 +127,7 @@ def test_collect_keeps_the_vector_of_the_best_face_of_each_image_sorted_by_name(
     assert [entry["file"] for entry in result["images"]] == ["a.jpg", "b.png", "c.webp", "d.jpeg"]
     assert [entry["vector"] for entry in result["images"]] == [[3.0, 0.0], None, [3.0, 0.0], [3.0, 0.0]]
     assert embedded == [("a.jpg", "A1"), ("c.webp", "C1"), ("d.jpeg", "D1")]
+    assert [entry["faces"] for entry in result["images"]] == [len(faces[name]) for name in ("a.jpg", "b.png", "c.webp", "d.jpeg")]
 
 
 def test_collect_does_not_embed_when_no_face_is_found(tmp_path):
@@ -134,7 +136,7 @@ def test_collect_does_not_embed_when_no_face_is_found(tmp_path):
     def embed(pairs):
         raise AssertionError("embed must not be called")
 
-    assert identity_score.collect(tmp_path, lambda paths, min_score=0.5: [[]], embed) == {"images": [{"file": "a.png", "vector": None}]}
+    assert identity_score.collect(tmp_path, lambda paths, min_score=0.5: [[]], embed) == {"images": [{"file": "a.png", "vector": None, "faces": 0}]}
 
 
 def score_arguments(tmp_path, with_vectors, without_vectors, *extra):
@@ -184,8 +186,70 @@ def test_the_vectors_command_writes_the_collected_file_through_the_host_function
     out = tmp_path / "vectors.json"
     code, output = run_main(identity_score, ["vectors", "--images", str(tmp_path / "images"), "--out", str(out)], capsys)
     assert code == 0
-    assert json.loads(out.read_text()) == {"images": [{"file": "a.png", "vector": [1.0, 0.0]}]}
+    assert json.loads(out.read_text()) == {"images": [{"file": "a.png", "vector": [1.0, 0.0], "faces": 1}]}
     assert json.loads(output.out)["out"] == str(out)
+
+
+def coherence(tmp_path, capsys, entries, *extra, faces=None):
+    code, output = run_main(identity_score, ["coherence", "--vectors", str(vectors_file(tmp_path / "set.json", entries, faces)), *extra], capsys)
+    return code, output
+
+
+def test_coherence_keeps_the_images_with_one_face_close_to_the_centroid_of_the_set(tmp_path, capsys):
+    entries = [[1.0, 0.0], [2.0, 0.2], [1.0, -0.1], [0.0, 1.0], None, [1.0, 0.05]]
+    code, output = coherence(tmp_path, capsys, entries, "--minimum-kept", "3", faces=[1, 1, 1, 1, 0, 2])
+    result = json.loads(output.out)
+    reference = identity_score.centroid([vector for vector in entries if vector is not None])
+    expected = identity_score.scores([vector for vector in entries if vector is not None], reference)
+    assert code == 0
+    assert [image["file"] for image in result["images"]] == [f"{index}.png" for index in range(6)]
+    assert [image["cosine"] for image in result["images"]] == pytest.approx([*expected[:4], None, expected[4]])
+    assert [image["kept"] for image in result["images"]] == [True, True, True, False, False, False]
+    assert [image["faces"] for image in result["images"]] == [1, 1, 1, 1, 0, 2]
+    assert (result["kept"], result["images_total"], result["enough"]) == (3, 6, True)
+    assert all(image["master_cosine"] is None for image in result["images"])
+
+
+def test_coherence_fails_when_too_few_images_are_kept_and_the_default_floor_is_fifteen(tmp_path, capsys):
+    fourteen, fifteen = [[1.0, 0.01 * index] for index in range(14)], [[1.0, 0.01 * index] for index in range(15)]
+    code_low, output_low = coherence(tmp_path, capsys, fourteen)
+    code_enough, output_enough = coherence(tmp_path, capsys, fifteen)
+    assert (code_low, json.loads(output_low.out)["enough"]) == (1, False)
+    assert (code_enough, json.loads(output_enough.out)["enough"]) == (0, True)
+
+
+def test_coherence_counts_an_image_exactly_at_the_cosine_floor_and_takes_another_floor(tmp_path, capsys):
+    entries = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+    reference = identity_score.centroid(entries)
+    low = identity_score.scores(entries, reference)[2]
+    code_at, output_at = coherence(tmp_path, capsys, entries, "--minimum-cosine", repr(low), "--minimum-kept", "3")
+    code_above, output_above = coherence(tmp_path, capsys, entries, "--minimum-cosine", repr(low + 1e-6), "--minimum-kept", "3")
+    assert (code_at, json.loads(output_at.out)["kept"]) == (0, 3)
+    assert (code_above, json.loads(output_above.out)["kept"]) == (1, 2)
+
+
+def test_coherence_reports_the_cosine_to_the_master_image_without_letting_it_decide(tmp_path, capsys):
+    master = vectors_file(tmp_path / "master.json", [[0.0, 1.0]])
+    entries = [[1.0, 0.0], [1.0, 0.0], [1.0, 1.0]]
+    code, output = coherence(tmp_path, capsys, entries, "--master", str(master), "--minimum-kept", "3")
+    result = json.loads(output.out)
+    assert code == 0
+    assert [image["master_cosine"] for image in result["images"]] == pytest.approx([0.0, 0.0, 2 ** -0.5])
+    assert [image["kept"] for image in result["images"]] == [True, True, True]
+
+
+@pytest.mark.parametrize("entries", [[], [None, None]])
+def test_coherence_without_any_face_is_unusable(tmp_path, capsys, entries):
+    code, output = coherence(tmp_path, capsys, entries)
+    assert code == 2
+    assert output.err.strip()
+
+
+def test_coherence_with_a_master_file_that_holds_no_face_is_unusable(tmp_path, capsys):
+    master = vectors_file(tmp_path / "master.json", [None])
+    code, output = coherence(tmp_path, capsys, [[1.0, 0.0]], "--master", str(master))
+    assert code == 2
+    assert output.err.strip()
 
 
 def core_face_modules(monkeypatch, calls):
@@ -234,7 +298,7 @@ def test_the_vectors_command_given_both_model_files_reads_faces_without_the_runn
     out = tmp_path / "vectors.json"
     code, output = run_main(identity_score, ["vectors", "--images", str(images), "--out", str(out), "--detector", str(detector), "--embedder", str(embedder)], capsys)
     assert code == 0
-    assert json.loads(out.read_text()) == {"images": [{"file": "a.png", "vector": [2.0, 0.0]}, {"file": "empty.png", "vector": None}]}
+    assert json.loads(out.read_text()) == {"images": [{"file": "a.png", "vector": [2.0, 0.0], "faces": 1}, {"file": "empty.png", "vector": None, "faces": 0}]}
     assert calls == [("detect", detector, [str(images / "a.png"), str(images / "empty.png")]), ("embed", embedder, [str(images / "a.png")])]
     assert json.loads(output.out)["faces"] == 1
 
