@@ -1,0 +1,185 @@
+import inspect
+
+import torch
+from torch import nn
+
+from engine import ENGINE_VERSION
+from engine.errors import EngineError
+from engine.families import Conditioning, FamilyAdapter, register
+from engine.lora import KIND_FUSED_QKV, KIND_LINEAR, Target
+from engine.noise import sample_sigmas
+
+ARCHITECTURE = "moss-image-base"
+STEM_PREFIX = "lora_unet_layers"
+QKV = "qkv"
+QKV_PARTS = ("q", "k", "v")
+PROJECTIONS = (QKV, "o", "ffn_up_gate", "ffn_down")
+CONFIG_FIELDS = ("dim", "ffn_dim", "in_channels")
+FORWARD_ARGUMENTS = ("attention_mask", "skip_layers")
+TRAINING_TIMESTEPS = 1000
+TRAINING_SHIFT = 1.0
+UNCOND_SKIP_LAYERS = (22,)
+UNGUIDED_EPSILON = 1e-6
+TRAJECTORY_DTYPE = torch.float32
+NOISE_FIELDS = ("sampler", "logit_mean", "logit_std", "cutoff", "uniform_ratio", "grid_steps")
+
+
+def _contract_error(message, detail):
+    return EngineError("core_contract", f"the denoiser of the core {message}", detail)
+
+
+def _grid(count, shift, total):
+    lower = shift / (total + shift - 1.0)
+    values = torch.linspace(1.0, lower, count, dtype=torch.float32)
+    return shift * values / (1.0 + (shift - 1.0) * values)
+
+
+def moss_grid_sigmas(steps, shift):
+    sigmas = _grid(steps, shift, TRAINING_TIMESTEPS)
+    training = _grid(TRAINING_TIMESTEPS, TRAINING_SHIFT, TRAINING_TIMESTEPS).flip(0)
+    upper = torch.searchsorted(training, sigmas).clamp(max=TRAINING_TIMESTEPS - 1)
+    lower = (upper - 1).clamp(min=0)
+    closer_below = (sigmas - training[lower]).abs() <= (training[upper] - sigmas).abs()
+    snapped = torch.unique_consecutive(training[torch.where(closer_below, lower, upper)])
+    return torch.cat((snapped, snapped.new_zeros(1)))
+
+
+def _stem(index, name):
+    return f"{STEM_PREFIX}_{index}_proj_{name}"
+
+
+@register
+class MossImageAdapter(FamilyAdapter):
+    family = "moss_image"
+    adapter_version = "1"
+    validated_core_versions = ("0.4.0",)
+
+    def accepts(self, path):
+        from engine.families import moss_image_io
+
+        return moss_image_io.accepts(path)
+
+    def load_text_encoder(self, path):
+        from engine.families import moss_image_io
+
+        return moss_image_io.load_text_encoder(path)
+
+    def encode_captions(self, encoder, texts):
+        from engine.families import moss_image_io
+
+        return Conditioning(*moss_image_io.encode_captions(encoder, texts))
+
+    def load_vae(self, path):
+        from engine.families import moss_image_io
+
+        return moss_image_io.load_vae(path)
+
+    def encode_images(self, vae, pixels):
+        from engine.families import moss_image_io
+
+        return moss_image_io.encode_images(vae, pixels)
+
+    def decode(self, vae, latents):
+        from engine.families import moss_image_io
+
+        return moss_image_io.decode(vae, latents)
+
+    def load_denoiser(self, path):
+        from engine.families import moss_image_io
+
+        return moss_image_io.load_denoiser(path)
+
+    def check_contract(self, module):
+        layers = getattr(module, "layers", None)
+        if not isinstance(layers, nn.ModuleList) or not len(layers):
+            raise _contract_error("has no non-empty block list 'layers'", {"attribute": "layers"})
+        settings = getattr(module, "cfg", None)
+        for name in CONFIG_FIELDS:
+            if not hasattr(settings, name):
+                raise _contract_error(f"has no setting 'cfg.{name}'", {"attribute": f"cfg.{name}"})
+        accepted = inspect.signature(module.forward).parameters
+        for name in FORWARD_ARGUMENTS:
+            if name not in accepted:
+                raise _contract_error(f"takes no argument {name!r} in its forward", {"attribute": f"forward.{name}"})
+        for index, block in enumerate(layers):
+            projections = getattr(block, "proj", None)
+            if not isinstance(projections, nn.ModuleDict):
+                raise _contract_error(f"has no projection table 'proj' in block {index}", {"block": index, "attribute": "proj"})
+            for name in PROJECTIONS:
+                if name not in projections:
+                    raise _contract_error(
+                        f"has no projection {name!r} in block {index}", {"block": index, "attribute": f"proj.{name}"}
+                    )
+
+    def blocks(self, module):
+        self.check_contract(module)
+        return module.layers
+
+    def lora_targets(self, module):
+        dim, ffn = module.cfg.dim, module.cfg.ffn_dim
+        widths = {"o": (dim, dim), "ffn_up_gate": (dim, 2 * ffn), "ffn_down": (ffn, dim)}
+        targets = []
+        for index, block in enumerate(self.blocks(module)):
+            stems = tuple(_stem(index, part) for part in QKV_PARTS)
+            targets.append(Target(block.proj, QKV, KIND_FUSED_QKV, dim, len(QKV_PARTS) * dim, stems))
+            for name, (width_in, width_out) in widths.items():
+                targets.append(Target(block.proj, name, KIND_LINEAR, width_in, width_out, (_stem(index, name),)))
+        return targets
+
+    def sample_sigmas(self, count, generator, noise):
+        return sample_sigmas(
+            count, generator, noise.logit_mean, noise.logit_std, noise.cutoff, noise.uniform_ratio, noise.grid_steps
+        )
+
+    def noisy_input(self, latents, noise, sigma):
+        sigma = sigma.reshape(-1, *[1] * (latents.ndim - 1))
+        return (1 - sigma) * latents + sigma * noise
+
+    def target(self, latents, noise):
+        return noise - latents
+
+    def forward(self, module, x, sigma, cond):
+        return module(x, sigma, cond.context, attention_mask=cond.mask)
+
+    def sample(self, module, cond, uncond, shape, steps, cfg, shift, seed):
+        parameter = next(module.parameters())
+        device = parameter.device
+        dtype = getattr(module, "compute_dtype", None) or parameter.dtype
+        skip = frozenset(index for index in UNCOND_SKIP_LAYERS if index < len(module.layers))
+        guided = uncond is not None and abs(cfg - 1.0) >= UNGUIDED_EPSILON
+
+        def velocity(x, sigma, conditioning, skip_layers=None):
+            output = module(
+                x.to(dtype), sigma.to(dtype), conditioning.context.to(device, dtype),
+                attention_mask=conditioning.mask.to(device), skip_layers=skip_layers,
+            )
+            return output.to(TRAJECTORY_DTYPE)
+
+        with torch.no_grad():
+            noise = torch.randn(shape, generator=torch.Generator().manual_seed(seed)).to(device, dtype)
+            sigmas = moss_grid_sigmas(steps, shift).to(device)
+            x = (sigmas[0] * noise).to(TRAJECTORY_DTYPE)
+            ones = x.new_ones(shape[0])
+            for sigma, sigma_next in zip(sigmas[:-1], sigmas[1:]):
+                step = sigma * ones
+                v = velocity(x, step, cond)
+                if guided:
+                    unconditional = velocity(x, step, uncond, skip or None)
+                    v = unconditional + cfg * (v - unconditional)
+                x = x + (sigma_next - sigma) * v
+            return x.to(dtype)
+
+    def export_metadata(self, config):
+        metadata = {
+            "modelspec.architecture": ARCHITECTURE,
+            "lora.rank": str(config.lora.rank),
+            "lora.alpha": str(config.lora.alpha),
+        }
+        metadata.update({f"noise.{name}": str(getattr(config.noise, name)) for name in NOISE_FIELDS})
+        metadata.update({
+            "dataset.trigger": config.dataset.trigger,
+            "base_model.id": config.weights.denoiser.model_id,
+            "base_model.sha256": config.weights.denoiser.sha256,
+            "engine.version": ENGINE_VERSION,
+        })
+        return metadata
