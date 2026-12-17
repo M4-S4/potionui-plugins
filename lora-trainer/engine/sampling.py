@@ -12,10 +12,9 @@ def sample_side(buckets):
     return math.isqrt(buckets.area) // buckets.step * buckets.step
 
 
-def render(adapter, module, vae, cond, uncond, side, samples, seed):
+def denoise(adapter, module, cond, uncond, side, samples, seed):
     shape = adapter.latent_shape(module, 1, side, side)
-    latents = adapter.sample(module, cond, uncond, shape, samples.steps, samples.cfg, samples.shift, seed)
-    return adapter.decode(vae, latents)[0]
+    return adapter.sample(module, cond, uncond, shape, samples.steps, samples.cfg, samples.shift, seed)
 
 
 def write_png(pixels, path):

@@ -17,7 +17,7 @@ from engine.errors import EngineError, classify
 from engine.families import Conditioning, get
 from engine.lora import inject
 from engine.protocol import Control, EventWriter, Heartbeat
-from engine.sampling import render, sample_side, write_png
+from engine.sampling import denoise, sample_side, write_png
 
 CONFIG_FILE = "config.yaml"
 LOG_FILE = "engine.log"
@@ -58,6 +58,12 @@ def derived_seed(seed, name):
 
 def text_encoder_device(config, device):
     return torch.device(CPU) if config.memory_preset.text_encoder_on_cpu else device
+
+
+def memory_peaks(device):
+    if device.type != CUDA:
+        return None, None
+    return torch.cuda.max_memory_allocated() / MEBIBYTE, torch.cuda.max_memory_reserved() / MEBIBYTE
 
 
 def empty_cache(device):
@@ -383,11 +389,11 @@ class Run:
             remaining.append(max(0, training.max_steps - self.step) / it_s)
         if training.max_hours:
             remaining.append(max(0.0, training.max_hours * HOUR - self.elapsed))
-        vram = torch.cuda.max_memory_allocated() / MEBIBYTE if self.device.type == CUDA else None
+        vram, reserved = memory_peaks(self.device)
         logger.info("step %d loss %.6f", self.step, loss)
         self.events.emit(
             "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
-            it_s=it_s, vram_peak_mb=vram, eta_s=min(remaining, default=None),
+            it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None),
         )
 
     def trainer_state(self):
@@ -433,14 +439,17 @@ class Run:
         side = sample_side(self.config.buckets)
         directory = self.run_dir / SAMPLES_DIR
         directory.mkdir(exist_ok=True)
-        self.vae = self.adapter.move(self.vae, self.device)
+        release(self.device)
         uncond = self.conditioning([UNCONDITIONAL])
         for index, (prompt, seed) in enumerate(zip(samples.prompts, samples.seeds)):
-            pixels = render(self.adapter, self.module, self.vae, self.conditioning([prompt]), uncond, side, samples, seed)
+            latents = denoise(self.adapter, self.module, self.conditioning([prompt]), uncond, side, samples, seed)
+            release(self.device)
+            self.vae = self.adapter.move(self.vae, self.device)
+            pixels = self.adapter.decode(self.vae, latents)[0]
+            self.vae = self.adapter.move(self.vae, CPU)
             name = f"{checkpoint.step_name(self.step)}-{index}{PNG_SUFFIX}"
             write_png(pixels, directory / name)
             self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", prompt_index=index, seed=seed)
-        self.vae = self.adapter.move(self.vae, CPU)
         empty_cache(self.device)
         self.sampled_step = self.step
         logger.info("samples rendered at step %d", self.step)

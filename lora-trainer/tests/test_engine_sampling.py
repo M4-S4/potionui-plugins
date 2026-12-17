@@ -3,7 +3,7 @@ import torch
 from PIL import Image
 
 from engine.config import Buckets, Samples
-from engine.sampling import render, sample_side, write_png
+from engine.sampling import denoise, sample_side, write_png
 
 SAMPLES = Samples(every_steps=10, steps=3, cfg=2.5, shift=4.0, prompts=("a",), seeds=(9,))
 
@@ -40,17 +40,12 @@ class FakeAdapter:
         self.calls.append(("sample", module, cond, uncond, shape, steps, cfg, shift, seed))
         return torch.zeros(shape)
 
-    def decode(self, vae, latents):
-        self.calls.append(("decode", vae, tuple(latents.shape)))
-        return torch.zeros(latents.shape[0], 3, latents.shape[2] * 16, latents.shape[3] * 16)
 
-
-def test_render_samples_a_square_of_the_given_side_with_the_sample_settings_and_decodes_it():
+def test_denoise_samples_the_latents_of_a_square_of_the_given_side_with_the_sample_settings():
     adapter = FakeAdapter()
-    pixels = render(adapter, "module", "vae", "cond", "uncond", 48, SAMPLES, 9)
-    assert pixels.shape == (3, 48, 48)
+    latents = denoise(adapter, "module", "cond", "uncond", 48, SAMPLES, 9)
+    assert latents.shape == (1, 2, 3, 3)
     assert adapter.calls == [
         ("latent_shape", "module", 1, 48, 48),
         ("sample", "module", "cond", "uncond", (1, 2, 3, 3), 3, 2.5, 4.0, 9),
-        ("decode", "vae", (1, 2, 3, 3)),
     ]

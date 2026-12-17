@@ -16,7 +16,8 @@ from test_lora_trainer_tiny_run import (
 PROMPTS = 2
 TEXTS = len(IMAGES) + 1 + PROMPTS
 FLIPS = 2
-PROGRESS_FIELDS = ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "eta_s")
+PROGRESS_FIELDS = ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "vram_reserved_mb", "eta_s")
+MEBIBYTE = 1024 * 1024
 GRAPHICS_CARD = torch.device("cuda")
 PROCESSOR = torch.device("cpu")
 
@@ -90,6 +91,66 @@ def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_a
     assert len(cache_files(run_dir, "text")) == TEXTS
 
 
+def test_the_memory_peaks_are_the_allocated_and_reserved_ones_of_the_graphics_card_and_absent_on_the_processor(engine, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda: 2 * MEBIBYTE)
+    monkeypatch.setattr(torch.cuda, "max_memory_reserved", lambda: 3 * MEBIBYTE)
+    assert loop.memory_peaks(GRAPHICS_CARD) == (2.0, 3.0)
+    assert loop.memory_peaks(PROCESSOR) == (None, None)
+
+
+def test_a_progress_event_carries_the_allocated_peak_and_the_reserved_peak_under_their_own_names(make_run, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    monkeypatch.setattr(loop, "memory_peaks", lambda device: (2.0, 3.0))
+    run_dir = make_run(training__max_steps=1)
+    assert run(run_dir) == 0
+    assert [(event["vram_peak_mb"], event["vram_reserved_mb"]) for event in of_type(events(run_dir), "progress")] == [(2.0, 3.0)]
+
+
+def test_a_sampling_phase_frees_the_cache_before_denoising_and_brings_the_autoencoder_in_only_to_decode(make_run, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    io = importlib.import_module("engine.families.moss_image_io")
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    trace, decoders = [], set()
+    enter, empty_cache, move, decode, sample = loop.Run.enter, loop.empty_cache, io.move, io.decode, type(adapter).sample
+
+    def entering(self, phase):
+        trace.append(("phase", phase))
+        return enter(self, phase)
+
+    def emptying(device):
+        trace.append(("empty", None))
+        return empty_cache(device)
+
+    def moving(component, device):
+        trace.append(("move", id(component)))
+        return move(component, device)
+
+    def decoding(vae, latents):
+        decoders.add(id(vae))
+        trace.append(("decode", None))
+        return decode(vae, latents)
+
+    def sampling(self, *arguments):
+        trace.append(("sample", None))
+        return sample(self, *arguments)
+
+    monkeypatch.setattr(loop.Run, "enter", entering)
+    monkeypatch.setattr(loop, "empty_cache", emptying)
+    monkeypatch.setattr(io, "move", moving)
+    monkeypatch.setattr(io, "decode", decoding)
+    monkeypatch.setattr(type(adapter), "sample", sampling)
+    run_dir = make_run(training__max_steps=1, samples__every_steps=1)
+    assert run(run_dir) == 0
+    assert len(decoders) == 1
+    names = ["autoencoder" if kind == "move" and detail in decoders else "other" if kind == "move" else detail or kind for kind, detail in trace]
+    start = names.index("sampling")
+    phase = names[start + 1:names.index("training", start)]
+    one_image = ["sample", "empty", "autoencoder", "decode", "autoencoder"]
+    assert phase == ["empty"] + one_image * PROMPTS + ["empty"]
+    assert names[names.index("training", start):].count("sample") == PROMPTS
+
+
 def test_twenty_steps_on_the_four_images_give_finite_losses_and_complete_progress_events(make_run):
     run_dir = make_run(training__max_steps=20)
     assert run(run_dir) == 0
@@ -100,6 +161,7 @@ def test_twenty_steps_on_the_four_images_give_finite_losses_and_complete_progres
         assert event["total"] == 20
         assert torch.isfinite(torch.tensor([event["loss"], event["loss_ema"], event["lr"], event["it_s"]])).all()
         assert event["vram_peak_mb"] is None
+        assert event["vram_reserved_mb"] is None
         assert event["eta_s"] >= 0
     assert progress[-1]["eta_s"] == 0
 
