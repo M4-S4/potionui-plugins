@@ -20,6 +20,11 @@ TINY_MOSS_CONFIG = {
     "ffn_dim": FFN, "depth": DEPTH, "context_in_dim": TEXT_DIM, "in_channels": CHANNELS,
     "freq_dim": FREQ, "rope_base": 10000.0,
 }
+PUBLISHED_DEPTH = 42
+PUBLISHED_MOSS_CONFIG = {
+    **TINY_MOSS_CONFIG, "hidden_size": 3072, "head_dim": 128, "num_heads": 24, "ffn_dim": 8192,
+    "depth": PUBLISHED_DEPTH, "context_in_dim": 4096, "in_channels": 128, "freq_dim": 256,
+}
 
 
 def forget_plugin_modules():
@@ -51,6 +56,11 @@ def tiny_moss(seed=0, dtype=torch.float32):
             else:
                 parameter.copy_(torch.randn(parameter.shape, generator=generator) * 0.05)
     return model.to(dtype).eval().requires_grad_(False)
+
+
+def published_size_moss():
+    with torch.device("meta"):
+        return MossImage.from_config(PUBLISHED_MOSS_CONFIG, pick_operations(torch.bfloat16, torch.bfloat16))
 
 
 def tiny_inputs(seed=0, batch=1, height=4, width=4, length=5, dtype=torch.float32):

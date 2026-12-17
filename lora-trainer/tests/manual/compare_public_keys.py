@@ -5,8 +5,10 @@ from pathlib import Path
 
 HEADER_BYTES = 8
 METADATA_KEY = "__metadata__"
-DOWN, UP, ALPHA = "lora_down.weight", "lora_up.weight", "alpha"
+DOWN, UP, ALPHA = "down", "up", "alpha"
+ROLES = {"lora_down.weight": DOWN, "lora_A.weight": DOWN, "lora_up.weight": UP, "lora_B.weight": UP, "alpha": ALPHA}
 RANK_DIMENSION = {DOWN: 0, UP: 1}
+PREFIXES = ("diffusion_model.", "lora_unet_")
 EXIT_SAME, EXIT_DIFFERENT, EXIT_UNREADABLE = 0, 1, 2
 
 
@@ -26,8 +28,17 @@ def read_header(path):
         raise not_safetensors from None
 
 
+def identity(name):
+    for suffix, role in ROLES.items():
+        if name.endswith(f".{suffix}"):
+            stem = name[: -len(suffix) - 1]
+            stem = next((stem[len(prefix) :] for prefix in PREFIXES if stem.startswith(prefix)), stem)
+            return stem.replace(".", "_"), role
+    return name, None
+
+
 def rank_dimension(name):
-    return next((dimension for suffix, dimension in RANK_DIMENSION.items() if name.endswith(suffix)), None)
+    return RANK_DIMENSION.get(identity(name)[1])
 
 
 def without_rank(name, shape):
@@ -39,21 +50,28 @@ def ranks(header):
     return sorted({shape[rank_dimension(name)] for name, (_, shape) in header.items() if rank_dimension(name) is not None and len(shape) > rank_dimension(name)})
 
 
+def modules(names):
+    return {stem for stem, role in names if role in RANK_DIMENSION}
+
+
 def compare(ours, theirs):
-    common = sorted(set(ours) & set(theirs))
+    mine, other = {identity(name): name for name in ours}, {identity(name): name for name in theirs}
+    pairs = sorted((mine[key], other[key], key[1]) for key in set(mine) & set(other))
     differences = [
-        {"name": name, "ours": list(ours[name][1]), "theirs": list(theirs[name][1])}
-        for name in common
-        if not name.endswith(ALPHA) and without_rank(name, ours[name][1]) != without_rank(name, theirs[name][1])
+        {"name": left, "ours": list(ours[left][1]), "theirs": list(theirs[right][1])}
+        for left, right, role in pairs
+        if role != ALPHA and without_rank(left, ours[left][1]) != without_rank(right, theirs[right][1])
     ]
-    only_ours, only_theirs = sorted(set(ours) - set(theirs)), sorted(set(theirs) - set(ours))
+    only_ours = sorted(name for key, name in mine.items() if key not in other)
+    only_theirs = sorted(name for key, name in other.items() if key not in mine)
     return {
         "only_ours": only_ours,
         "only_theirs": only_theirs,
         "shape_differences": differences,
         "rank_ours": ranks(ours),
         "rank_theirs": ranks(theirs),
-        "common": len(common),
+        "common": len(pairs),
+        "same_modules": modules(mine) == modules(other) and not differences,
         "same_layout": not (only_ours or only_theirs or differences),
     }
 

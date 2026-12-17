@@ -473,3 +473,65 @@ def test_alpha_tensors_of_different_shapes_are_not_a_shape_difference():
     result = compare_public_keys.compare(ours, theirs)
     assert result["shape_differences"] == []
     assert result["same_layout"]
+
+
+OURS_DIALECT = {
+    "lora_unet_layers_0_proj_q.lora_down.weight": ("F32", (16, 8)),
+    "lora_unet_layers_0_proj_q.lora_up.weight": ("F32", (6, 16)),
+    "lora_unet_layers_0_proj_q.alpha": ("F32", ()),
+}
+
+
+def dialect(stem, down, up, rank=16, alpha=True, width_in=8, width_out=6):
+    header = {f"{stem}.{down}": ("BF16", (rank, width_in)), f"{stem}.{up}": ("BF16", (width_out, rank))}
+    if alpha:
+        header[f"{stem}.alpha"] = ("BF16", ())
+    return header
+
+
+@pytest.mark.parametrize("stem", ["diffusion_model.layers.0.proj.q", "layers.0.proj.q", "lora_unet_layers_0_proj_q"])
+def test_the_same_module_written_in_another_key_dialect_has_the_same_layout(stem):
+    result = compare_public_keys.compare(OURS_DIALECT, dialect(stem, "lora_down.weight", "lora_up.weight", rank=24))
+    assert (result["only_ours"], result["only_theirs"], result["shape_differences"]) == ([], [], [])
+    assert (result["common"], result["rank_ours"], result["rank_theirs"]) == (3, [16], [24])
+    assert result["same_layout"] is True
+    assert result["same_modules"] is True
+
+
+def test_a_file_with_a_and_b_matrices_and_no_alpha_has_the_same_modules_but_not_the_same_layout():
+    theirs = dialect("diffusion_model.layers.0.proj.q", "lora_A.weight", "lora_B.weight", rank=32, alpha=False)
+    result = compare_public_keys.compare(OURS_DIALECT, theirs)
+    assert result["only_ours"] == ["lora_unet_layers_0_proj_q.alpha"]
+    assert (result["only_theirs"], result["shape_differences"]) == ([], [])
+    assert (result["common"], result["rank_theirs"]) == (2, [32])
+    assert result["same_modules"] is True
+    assert result["same_layout"] is False
+
+
+def test_a_fused_projection_on_the_other_side_is_listed_under_its_own_names_and_breaks_the_modules():
+    theirs = dialect("diffusion_model.layers.0.proj.qkv", "lora_A.weight", "lora_B.weight", alpha=False, width_out=18)
+    result = compare_public_keys.compare(OURS_DIALECT, theirs)
+    assert result["only_ours"] == sorted(OURS_DIALECT)
+    assert result["only_theirs"] == sorted(theirs)
+    assert (result["common"], result["same_modules"], result["same_layout"]) == (0, False, False)
+
+
+def test_a_shape_difference_across_dialects_is_reported_under_our_name():
+    theirs = dialect("diffusion_model.layers.0.proj.q", "lora_A.weight", "lora_B.weight", rank=32, alpha=False, width_in=9)
+    result = compare_public_keys.compare(OURS_DIALECT, theirs)
+    assert result["shape_differences"] == [{"name": "lora_unet_layers_0_proj_q.lora_down.weight", "ours": [16, 8], "theirs": [32, 9]}]
+    assert (result["same_modules"], result["same_layout"]) == (False, False)
+
+
+def test_a_module_trained_on_one_side_only_breaks_the_modules():
+    theirs = {**dialect("layers.0.proj.q", "lora_A.weight", "lora_B.weight", alpha=False), **dialect("layers.1.proj.q", "lora_A.weight", "lora_B.weight", alpha=False)}
+    result = compare_public_keys.compare(OURS_DIALECT, theirs)
+    assert result["only_theirs"] == ["layers.1.proj.q.lora_A.weight", "layers.1.proj.q.lora_B.weight"]
+    assert result["same_modules"] is False
+
+
+def test_a_tensor_that_is_no_low_rank_matrix_is_listed_without_changing_the_modules():
+    theirs = {**dialect("layers.0.proj.q", "lora_A.weight", "lora_B.weight", alpha=False), "text_embedder.bias": ("BF16", (6,))}
+    result = compare_public_keys.compare(OURS_DIALECT, theirs)
+    assert result["only_theirs"] == ["text_embedder.bias"]
+    assert (result["same_modules"], result["same_layout"]) == (True, False)
