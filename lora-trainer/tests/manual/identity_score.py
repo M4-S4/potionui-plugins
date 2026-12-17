@@ -92,10 +92,45 @@ def run_score(args):
     return EXIT_PASSED if result["passed"] else EXIT_FAILED
 
 
-def run_vectors(args):
+class Unmanaged:
+    def begin_generation(self, _generation):
+        return None
+
+    def begin_lease(self, _lease):
+        return None
+
+    def end_lease(self, _lease):
+        return None
+
+    def acquire(self, _key, _fingerprint, load, **_):
+        return load()
+
+
+def model_file(path):
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"{path} is not a file")
+    return path
+
+
+def host_functions():
     from src.plugin_api.media import detect_faces, embed_faces
 
-    result = collect(args.images, detect_faces, embed_faces)
+    return detect_faces, embed_faces
+
+
+def file_functions(detector, embedder):
+    from src.platform.util import face_boxes, face_identity
+
+    detector, embedder = model_file(detector), model_file(embedder)
+    return lambda images: face_boxes.detect(detector, images), lambda faces: face_identity.embed(Unmanaged(), embedder, faces)
+
+
+def run_vectors(args):
+    if (args.detector is None) != (args.embedder is None):
+        raise ValueError("--detector and --embedder go together")
+    detect, embed = host_functions() if args.detector is None else file_functions(args.detector, args.embedder)
+    result = collect(args.images, detect, embed)
     Path(args.out).write_text(json.dumps(result), encoding="utf-8")
     print(json.dumps({"out": args.out, "images": len(result["images"]), "faces": sum(entry["vector"] is not None for entry in result["images"])}))
     return EXIT_PASSED
@@ -114,6 +149,8 @@ def parser():
     vectors = commands.add_parser("vectors")
     vectors.add_argument("--images", required=True)
     vectors.add_argument("--out", required=True)
+    vectors.add_argument("--detector")
+    vectors.add_argument("--embedder")
     vectors.set_defaults(run=run_vectors)
     return root
 

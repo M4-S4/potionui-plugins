@@ -188,6 +188,84 @@ def test_the_vectors_command_writes_the_collected_file_through_the_host_function
     assert json.loads(output.out)["out"] == str(out)
 
 
+def core_face_modules(monkeypatch, calls):
+    boxes = types.ModuleType("src.platform.util.face_boxes")
+    identity = types.ModuleType("src.platform.util.face_identity")
+
+    def detect(model, images, min_score=0.5):
+        calls.append(("detect", model, list(images)))
+        return [[{"landmarks": [[0, 0]] * 5}] if Path(image).stem != "empty" else [] for image in images]
+
+    def embed(models, model, faces):
+        models.begin_generation(None)
+        models.begin_lease("lease")
+        try:
+            session = models.acquire("key", "fingerprint", lambda: [2.0, 0.0], estimated_vram_gb=0.25)
+            calls.append(("embed", model, [image for image, _ in faces]))
+            return [session for _ in faces]
+        finally:
+            models.end_lease("lease")
+
+    boxes.detect, identity.embed = detect, embed
+    util = types.ModuleType("src.platform.util")
+    util.face_boxes, util.face_identity = boxes, identity
+    for name in ("src", "src.platform"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    for module in (util, boxes, identity):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+
+def face_model_files(tmp_path):
+    detector, embedder = tmp_path / "detector.onnx", tmp_path / "embedder.onnx"
+    detector.write_bytes(b"d")
+    embedder.write_bytes(b"e")
+    return detector, embedder
+
+
+def test_the_vectors_command_given_both_model_files_reads_faces_without_the_running_host(tmp_path, monkeypatch, capsys):
+    images = tmp_path / "images"
+    images.mkdir()
+    for name in ("a.png", "empty.png"):
+        (images / name).write_bytes(b"")
+    detector, embedder = face_model_files(tmp_path)
+    calls = []
+    core_face_modules(monkeypatch, calls)
+    monkeypatch.delitem(sys.modules, "src.plugin_api.media", raising=False)
+    out = tmp_path / "vectors.json"
+    code, output = run_main(identity_score, ["vectors", "--images", str(images), "--out", str(out), "--detector", str(detector), "--embedder", str(embedder)], capsys)
+    assert code == 0
+    assert json.loads(out.read_text()) == {"images": [{"file": "a.png", "vector": [2.0, 0.0]}, {"file": "empty.png", "vector": None}]}
+    assert calls == [("detect", detector, [str(images / "a.png"), str(images / "empty.png")]), ("embed", embedder, [str(images / "a.png")])]
+    assert json.loads(output.out)["faces"] == 1
+
+
+@pytest.mark.parametrize("given", ["--detector", "--embedder"])
+def test_the_vectors_command_refuses_one_model_file_without_the_other(tmp_path, monkeypatch, capsys, given):
+    (tmp_path / "images").mkdir()
+    detector, _ = face_model_files(tmp_path)
+    core_face_modules(monkeypatch, [])
+    out = tmp_path / "vectors.json"
+    code, output = run_main(identity_score, ["vectors", "--images", str(tmp_path / "images"), "--out", str(out), given, str(detector)], capsys)
+    assert code == 2
+    assert "--detector" in output.err and "--embedder" in output.err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("missing", ["--detector", "--embedder"])
+def test_the_vectors_command_refuses_a_model_file_that_does_not_exist(tmp_path, monkeypatch, capsys, missing):
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / "a.png").write_bytes(b"")
+    paths = dict(zip(("--detector", "--embedder"), face_model_files(tmp_path)))
+    paths[missing] = tmp_path / "absent.onnx"
+    calls = []
+    core_face_modules(monkeypatch, calls)
+    out = tmp_path / "vectors.json"
+    code, output = run_main(identity_score, ["vectors", "--images", str(tmp_path / "images"), "--out", str(out), *(str(part) for pair in paths.items() for part in pair)], capsys)
+    assert code == 2
+    assert "absent.onnx" in output.err
+    assert calls == [] and not out.exists()
+
+
 def test_the_grid_lays_the_images_out_on_white_with_a_label_strip(tmp_path):
     red, blue = solid(tmp_path / "r.png", RED), solid(tmp_path / "b.png", BLUE, (8, 8))
     image = sample_grid.grid([[red, blue], [None, red]], ["one", "two"], ["left", "right"])
