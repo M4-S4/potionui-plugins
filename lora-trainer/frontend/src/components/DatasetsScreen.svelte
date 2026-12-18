@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import DatasetForm from './DatasetForm.svelte';
+	import FinishedTrainings from './FinishedTrainings.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import RunsList from './RunsList.svelte';
 	import Thumbnail from './Thumbnail.svelte';
@@ -58,6 +59,8 @@
 		datasets = datasets.filter((entry) => entry.id !== dataset.id);
 	}
 </script>
+
+<FinishedTrainings {api} {thumbnails} onOpen={onOpenRun} />
 
 <section class="flex flex-col gap-4">
 	<div class="flex items-center justify-between gap-3">

@@ -240,3 +240,46 @@ def test_a_merged_checkpoint_removed_by_the_cleanup_stays_listed_as_merged(site,
 
     assert [(checkpoint["step"], checkpoint["merged_steps"], checkpoint["samples"]) for checkpoint in merged_of(result)] == [(STEP, [], [])]
     assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100), listed(world, STEP)]
+
+
+FINISHED = f"{RUNS.rsplit('/', 1)[0]}/finished"
+DATASET_KEYS = {"id", "name", "recipe", "trigger_word", "class_word", "cover"}
+
+
+def test_the_finished_trainings_list_the_runs_to_export_first_then_the_exported_ones_newest_first(site, world):
+    done = at(runs.DONE)
+    selecting = at(runs.SELECTING)
+    exporting = at(runs.EXPORTING)
+    for state in (runs.QUEUED, runs.TRAINING, runs.INTERRUPTED, runs.FAILED, runs.CANCELLED):
+        at(state)
+
+    answer = data(site().get(FINISHED))
+
+    assert answer["total"] == 4
+    assert [run["id"] for run in answer["runs"]] == [exporting["id"], selecting["id"], world.run["id"], done["id"]]
+    assert all(set(run) == VIEW_KEYS | {"dataset"} for run in answer["runs"])
+
+
+def test_a_finished_training_names_its_dataset_with_its_cover_or_none_once_the_dataset_is_gone(site, world):
+    at(runs.DONE)
+
+    first, gone = data(site().get(FINISHED))["runs"]
+
+    assert set(first["dataset"]) == DATASET_KEYS
+    assert (first["dataset"]["name"], first["dataset"]["trigger_word"], first["dataset"]["class_word"]) == ("Portraits", "zxq", "woman")
+    assert first["dataset"]["cover"] is not None
+    assert gone["dataset"] is None
+
+
+def test_the_finished_trainings_show_the_last_five_unless_all_are_asked(site, trainers):
+    made = [at(runs.DONE) for _ in range(7)]
+
+    five = data(site().get(FINISHED))
+    every = data(site().get(FINISHED, params={"all": "true"}))
+
+    assert (five["total"], [run["id"] for run in five["runs"]]) == (7, [run["id"] for run in made[::-1][:5]])
+    assert [run["id"] for run in every["runs"]] == [run["id"] for run in made[::-1]]
+
+
+def test_another_user_sees_none_of_the_finished_trainings_of_a_user(site, world):
+    assert data(site(OTHER).get(FINISHED)) == {"total": 0, "runs": []}

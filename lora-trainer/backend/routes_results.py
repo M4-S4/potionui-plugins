@@ -1,11 +1,11 @@
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, export, identity, load_test, losses, merge, monitor, purge, runs, weights
+from . import cache, dataset_versions, datasets, export, identity, load_test, losses, merge, monitor, purge, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -16,6 +16,8 @@ CHECKPOINT_FIELDS = ("id", "step", "identity_score")
 FACE_MODELS = ("face_detector", "face_embedder")
 PNG = "image/png"
 MERGED_STEPS = "merged_steps"
+FINISHED_SHOWN = 5
+DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
 
 
 class Choice(Strict):
@@ -64,6 +66,26 @@ def sample_file(user, run_id, name):
     if Path(name).name != name or not path.is_file():
         raise NotFound("sample_not_found", "This sample does not exist.")
     return path
+
+
+def dataset_of(owned, run):
+    version = dataset_versions.find(run["dataset_version_id"])
+    dataset = owned.get(version["dataset_id"]) if version else None
+    return {name: dataset[name] for name in DATASET_FIELDS} if dataset else None
+
+
+def finished(user, everything):
+    ended = sorted(
+        (run for run in runs.list_for(user) if run["state"] in RESULT_STATES), key=lambda run: run["state"] == runs.DONE,
+    )
+    owned = {dataset["id"]: dataset for dataset in datasets.list_for(user)}
+    shown = ended if everything else ended[:FINISHED_SHOWN]
+    return {"total": len(ended), "runs": [{**run_view(run), "dataset": dataset_of(owned, run)} for run in shown]}
+
+
+@router.get("/finished")
+def list_finished(everything: bool = Query(False, alias="all"), user: User = Depends(get_current_active_user)):
+    return answer(lambda: finished(user, everything))
 
 
 @router.get("/runs/{run_id}/result")
