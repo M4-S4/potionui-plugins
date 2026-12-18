@@ -4,10 +4,12 @@
 	import DatasetForm from './DatasetForm.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import RunsList from './RunsList.svelte';
+	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD, FIELD_ERROR } from './field.js';
-	import { deleteDataset, listDatasets, renameDataset } from '../lib/client.js';
+	import { deleteDataset, getLibraryItem, listDatasets, renameDataset } from '../lib/client.js';
 	import { nameError, recipeLabel } from '../lib/datasetForm.js';
 	import { confirm, toast } from '../lib/host.js';
+	import { createThumbnails } from '../lib/media.js';
 
 	let { api, canTrain, onOpen, onOpenRun } = $props();
 
@@ -16,6 +18,8 @@
 	let loadError = $state('');
 	let creating = $state(false);
 	let renaming = $state(null);
+
+	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 
 	onMount(load);
 
@@ -86,9 +90,12 @@
 							{#if nameError(renaming.name)}<span class={FIELD_ERROR}>{nameError(renaming.name)}</span>{/if}
 						</form>
 					{:else}
-						<button type="button" class="flex min-w-0 flex-1 flex-col text-left" onclick={() => onOpen(dataset.id)}>
-							<span class="truncate font-medium text-fg hover:text-accent">{dataset.name}</span>
-							<span class="text-xs text-fg-muted">{recipeLabel(dataset.recipe)} · {dataset.trigger_word} {dataset.class_word}</span>
+						<button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" onclick={() => onOpen(dataset.id)}>
+							<Thumbnail {thumbnails} source={dataset.cover} label="" size="h-14 w-14" />
+							<span class="flex min-w-0 flex-col">
+								<span class="truncate font-medium text-fg hover:text-accent">{dataset.name}</span>
+								<span class="text-xs text-fg-muted">{recipeLabel(dataset.recipe)} · {dataset.trigger_word} {dataset.class_word}</span>
+							</span>
 						</button>
 						<ActionButton onclick={() => (renaming = { id: dataset.id, name: dataset.name })}>Rename</ActionButton>
 						<ActionButton variant="danger" onclick={() => remove(dataset)}>Delete</ActionButton>

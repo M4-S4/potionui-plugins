@@ -7,7 +7,7 @@ from .errors import Invalid
 
 MAX_ITEMS = 200
 MAX_CAPTION = 2000
-ACTIVE = "active"
+ACTIVE = datasets.ACTIVE_ITEM
 STATES = (ACTIVE, "excluded")
 IMAGE = "image"
 TABLE = datasets.ITEMS_TABLE

@@ -9,6 +9,7 @@ from .dataset_support import ADMIN, OTHER, OWNER, make_user
 
 MAX_ITEMS = 200
 MAX_CAPTION = 2000
+EXCLUDED = "excluded"
 
 
 @pytest.fixture
@@ -230,3 +231,17 @@ def test_an_unknown_item_is_not_found_and_a_malformed_id_is_invalid(item):
         dataset_items.remove(make_user(OWNER), "item")
 
     assert (unknown.value.code, malformed.value.code) == ("item_not_found", "invalid_id")
+
+
+def test_the_dataset_list_shows_the_first_active_image_of_each_dataset_as_its_cover(dataset, library):
+    first, second = add([library.image(OWNER, "a.png"), library.image(OWNER, "b.png")], dataset=dataset)["added"]
+    empty = datasets.create(make_user(OWNER), "Empty", "character", "zxq", "woman")
+
+    def covers():
+        return {entry["id"]: entry["cover"] for entry in datasets.list_for(make_user(OWNER))}
+
+    assert covers() == {dataset["id"]: json.loads(first["media_ref"]), empty["id"]: None}
+    dataset_items.set_state(make_user(OWNER), first["id"], EXCLUDED)
+    assert covers()[dataset["id"]] == json.loads(second["media_ref"])
+    dataset_items.set_state(make_user(OWNER), second["id"], EXCLUDED)
+    assert covers()[dataset["id"]] is None

@@ -142,7 +142,7 @@ def test_a_dataset_is_created_and_listed_through_the_mounted_routes_on_the_table
         listed = client.get(f"/api/plugins/{PLUGIN_ID}/datasets")
 
     assert created.status_code == 200, created.text
-    assert listed.json()["data"] == [created.json()["data"]]
+    assert listed.json()["data"] == [{**created.json()["data"], "cover": None}]
     assert {key: listed.json()["data"][0][key] for key in fields} == fields
 
 
