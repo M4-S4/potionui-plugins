@@ -12,7 +12,7 @@
 	import { confirm, toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { RUN_POLL_MS, isLive, runActions, runSummary } from '../lib/runs.js';
+	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 
 	let { api, runId, onBack, onResult } = $props();
@@ -34,7 +34,7 @@
 	const host = () => window.__potionui;
 	const summary = $derived(run ? runSummary(run) : null);
 	const actions = $derived(runActions(run));
-	const figures = $derived(progressFigures(feed.progress));
+	const figures = $derived(progressFigures(feed.progress, isLive(run)));
 	const groups = $derived(sampleGroups(feed.samples));
 
 	onMount(() => {
@@ -94,13 +94,13 @@
 					{summary.step}{summary.queue ? ` · ${summary.queue}` : ''}{summary.intent ? ` · ${summary.intent}` : ''}
 				</p>
 				<p class="text-xs text-fg-subtle">
-					{#if summary.started}Started {summary.started.toLocaleString()}{/if}{#if summary.finished} · Finished {summary.finished.toLocaleString()}{/if}
+					{#if summary.started}Started {summary.started.toLocaleString()}{/if}{#if summary.finished}{summary.started ? ' · ' : ''}Finished {summary.finished.toLocaleString()}{/if}
 				</p>
 			</div>
 			{#if actions.stop}<ActionButton disabled={busy} onclick={() => act(stopRun)}>Stop</ActionButton>{/if}
 			{#if actions.resume}<ActionButton variant="primary" disabled={busy} onclick={() => act(resumeRun)}>Resume</ActionButton>{/if}
 			{#if actions.cancel}<ActionButton variant="danger" disabled={busy} onclick={cancel}>Cancel</ActionButton>{/if}
-			{#if actions.result}<ActionButton variant="primary" onclick={onResult}>Choose and export</ActionButton>{/if}
+			{#if actions.result}<ActionButton variant="primary" onclick={onResult}>{resultLabel(run)}</ActionButton>{/if}
 		{/if}
 	</div>
 

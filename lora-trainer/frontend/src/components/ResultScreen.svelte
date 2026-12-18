@@ -21,7 +21,6 @@
 	let note = $state('');
 	let chosen = $state(null);
 	let name = $state('');
-	let exported = $state.raw(null);
 	let refusal = $state('');
 	let busy = $state(false);
 
@@ -72,7 +71,6 @@
 			refusal = result.error.message;
 			return;
 		}
-		exported = result.data;
 		data = { ...data, ...result.data };
 		poller.poll();
 	}
@@ -161,7 +159,7 @@
 		{#if actions.exported}
 			<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
 				<h2 class="text-md font-semibold text-fg">Exported</h2>
-				{#each exportNotes(exported) as line (line)}
+				{#each exportNotes(data) as line (line)}
 					<p class="text-sm text-fg">{line}</p>
 				{/each}
 			</section>

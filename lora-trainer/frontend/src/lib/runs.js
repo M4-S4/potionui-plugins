@@ -21,6 +21,8 @@ const CANCELLED_AT_ONCE = [QUEUED, YIELDED, INTERRUPTED, SELECTING];
 const RESULT = [SELECTING, EXPORTING, DONE];
 const PURGED_FROM_RUN = [FAILED, CANCELLED];
 const REQUEUED_BY = ['server', 'generation'];
+const CHOOSE = 'Choose and export';
+const OPEN_RESULT = 'Open the result';
 const BACK_IN_QUEUE = 'The run goes back to its place in the queue by itself.';
 const STATES = {
 	[QUEUED]: 'Waiting in the queue',
@@ -94,6 +96,10 @@ export function runActions(run) {
 
 export function hasResult(run) {
 	return RESULT.includes(run?.state);
+}
+
+export function resultLabel(run) {
+	return run.state === SELECTING ? CHOOSE : OPEN_RESULT;
 }
 
 export function resultActions(run) {

@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readStatus, statusNotice } from './status.js';
+import { isAdmin, readStatus, statusNotice } from './status.js';
 
 const AVAILABLE = { can_train: true, training: { available: true, reason: '', families: ['moss-image'] } };
+
+test('only the account the app calls an administrator is one', () => {
+	assert.equal(isAdmin({ account_type: 'ADMIN' }), true);
+	assert.deepEqual([{ account_type: 'USER' }, { account_type: 'admin' }, {}, null, undefined].map(isAdmin), [false, false, false, false, false]);
+});
 
 test('the status keeps whether the user may train and whether training is open', () => {
 	assert.deepEqual(readStatus(AVAILABLE), { canTrain: true, available: true, reason: '' });

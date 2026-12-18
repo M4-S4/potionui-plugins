@@ -185,3 +185,14 @@ def test_an_admin_is_offered_a_denoiser_assigned_to_nobody(catalogue):
 
     assert denoisers(catalogue, ["loose"], ADMIN) == [("loose", path)]
     assert denoisers(catalogue, ["loose"]) == []
+
+
+def test_the_file_of_a_model_is_named_as_the_server_holds_it_and_no_model_asks_the_server_nothing(stocked, monkeypatch):
+    from src.plugin_api import models
+
+    catalogue, paths = stocked
+    named = weights.file_name(CHOSEN["vae"])
+    unknown = weights.file_name("unknown-model")
+    monkeypatch.setattr(models, "resolve_model_file", lambda model_id: pytest.fail("the server was asked about no model"))
+
+    assert (named, unknown, weights.file_name(None)) == (paths["vae"].name, None, None)

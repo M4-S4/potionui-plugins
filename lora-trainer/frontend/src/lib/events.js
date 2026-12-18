@@ -97,14 +97,16 @@ export function sampleGroups(samples) {
 const FIGURES = [
 	['Loss', 'loss', (value) => (finite(value) ? value.toFixed(4) : '')],
 	['Smoothed loss', 'loss_ema', (value) => (finite(value) ? value.toFixed(4) : '')],
-	['Speed', 'it_s', (value) => (finite(value) ? `${value.toFixed(2)} steps/s` : '')],
+	['Speed', 'it_s', (value) => (finite(value) ? `${value.toFixed(2)} steps/s` : ''), true],
 	['Peak memory', 'vram_peak_mb', (value) => (finite(value) ? formatBytes(value * MEGABYTE) : '')],
-	['Time left', 'eta_s', formatDuration]
+	['Time left', 'eta_s', formatDuration, true]
 ];
 
-export function progressFigures(progress) {
+export function progressFigures(progress, live) {
 	if (!progress) return [];
-	return FIGURES.map(([label, field, format]) => ({ label, value: format(progress[field]) })).filter((figure) => figure.value);
+	return FIGURES.filter(([, , , whileLive]) => live || !whileLive)
+		.map(([label, field, format]) => ({ label, value: format(progress[field]) }))
+		.filter((figure) => figure.value);
 }
 
 function spread(points) {

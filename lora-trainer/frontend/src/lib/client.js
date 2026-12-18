@@ -98,7 +98,8 @@ export const getCaptionJob = (api, id) => plugin(api, 'GET', `${datasetPath(id)}
 export const startCaptions = (api, id) => plugin(api, 'POST', `${datasetPath(id)}/captions`);
 export const cancelCaptions = (api, id) => plugin(api, 'DELETE', `${datasetPath(id)}/captions`);
 export const runPreflight = (api, id, plan) => plugin(api, 'POST', `${datasetPath(id)}/preflight`, plan);
-export const listModels = (api, type) => app(api, 'GET', `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false`);
+export const listModels = (api, type, everything) =>
+	app(api, 'GET', `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false${everything ? '&all_models=true' : ''}`);
 export const getLibraryItem = (api, id) => app(api, 'GET', `/api/library/items/${segment(id)}`);
 export const findBaseModels = (api, modelIds) => plugin(api, 'POST', '/base-models', { model_ids: modelIds });
 export const listRuns = (api) => plugin(api, 'GET', '/runs');

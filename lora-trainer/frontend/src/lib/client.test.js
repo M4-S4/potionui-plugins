@@ -71,6 +71,8 @@ const ROUTES = [
 	['cancelCaptions', () => cancelCaptions, ['d1'], 'plugin', 'DELETE', '/datasets/d1/captions', undefined],
 	['runPreflight', () => runPreflight, ['d1', { models: { vae: 'v' } }], 'plugin', 'POST', '/datasets/d1/preflight', { models: { vae: 'v' } }],
 	['listModels', () => listModels, ['text encoder'], 'app', 'GET', '/api/models?model_type=text%20encoder&limit=500&include_tags=false', undefined],
+	['listModels for an admin', () => listModels, ['vae', true], 'app', 'GET', '/api/models?model_type=vae&limit=500&include_tags=false&all_models=true', undefined],
+	['listModels for a user', () => listModels, ['vae', false], 'app', 'GET', '/api/models?model_type=vae&limit=500&include_tags=false', undefined],
 	['getLibraryItem', () => getLibraryItem, ['u/1'], 'app', 'GET', '/api/library/items/u%2F1', undefined],
 	['findBaseModels', () => findBaseModels, [['m1', 'm2']], 'plugin', 'POST', '/base-models', { model_ids: ['m1', 'm2'] }],
 	['listRuns', () => listRuns, [], 'plugin', 'GET', '/runs', undefined],

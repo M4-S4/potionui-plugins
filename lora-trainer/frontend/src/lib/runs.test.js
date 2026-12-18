@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUN_POLL_MS, hasResult, isLive, resultActions, runActions, runSummary } from './runs.js';
+import { RUN_POLL_MS, hasResult, isLive, resultActions, resultLabel, runActions, runSummary } from './runs.js';
 
 const STATES = ['queued', 'preparing', 'caching', 'training', 'yielded', 'interrupted', 'selecting', 'exporting', 'done', 'failed', 'cancelled'];
 
@@ -137,6 +137,10 @@ test('a followed run is read again every two seconds', () => {
 test('only a run that finished training has a result to choose from, export and clean up', () => {
 	assert.deepEqual(STATES.filter((state) => hasResult(run({ state }))), ['selecting', 'exporting', 'done']);
 	assert.equal(hasResult(null), false);
+});
+
+test('the way to the result says what is left to do there', () => {
+	assert.deepEqual(['selecting', 'exporting', 'done'].map((state) => resultLabel(run({ state }))), ['Choose and export', 'Open the result', 'Open the result']);
 });
 
 test('the result of a run is exported while it waits for a choice, then tried and cleaned up once done', () => {

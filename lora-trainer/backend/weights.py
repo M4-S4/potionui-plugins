@@ -36,6 +36,11 @@ def _present(model_id):
     return path, record
 
 
+def file_name(model_id):
+    path, _ = _present(model_id) if model_id else (None, None)
+    return path.name if path is not None else None
+
+
 def _one(role, model_id, visible):
     if visible is not None and model_id not in visible:
         raise _unavailable(role)

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import export, identity, load_test, monitor, purge, runs
+from . import export, identity, load_test, monitor, purge, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -34,6 +34,7 @@ def result(user, run_id):
         **run_view(run),
         "checkpoints": [checkpoint_view(run, row) for row in runs.checkpoints_of(run_id)],
         "load_test": load_test.state(user, run),
+        export.FILE: weights.file_name(run["output_model_id"]),
     }
 
 

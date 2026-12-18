@@ -117,15 +117,24 @@ test('the journal tells phases, warnings, checkpoints, errors and the end in sho
 });
 
 test('the figures of the latest progress are formatted, and an unknown one is left out', () => {
-	assert.deepEqual(progressFigures(progress(10, 0.123456, { loss_ema: 0.2, it_s: 1.234, vram_peak_mb: 9216, eta_s: 725 })), [
+	const read = progress(10, 0.123456, { loss_ema: 0.2, it_s: 1.234, vram_peak_mb: 9216, eta_s: 725 });
+
+	assert.deepEqual(progressFigures(read, true), [
 		{ label: 'Loss', value: '0.1235' },
 		{ label: 'Smoothed loss', value: '0.2000' },
 		{ label: 'Speed', value: '1.23 steps/s' },
 		{ label: 'Peak memory', value: '9.0 GB' },
 		{ label: 'Time left', value: '12 min 5 s' }
 	]);
-	assert.deepEqual(progressFigures(progress(10, null, { loss_ema: '0.2', it_s: null, vram_peak_mb: -1, eta_s: null })), []);
-	assert.deepEqual(progressFigures(null), []);
+	assert.deepEqual(progressFigures(progress(10, null, { loss_ema: '0.2', it_s: null, vram_peak_mb: -1, eta_s: null }), true), []);
+	assert.deepEqual(progressFigures(null, true), []);
+});
+
+test('a run that no longer moves keeps its losses and its peak memory, not a speed nor a time left', () => {
+	const read = progress(10, 0.5, { loss_ema: 0.4, it_s: 2, vram_peak_mb: 1024, eta_s: 30 });
+
+	assert.deepEqual(progressFigures(read, false).map((figure) => figure.label), ['Loss', 'Smoothed loss', 'Peak memory']);
+	assert.deepEqual(progressFigures(read).map((figure) => figure.label), ['Loss', 'Smoothed loss', 'Peak memory']);
 });
 
 test('the events are read page after page while pages come back full', async () => {

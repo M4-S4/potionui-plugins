@@ -7,10 +7,10 @@
 	import ResultScreen from './components/ResultScreen.svelte';
 	import RunScreen from './components/RunScreen.svelte';
 	import { getStatus } from './lib/client.js';
-	import { readStatus, statusNotice } from './lib/status.js';
+	import { isAdmin, readStatus, statusNotice } from './lib/status.js';
 	import { DATASET, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, resultView, runView } from './lib/view.js';
 
-	let { api } = $props();
+	let { api, user } = $props();
 
 	let status = $state.raw(null);
 	let statusError = $state('');
@@ -34,7 +34,7 @@
 	{#if view.screen === DATASET}
 		<DatasetScreen {api} datasetId={view.datasetId} onBack={() => (view = listView())} onTrain={() => (view = newRunView(view.datasetId))} />
 	{:else if view.screen === NEW_RUN}
-		<NewRunScreen {api} datasetId={view.datasetId} onBack={() => (view = datasetView(view.datasetId))} onLaunched={(id) => (view = runView(id))} />
+		<NewRunScreen {api} admin={isAdmin(user)} datasetId={view.datasetId} onBack={() => (view = datasetView(view.datasetId))} onLaunched={(id) => (view = runView(id))} />
 	{:else if view.screen === RUN}
 		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} />
 	{:else if view.screen === RESULT}

@@ -10,7 +10,7 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, STEP, TRIGGER, models  # no
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file"}
 CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score"}
 PNG = "image/png"
 LARGE = 10
@@ -94,6 +94,21 @@ def test_a_user_scores_then_exports_the_best_checkpoint_and_the_run_is_done(site
     assert models.updated == [(MODEL_ID, {"triggers": [TRIGGER]})]
     assert [call[0]["state"] for call in published.calls] == [runs.DONE]
     assert data(site().get(url(world, "result")))["state"] == runs.DONE
+
+
+def test_the_result_of_an_exported_run_names_the_file_the_server_holds_for_its_model(site, world, models, catalogue):
+    checkpoint_id = world.checkpoints[STEP]["id"]
+    data(site().post(url(world, "export"), json={"checkpoint_id": checkpoint_id, "name": NAME}))
+    lost = data(site().get(url(world, "result")))
+    catalogue.models[MODEL_ID] = {"path": models.folder / FIRST_FILE, "model_type": "lora", "sha256": "b" * 64, "folder": False}
+
+    found = data(site().get(url(world, "result")))
+
+    assert set(found) == RESULT_KEYS and (lost["file"], found["file"]) == (None, FIRST_FILE)
+
+
+def test_the_result_of_a_run_that_was_not_exported_names_no_file(site, world):
+    assert data(site().get(url(world, "result")))["file"] is None
 
 
 def test_a_refused_export_comes_through_with_its_code_and_publishes_nothing(site, world, published):

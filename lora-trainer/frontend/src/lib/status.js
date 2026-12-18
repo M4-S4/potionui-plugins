@@ -1,6 +1,11 @@
 const NOT_ALLOWED = 'You are not allowed to train on this server';
 const AVAILABLE = 'Training is available on this server';
 const UNAVAILABLE = 'Training is not available on this server';
+const ADMIN = 'ADMIN';
+
+export function isAdmin(user) {
+	return user?.account_type === ADMIN;
+}
 
 export function readStatus(data) {
 	const training = data?.training;

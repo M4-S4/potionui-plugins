@@ -10,7 +10,7 @@
 	import { checked, isStale, launchBody, launchReady, optionsOf, readBaseModels, refusedFindings } from '../lib/newRun.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
-	let { api, datasetId, onBack, onLaunched } = $props();
+	let { api, admin, datasetId, onBack, onLaunched } = $props();
 
 	const [BASE] = MODEL_ROLES;
 
@@ -37,7 +37,7 @@
 		const [found, listed, ...lists] = await Promise.all([
 			getDataset(api, datasetId),
 			listItems(api, datasetId),
-			...MODEL_ROLES.map(({ type }) => listModels(api, type))
+			...MODEL_ROLES.map(({ type }) => listModels(api, type, admin))
 		]);
 		const refused = [found, listed, ...lists].find((result) => !result.ok);
 		loadError = refused?.error.message ?? '';
