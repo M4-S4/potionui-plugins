@@ -43,7 +43,7 @@ def test_a_library_image_is_shown_to_the_language_model_from_its_own_stored_file
 
     text = captioned(world, plugin, captioning, stored)
 
-    assert text == "1 image seen"
+    assert text == ["1 image seen"]
     assert captioning.sent[0]["values"] == [stored["value"]]
 
 
@@ -56,7 +56,7 @@ def test_a_library_image_over_the_limit_of_the_core_is_shown_as_a_reduced_copy_t
 
     text = captioned(world, plugin, captioning, stored)
 
-    assert text == "1 image seen"
+    assert text == ["1 image seen"]
     assert captioning.sent[0]["values"][0].startswith(f"plugins/{PLUGIN_ID}/tmp/")
     assert captioning.sent[0]["sizes"][0] <= MAX_IMAGE_BYTES
     assert list((captioning.plugin_storage / "tmp").iterdir()) == []

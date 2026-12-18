@@ -60,7 +60,7 @@ def _copies(user, items, folder):
             path = target
         except (media.MediaRefError, OSError):
             path = None
-        images.append(checks.ImageInput(item["id"], path, item["caption"]))
+        images.append(checks.ImageInput(item["id"], path, item["caption"], tuple(dataset_items.variants_of(item))))
     return images
 
 

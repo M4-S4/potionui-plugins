@@ -20,6 +20,7 @@ class ImageInput:
     item_id: str
     path: Optional[Path]
     caption: str
+    variants: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -93,13 +94,16 @@ def _count_findings(count, recipe):
 def _caption_findings(image, trigger):
     if not image.caption.strip():
         return [Finding("empty_caption", BLOCKING, "This image has no caption. Write one before you launch.", image.item_id)]
-    if re.search(rf"\b{re.escape(trigger)}\b", image.caption, re.IGNORECASE):
-        return [Finding(
-            "trigger_in_caption", WARNING,
-            f"This caption already holds the trigger word {trigger}, which training adds itself. Remove it so that it is not doubled.",
-            image.item_id,
-        )]
-    return []
+    findings = []
+    for number, text in enumerate((image.caption, *image.variants)):
+        if re.search(rf"\b{re.escape(trigger)}\b", text, re.IGNORECASE):
+            subject = f"Variant {number} of this caption" if number else "This caption"
+            findings.append(Finding(
+                "trigger_in_caption", WARNING,
+                f"{subject} already holds the trigger word {trigger}, which training adds itself. Remove it so that it is not doubled.",
+                image.item_id, {"variant": number} if number else {},
+            ))
+    return findings
 
 
 def _low_resolution(width, height, buckets):

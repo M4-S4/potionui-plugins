@@ -138,7 +138,7 @@ async def test_a_small_local_image_is_sent_as_it_is_with_the_recipe_instruction(
     text = await captions.caption_item(owner(), dataset, item)
 
     call = writer.calls[0]
-    assert text == "caption 1"
+    assert text == ["caption 1"]
     assert call["user_id"] == OWNER
     assert call["instruction"] == CHARACTER.caption_instruction
     assert call["options"] == {"media": [{"value": "library/00.png", "media_type": "image"}]}
@@ -199,7 +199,7 @@ async def test_a_copy_is_sent_when_the_storage_root_is_a_relative_folder(writer,
     monkeypatch.setattr(paths, "_current", None)
     writer.storage = tmp_path / "storage"
 
-    assert await captions.caption_item(owner(), dataset, item) == "caption 1"
+    assert await captions.caption_item(owner(), dataset, item) == ["caption 1"]
 
     sent = writer.calls[0]["options"]["media"][0]["value"]
     assert sent.startswith(f"plugins/{PLUGIN_ID}/tmp/")
@@ -245,7 +245,36 @@ async def test_a_returned_caption_is_cleaned(writer, dataset, library, remote, r
     item = fill(dataset, library, 1)[0]
     writer.outcomes[1] = reply
 
+    assert await captions.caption_item(owner(), dataset, item) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("standing.\n\nsitting.\n  \n  walking. ", ["standing.", "sitting.", "walking."]),
+        ("1. standing.\n\n2) sitting.\n\n- walking.", ["standing.", "sitting.", "walking."]),
+        ("standing.\n\nstanding.\n\n\n\nzxq woman,\n\nsitting.", ["standing.", "sitting."]),
+        ("\n\n".join(f"pose {number}" for number in range(6)), [f"pose {number}" for number in range(4)]),
+    ],
+)
+async def test_captions_separated_by_an_empty_line_come_back_cleaned_without_repeats_and_four_at_most(
+    writer, dataset, library, remote, reply, expected,
+):
+    item = fill(dataset, library, 1)[0]
+    writer.outcomes[1] = reply
+
     assert await captions.caption_item(owner(), dataset, item) == expected
+
+
+async def test_the_job_stores_the_first_caption_and_keeps_the_others_as_variants(writer, dataset, library, remote):
+    item = fill(dataset, library, 1)[0]
+    writer.outcomes[1] = "standing.\n\nsitting.\n\nwalking."
+
+    await run(dataset)
+
+    (listed,) = dataset_items.list_for(owner(), dataset["id"])
+    assert listed["caption"] == "standing."
+    assert dataset_items.variants_of(listed) == ["sitting.", "walking."]
 
 
 async def test_a_reply_that_holds_only_the_trigger_and_class_words_is_refused_as_empty(writer, dataset, library, remote):

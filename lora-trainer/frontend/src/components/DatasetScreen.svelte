@@ -16,6 +16,7 @@
 		removeItem,
 		setCaption,
 		setItemState,
+		setVariants,
 		startCaptions,
 		uploadToLibrary
 	} from '../lib/client.js';
@@ -146,6 +147,10 @@
 		return changed(setCaption(api, item.id, text));
 	}
 
+	function vary(item, texts) {
+		return changed(setVariants(api, item.id, texts));
+	}
+
 	function switchState(item) {
 		return changed(setItemState(api, item.id, switchedState(item)));
 	}
@@ -238,6 +243,7 @@
 						selected={selected.includes(item.id)}
 						onSelect={() => (selected = toggleSelected(selected, item.id))}
 						onCaption={caption}
+						onVariants={vary}
 						onSwitch={switchState}
 						onRemove={() => remove([item.id])}
 					/>

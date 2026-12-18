@@ -7,7 +7,7 @@
 	import Notice from './Notice.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import { FIELD, LABEL } from './field.js';
-	import { createRun, findBaseModels, getDataset, getLibraryItem, listItems, listModels, removeItem, runPreflight, setCaption, setItemState } from '../lib/client.js';
+	import { createRun, findBaseModels, getDataset, getLibraryItem, listItems, listModels, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
 	import { createThumbnails } from '../lib/media.js';
@@ -116,6 +116,10 @@
 
 	function caption(item, text) {
 		return changed(setCaption(api, item.id, text));
+	}
+
+	function vary(item, texts) {
+		return changed(setVariants(api, item.id, texts));
 	}
 
 	function switchState(item) {
@@ -248,7 +252,7 @@
 						<h3 class="text-sm font-semibold text-fg">Images to look at ({report.images.length})</h3>
 						<ul class="flex flex-col gap-2">
 							{#each report.images as entry (entry.itemId)}
-								<FindingImage {entry} {items} {thumbnails} onCaption={caption} onSwitch={switchState} onRemove={remove} />
+								<FindingImage {entry} {items} {thumbnails} onCaption={caption} onVariants={vary} onSwitch={switchState} onRemove={remove} />
 							{/each}
 						</ul>
 					</div>

@@ -137,6 +137,13 @@ def test_an_item_gets_a_caption_is_excluded_and_is_removed(site, library):
     assert captioned["caption"] == "smiling in a park"
     assert captioned["state"] == "active"
 
+    varied = site().patch(url, json={"variants": [" sitting on a bench ", ""]}).json()["data"]
+    assert varied["variants"] == ["sitting on a bench"]
+    assert varied["caption"] == "smiling in a park"
+    assert site().get(items_url).json()["data"][0]["variants"] == ["sitting on a bench"]
+    refused(site().patch(url, json={"variants": ["a", "b", "c", "d"]}), 400, "invalid_variants")
+    refused(site().patch(url, json={}), 400, "nothing_to_change")
+
     excluded = site().patch(url, json={"state": "excluded"}).json()["data"]
     assert excluded["state"] == "excluded"
     assert excluded["caption"] == "smiling in a park"

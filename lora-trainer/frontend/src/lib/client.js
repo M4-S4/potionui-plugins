@@ -95,6 +95,7 @@ export const deleteDataset = (api, id) => plugin(api, 'DELETE', datasetPath(id))
 export const listItems = (api, id) => plugin(api, 'GET', `${datasetPath(id)}/items`);
 export const addItems = (api, id, refs) => plugin(api, 'POST', `${datasetPath(id)}/items`, { refs });
 export const setCaption = (api, id, caption) => plugin(api, 'PATCH', itemPath(id), { caption });
+export const setVariants = (api, id, variants) => plugin(api, 'PATCH', itemPath(id), { variants });
 export const setItemState = (api, id, state) => plugin(api, 'PATCH', itemPath(id), { state });
 export const removeItem = (api, id) => plugin(api, 'DELETE', itemPath(id));
 export const getCaptionWriter = (api) => plugin(api, 'GET', '/captions/writer');
@@ -125,6 +126,7 @@ export const resumeRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/resume
 export const getRunEvents = (api, id, offset) => plugin(api, 'GET', `${runPath(id)}/events?offset=${segment(offset)}&limit=${EVENT_PAGE}`);
 export const getSample = (api, id, name) => fetchBlob(api?.fetchRaw, `${runPath(id)}/samples/${segment(name)}`);
 export const getResult = (api, id) => plugin(api, 'GET', `${runPath(id)}/result`);
+export const getLosses = (api, id) => plugin(api, 'GET', `${runPath(id)}/losses`);
 export const computeScores = (api, id) => plugin(api, 'POST', `${runPath(id)}/scores`);
 export const exportRun = (api, id, checkpointId, name) => plugin(api, 'POST', `${runPath(id)}/export`, { checkpoint_id: checkpointId, name });
 export const startLoadTest = (api, id) => plugin(api, 'POST', `${runPath(id)}/load-test`);

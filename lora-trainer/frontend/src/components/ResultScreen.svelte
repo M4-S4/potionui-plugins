@@ -4,6 +4,7 @@
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
+	import SlowImages from './SlowImages.svelte';
 	import SampleImage from './SampleImage.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
 	import { computeScores, exportRun, getResult, getSample, startLoadTest } from '../lib/client.js';
@@ -13,7 +14,7 @@
 	import { LOAD_TEST_POLL_MS, exportName, exportNotes, exportReady, loadTestState, resultGrid, scoreNote } from '../lib/result.js';
 	import { resultActions, runSummary } from '../lib/runs.js';
 
-	let { api, runId, onBack, onRun } = $props();
+	let { api, runId, onBack, onRun, onOpenDataset } = $props();
 
 	let data = $state.raw(null);
 	let loadError = $state('');
@@ -197,6 +198,8 @@
 				</div>
 			</section>
 		{/if}
+
+		<SlowImages {api} {runId} step={data.step} {onOpenDataset} />
 
 		{#if actions.purge}
 			<PurgePanel {api} run={data} />

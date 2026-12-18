@@ -57,12 +57,22 @@ def _copy(user, items, staging):
     return entries
 
 
+def _variants(entry):
+    variants = dataset_items.variants_of(entry["item"])
+    return [variants] if variants else []
+
+
+def _caption_entry(entry):
+    variants = dataset_items.variants_of(entry["item"])
+    return {"file": entry["file"], "caption": entry["item"]["caption"], **({"variants": variants} if variants else {})}
+
+
 def _fingerprint(dataset, entries):
     document = {
         "recipe": dataset["recipe"],
         "trigger_word": dataset["trigger_word"],
         "class_word": dataset["class_word"],
-        "items": [[entry["sha256"], entry["item"]["caption"]] for entry in entries],
+        "items": [[entry["sha256"], entry["item"]["caption"], *_variants(entry)] for entry in entries],
     }
     return hashlib.sha256(dataset_items.canonical_json(document).encode("utf-8")).hexdigest()
 
@@ -83,7 +93,7 @@ def _write_json(path, document):
 def _write_files(staging, dataset, version, entries):
     _write_json(staging / CAPTIONS_FILE, {
         "schema": SCHEMA,
-        "items": [{"file": entry["file"], "caption": entry["item"]["caption"]} for entry in entries],
+        "items": [_caption_entry(entry) for entry in entries],
     })
     _write_json(staging / MANIFEST_FILE, {
         "schema": SCHEMA,

@@ -24,6 +24,9 @@ EMPTY_MESSAGE = "The language model wrote no caption."
 UNEXPECTED_CODE = "captioning_failed"
 UNEXPECTED_MESSAGE = "Captioning stopped on an unexpected error."
 SEPARATORS = r"[\s,:;.\-]*"
+CAPTION_BREAK = re.compile(r"\n\s*\n")
+LIST_MARK = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+")
+MAX_CAPTIONS = 1 + dataset_items.MAX_VARIANTS
 
 log = logging.getLogger(__name__)
 
@@ -140,10 +143,11 @@ async def caption_item(user, dataset, item):
     finally:
         if temporary:
             path.unlink(missing_ok=True)
-    text = _clean(dataset, reply["text"])
-    if not text:
+    chunks = (_clean(dataset, LIST_MARK.sub("", chunk)) for chunk in CAPTION_BREAK.split(reply["text"]))
+    texts = list(dict.fromkeys(text for text in chunks if text))[:MAX_CAPTIONS]
+    if not texts:
         raise _refused("empty_reply", EMPTY_MESSAGE)
-    return text
+    return texts
 
 
 def _uncaptioned(item):
@@ -169,7 +173,7 @@ async def _run(user, dataset, item_ids, job):
             item = _pending(user, item_id)
             if item is not None:
                 try:
-                    text = await caption_item(user, dataset, item)
+                    text, *variants = await caption_item(user, dataset, item)
                 except PromptWriteRefused as refused:
                     if refused.code not in ONE_FILE_CODES:
                         raise
@@ -177,6 +181,7 @@ async def _run(user, dataset, item_ids, job):
                     continue
                 if _pending(user, item_id) is not None:
                     dataset_items.set_caption(user, item_id, text)
+                    dataset_items.set_variants(user, item_id, variants)
             job.done += 1
         job.state = DONE
     except PromptWriteRefused as refused:

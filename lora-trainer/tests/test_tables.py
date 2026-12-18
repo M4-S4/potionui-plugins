@@ -11,7 +11,7 @@ EXPECTED_COLUMNS = {
         "id", "owner_user_id", "name", "recipe", "trigger_word", "class_word", "created_at", "updated_at",
     ],
     "lora_trainer_dataset_items": [
-        "id", "dataset_id", "media_ref", "caption", "state", "preflight", "created_at", "updated_at",
+        "id", "dataset_id", "media_ref", "caption", "state", "preflight", "created_at", "updated_at", "variants",
     ],
     "lora_trainer_dataset_versions": ["id", "dataset_id", "fingerprint", "created_at"],
     "lora_trainer_runs": [
@@ -115,3 +115,20 @@ def test_a_row_without_its_required_fields_is_refused(plugin_db, table):
     with pytest.raises(sqlite3.IntegrityError):
         with plugin_db.get_cursor() as cursor:
             cursor.execute(f"INSERT INTO {table} (id) VALUES ('only-an-id')")
+
+
+def test_create_tables_adds_the_variants_column_to_an_items_table_made_before_it_and_keeps_its_rows(plugin_db):
+    with plugin_db.get_cursor() as cursor:
+        cursor.execute(
+            "CREATE TABLE lora_trainer_dataset_items (id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, media_ref TEXT NOT NULL, "
+            "caption TEXT, state TEXT NOT NULL DEFAULT 'active', preflight TEXT, created_at TIMESTAMP, updated_at TIMESTAMP)"
+        )
+        cursor.execute("INSERT INTO lora_trainer_dataset_items (id, dataset_id, media_ref, caption) VALUES ('item', 'd', 'm', 'old')")
+
+    tables.create_tables()
+    tables.create_tables()
+
+    assert _columns(plugin_db, "lora_trainer_dataset_items") == EXPECTED_COLUMNS["lora_trainer_dataset_items"]
+    with plugin_db.get_cursor() as cursor:
+        cursor.execute("SELECT caption, variants FROM lora_trainer_dataset_items")
+        assert tuple(cursor.fetchone()) == ("old", None)

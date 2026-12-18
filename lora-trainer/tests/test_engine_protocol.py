@@ -242,3 +242,44 @@ def test_importing_the_protocol_does_not_load_torch():
     )
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "False"
+
+
+def loss_lines(run_dir):
+    return [json.loads(line) for line in (run_dir / protocol.LOSS_FILE).read_text(encoding="utf-8").splitlines()]
+
+
+def loss_record(step, file="a.png"):
+    return {"step": step, "file": file, "sigma": 0.5, "loss": 0.25}
+
+
+def test_the_loss_log_appends_one_line_per_sample_beside_the_events(tmp_path):
+    log = protocol.LossLog(tmp_path)
+    log.start(None)
+    log.write([loss_record(1), loss_record(1, "b.png")])
+    log.write([loss_record(2)])
+
+    assert loss_lines(tmp_path) == [loss_record(1), loss_record(1, "b.png"), loss_record(2)]
+    assert not (tmp_path / protocol.EVENTS_FILE).exists()
+
+
+def test_a_fresh_start_empties_the_loss_log(tmp_path):
+    (tmp_path / protocol.LOSS_FILE).write_text(json.dumps(loss_record(5)) + "\n", encoding="utf-8")
+
+    protocol.LossLog(tmp_path).start(None)
+
+    assert loss_lines(tmp_path) == []
+
+
+def test_a_resume_keeps_the_samples_up_to_the_resumed_step_and_drops_later_and_torn_lines(tmp_path):
+    lines = [json.dumps(loss_record(1)), "not json", "[1]"] + [json.dumps(loss_record(step)) for step in (2, 3, 4)] + ['{"step": 2, "fi']
+    (tmp_path / protocol.LOSS_FILE).write_text("\n".join(lines), encoding="utf-8")
+
+    protocol.LossLog(tmp_path).start(2)
+
+    assert loss_lines(tmp_path) == [loss_record(1), loss_record(2)]
+
+
+def test_a_resume_without_a_loss_log_starts_an_empty_one(tmp_path):
+    protocol.LossLog(tmp_path).start(3)
+
+    assert loss_lines(tmp_path) == []

@@ -37,9 +37,9 @@
 	{:else if view.screen === NEW_RUN}
 		<NewRunScreen {api} admin={isAdmin(user)} datasetId={view.datasetId} onBack={() => (view = datasetView(view.datasetId))} onLaunched={(id) => (view = runView(id))} />
 	{:else if view.screen === RUN}
-		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} />
+		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} />
 	{:else if view.screen === RESULT}
-		<ResultScreen {api} runId={view.runId} onBack={() => (view = listView())} onRun={() => (view = runView(view.runId))} />
+		<ResultScreen {api} runId={view.runId} onBack={() => (view = listView())} onRun={() => (view = runView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} />
 	{:else}
 		<DatasetsScreen
 			{api}

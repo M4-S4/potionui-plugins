@@ -212,6 +212,17 @@ def test_a_caption_that_holds_the_trigger_word_of_the_dataset_is_warned_about(wo
     assert [finding["item_id"] for finding in findings if finding["code"] == "trigger_in_caption"] == [items[2]["id"]]
 
 
+def test_a_variant_that_holds_the_trigger_word_is_warned_about_with_its_number(world):
+    _, items = world.fill()
+    dataset_items.set_variants(world.owner, items[1]["id"], ["seated", "zxq walking"])
+
+    findings = preflight(world)["findings"]
+
+    assert [(finding["item_id"], finding["detail"]) for finding in findings if finding["code"] == "trigger_in_caption"] == [
+        (items[1]["id"], {"variant": 2}),
+    ]
+
+
 def test_a_family_the_core_is_not_validated_for_blocks_the_launch(world, monkeypatch):
     world.fill()
     status = compat.training_status(app())

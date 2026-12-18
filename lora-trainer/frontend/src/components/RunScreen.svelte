@@ -6,6 +6,7 @@
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
 	import SampleImage from './SampleImage.svelte';
+	import SlowImages from './SlowImages.svelte';
 	import StageList from './StageList.svelte';
 	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
 	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
@@ -17,7 +18,7 @@
 	import { openRunSignal } from '../lib/socket.js';
 	import { runStages } from '../lib/stages.js';
 
-	let { api, runId, onBack, onResult } = $props();
+	let { api, runId, onBack, onResult, onOpenDataset } = $props();
 
 	const TONES = { warning: 'text-warning', danger: 'text-danger' };
 	const SECOND = 1000;
@@ -145,6 +146,8 @@
 			{/if}
 			<LossCurve points={feed.points} />
 		</section>
+
+		<SlowImages {api} {runId} step={run.step} {onOpenDataset} />
 
 		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
 			<h2 class="text-md font-semibold text-fg">Samples</h2>

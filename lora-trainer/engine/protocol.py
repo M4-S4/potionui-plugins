@@ -36,6 +36,7 @@ FAILED = "failed"
 STATUSES = (DONE, STOPPED, YIELDED, FAILED)
 RESERVED_FIELDS = ("type", "ts")
 EVENTS_FILE = "events.jsonl"
+LOSS_FILE = "loss.jsonl"
 STATE_FILE = "state.json"
 CONTROL_DIR = "control"
 ENCODING = "utf-8"
@@ -76,6 +77,35 @@ class EventWriter:
             handle.flush()
             os.fsync(handle.fileno())
         return event
+
+
+def loss_records(run_dir):
+    try:
+        lines = (Path(run_dir) / LOSS_FILE).read_text(encoding=ENCODING).splitlines()
+    except FileNotFoundError:
+        return []
+    records = []
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
+
+
+class LossLog:
+    def __init__(self, run_dir):
+        self.path = Path(run_dir) / LOSS_FILE
+
+    def start(self, kept_step):
+        kept = [] if kept_step is None else [record for record in loss_records(self.path.parent) if record.get("step", 0) <= kept_step]
+        self.path.write_text("".join(json.dumps(record) + "\n" for record in kept), encoding=ENCODING)
+
+    def write(self, records):
+        with open(self.path, "a", encoding=ENCODING) as handle:
+            handle.write("".join(json.dumps(finite(record), allow_nan=False) + "\n" for record in records))
 
 
 class EventReader:
