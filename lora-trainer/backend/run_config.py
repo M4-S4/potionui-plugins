@@ -26,7 +26,7 @@ MAX_STEPS_LIMIT = 20000
 SEED_LIMIT = 2**31 - 1
 PROMPTS_LIMIT = 4
 PROMPT_LIMIT = 500
-UPSCALE = False
+UPSCALE = "upscale"
 FORMAT = "format"
 RESOLUTION = "resolution"
 SCHEDULER = "scheduler"
@@ -74,6 +74,12 @@ def _kept(name, value):
     return value
 
 
+def _flag(name, value):
+    if not isinstance(value, bool):
+        raise _invalid(name, "true or false")
+    return value
+
+
 def choices(adapter) -> dict:
     return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS)}
 
@@ -100,6 +106,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
         "checkpoint_every": (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
         "sample_every": (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
+        UPSCALE: (False, _flag),
         "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
     }
     unknown = sorted(set(raw) - set(rules))
@@ -109,7 +116,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
 
 
 def buckets(adapter, options) -> dict:
-    return {"area": options[RESOLUTION] ** 2, "step": adapter.bucket_step, "upscale": UPSCALE}
+    return {"area": options[RESOLUTION] ** 2, "step": adapter.bucket_step, UPSCALE: options[UPSCALE]}
 
 
 def _preset(adapter, denoiser_format):

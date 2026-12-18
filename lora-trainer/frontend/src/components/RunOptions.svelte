@@ -36,6 +36,13 @@
 			</select>
 		</label>
 	{/each}
+	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
+		<input class="mt-1" type="checkbox" bind:checked={form.upscale} />
+		<span class="flex flex-col gap-0.5">
+			Upscale small images
+			<span class="text-xs text-fg-muted">Images smaller than the training resolution are enlarged to it. Larger images are always reduced to it.</span>
+		</span>
+	</label>
 	<label class="{LABEL} sm:col-span-2 lg:col-span-4">
 		Sample prompts, one per line
 		<textarea class="{FIELD} min-h-24 resize-y" bind:value={form.sample_prompts}></textarea>

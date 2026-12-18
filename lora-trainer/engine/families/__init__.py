@@ -63,6 +63,7 @@ class FamilyAdapter:
     precision: str
     memory_presets: tuple
     load_test: LoadTestRecipe
+    preset_fields: dict = {}
 
     def accepts(self, path):
         raise NotImplementedError

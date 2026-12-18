@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, checked, isStale, launchBody, launchReady, optionsOf, readBaseModels, refusedFindings } from './newRun.js';
+import { OPTION_NAMES, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -9,6 +9,7 @@ const SETTLED = {
 	learning_rate: 0.0001,
 	max_steps: 2000,
 	resolution: 1024,
+	upscale: false,
 	scheduler: 'cosine',
 	warmup_steps: 100,
 	seed: 4242,
@@ -19,11 +20,14 @@ const SETTLED = {
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
-test('the advanced options are the eleven options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts']);
+test('the advanced options are the twelve options of the server, in a fixed order', () => {
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts']);
 });
 
-test('base models keep the order and names of the core, only those the server offers, with their memory profile', () => {
+const NEEDS = { vram_mib: 11000, ram_gb: 24, text_encoder_on_cpu: true, card_gb: 12, steps_per_second: 0.2, pixels: 1048576 };
+const NOTHING = { models: [], choices: { resolution: [], scheduler: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
+
+test('base models keep the order and names of the core, only those the server offers, with their memory profile and needs', () => {
 	const core = [
 		{ id: 'm1', label: 'moss-int8.safetensors' },
 		{ id: 'm2', label: 'other.safetensors' },
@@ -32,27 +36,98 @@ test('base models keep the order and names of the core, only those the server of
 	const data = {
 		family: 'moss_image',
 		models: [
-			{ model_id: 'm3', format: 'bf16', memory_preset: null },
-			{ model_id: 'm1', format: 'int8_convrot', memory_preset: 'moss-int8-12gb' }
+			{ model_id: 'm3', format: 'bf16', memory_preset: null, needs: null },
+			{ model_id: 'm1', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
 		],
-		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'] }
+		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'] },
+		companions: { text_encoder: { files: ['encoder.safetensors'], recommended_ids: ['t2'] }, vae: { files: ['ae.safetensors'], recommended_ids: [] } },
+		free_vram_mib: 10369
 	};
 
 	assert.deepEqual(readBaseModels(core, data), {
 		models: [
-			{ id: 'm1', label: 'moss-int8.safetensors', preset: 'moss-int8-12gb', reason: '' },
-			{ id: 'm3', label: 'moss-bf16.safetensors', preset: null, reason: NO_PRESET }
+			{ id: 'm1', label: 'moss-int8.safetensors', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
+			{ id: 'm3', label: 'moss-bf16.safetensors', preset: null, needs: null, reason: NO_PRESET }
 		],
-		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'] }
+		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'] },
+		companions: { text_encoder: { files: ['encoder.safetensors'], recommended: ['t2'] }, vae: { files: ['ae.safetensors'], recommended: [] } },
+		freeVramMib: 10369
 	});
 });
 
 test('a base model answer that cannot be read offers nothing', () => {
 	const core = [{ id: 'm1', label: 'm1' }];
 
-	assert.deepEqual(readBaseModels(core, null), { models: [], choices: { resolution: [], scheduler: [] } });
-	assert.deepEqual(readBaseModels(core, { models: 'm1', choices: { resolution: '1024', scheduler: null } }), { models: [], choices: { resolution: [], scheduler: [] } });
-	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '' }] }).models, [{ id: 'm1', label: 'm1', preset: null, reason: NO_PRESET }]);
+	assert.deepEqual(readBaseModels(core, null), NOTHING);
+	assert.deepEqual(
+		readBaseModels(core, { models: 'm1', choices: { resolution: '1024', scheduler: null }, companions: { text_encoder: { files: 'x', recommended_ids: 't1' }, vae: null }, free_vram_mib: '9000' }),
+		NOTHING
+	);
+	assert.deepEqual(readBaseModels(core, { companions: { vae: { files: ['ae.safetensors', 3, ''], recommended_ids: [null, 'v1'] } } }).companions.vae, { files: ['ae.safetensors'], recommended: ['v1'] });
+	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', preset: null, needs: null, reason: NO_PRESET }]);
+});
+
+test('the recommended encoders come first, in the order of the core, and are marked', () => {
+	const listed = [
+		{ id: 't1', label: 'a.safetensors' },
+		{ id: 't2', label: 'b.safetensors' },
+		{ id: 't3', label: 'c.safetensors' }
+	];
+	const choices = companionChoices(listed, { files: ['c.safetensors', 'b.safetensors'], recommended: ['t3', 't2'] });
+
+	assert.deepEqual(choices, [
+		{ id: 't2', label: 'b.safetensors', recommended: true },
+		{ id: 't3', label: 'c.safetensors', recommended: true },
+		{ id: 't1', label: 'a.safetensors', recommended: false }
+	]);
+	assert.deepEqual(choices.map(choiceLabel), ['b.safetensors (recommended)', 'c.safetensors (recommended)', 'a.safetensors']);
+	assert.equal(choiceLabel({ label: 'moss-bf16.safetensors', reason: NO_PRESET }), `moss-bf16.safetensors (${NO_PRESET})`);
+});
+
+test('the first recommended file is chosen for the user, none when no file is recommended', () => {
+	const listed = [{ id: 't1', label: 'a' }, { id: 't2', label: 'b' }, { id: 't3', label: 'c' }];
+
+	assert.equal(preselected(companionChoices(listed, { files: ['c', 'b'], recommended: ['t3', 't2'] })), 't2');
+	assert.equal(preselected(companionChoices(listed, { files: ['z'], recommended: [] })), '');
+	assert.equal(preselected([]), '');
+});
+
+test('a note says which file is recommended when the chosen one is not, or when none is in the library', () => {
+	const choices = companionChoices([{ id: 't1', label: 'a' }, { id: 't2', label: 'b' }], { files: ['b'], recommended: ['t2'] });
+	const missing = companionChoices([{ id: 't1', label: 'a' }], { files: ['b', 'c'], recommended: [] });
+	const unknown = { files: [], recommended: [] };
+
+	assert.equal(companionNote('t2', choices, { files: ['b'] }), '');
+	assert.equal(companionNote('', choices, { files: ['b'] }), '');
+	assert.equal(companionNote('t1', choices, { files: ['b'] }), 'This is not the file recommended for this base model (b). Another file may not work with it.');
+	assert.equal(companionNote('', missing, { files: ['b', 'c'] }), 'The file recommended for this base model (b or c) is not among the models you can use.');
+	assert.equal(companionNote('t1', missing, { files: ['b', 'c'] }), 'The file recommended for this base model (b or c) is not among the models you can use.');
+	assert.equal(companionNote('t1', companionChoices([{ id: 't1', label: 'a' }], unknown), unknown), '');
+});
+
+test('the needs of a base model name the free video memory, the system memory and the training time', () => {
+	assert.deepEqual(needLines(NEEDS, 12000, 2000), [
+		{ tone: 'muted', text: 'Graphics card: about 10.7 GB of free video memory, measured on a 12 GB card. 11.7 GB are free now.' },
+		{ tone: 'muted', text: 'System memory: at least 24 GB. The text encoder runs on the processor.' },
+		{ tone: 'muted', text: 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Preparing the images and rendering the samples add to it.' }
+	]);
+});
+
+test('too little free video memory is a warning, and an unread card or step count is said plainly', () => {
+	const [memory, system, time] = needLines({ ...NEEDS, text_encoder_on_cpu: false }, 10369, null);
+
+	assert.deepEqual(memory, {
+		tone: 'warning',
+		text: 'Graphics card: about 10.7 GB of free video memory, measured on a 12 GB card. 10.1 GB are free now. The run first releases the models this server keeps loaded; if that is not enough, close the other programs that use the card, or the run stops at its start.'
+	});
+	assert.equal(system.text, 'System memory: at least 24 GB.');
+	assert.equal(time.text, 'Training time: about 1 h 23 min per 1000 steps at 1024x1024 pixels. Preparing the images and rendering the samples add to it.');
+	assert.equal(needLines(NEEDS, undefined, 1000)[0].text, needLines(NEEDS, null, 1000)[0].text);
+	assert.equal(needLines(NEEDS, null, 1000)[0].text, 'Graphics card: about 10.7 GB of free video memory, measured on a 12 GB card. The free memory of the card could not be read.');
+	assert.equal(needLines(NEEDS, 11000, 1000)[0].tone, 'muted');
+	assert.equal(needLines(NEEDS, 10999, 1000)[0].tone, 'warning');
+	assert.equal(needLines(NEEDS, 12000, 0)[2].text, needLines(NEEDS, 12000, null)[2].text);
+	assert.deepEqual(needLines(null, 12000, 1000), []);
 });
 
 test('before any check no option is sent, so the server settles every one', () => {
@@ -106,6 +181,25 @@ test('changing a model or an option after a check makes it stale', () => {
 	assert.equal(isStale(null, PLAN, check.form), false);
 });
 
+test('excluding, removing or recaptioning an image after a check makes it stale', () => {
+	const items = [
+		{ id: 'a', state: 'active', caption: 'ann woman' },
+		{ id: 'b', state: 'active', caption: '' }
+	];
+	const check = checked(PLAN, ANSWER, items);
+
+	assert.equal(launchReady(check, PLAN, check.form, items), true);
+	assert.equal(launchReady(check, PLAN, check.form, items.map((item) => ({ ...item }))), true);
+	for (const changed of [
+		[items[0], { ...items[1], state: 'excluded' }],
+		[items[0]],
+		[items[0], { ...items[1], caption: 'ann woman, smiling' }]
+	]) {
+		assert.equal(isStale(check, PLAN, check.form, changed), true);
+		assert.equal(launchReady(check, PLAN, check.form, changed), false);
+	}
+});
+
 test('a check answer without options or without an estimate cannot launch and shows no disk figures', () => {
 	const blocked = checked(PLAN, { can_launch: false, findings: [], options: SETTLED, estimate: null, free_bytes: null });
 	const broken = checked(PLAN, { can_launch: true, findings: [], options: null, estimate: ANSWER.estimate, free_bytes: ANSWER.free_bytes });
@@ -127,9 +221,10 @@ test('a launch refused by the checks shows the blocking findings it lists, any o
 
 	assert.deepEqual(refusedFindings({ code: 'preflight_failed', message: 'See the findings.', status: 400, items: blocking }, items), {
 		canLaunch: false,
-		blocking: { global: ['Add images'], images: [{ itemId: 'b', position: 2, messages: ['Write a caption'] }] },
-		warnings: { global: [], images: [] }
+		blocking: ['Add images'],
+		warnings: [],
+		images: [{ itemId: 'b', position: 2, blocking: ['Write a caption'], warnings: [], partners: [], caption: true }]
 	});
 	assert.equal(refusedFindings({ code: 'invalid_option', message: 'rank: a whole number from 1 to 128', status: 400, items: ['rank'] }, items), null);
-	assert.deepEqual(refusedFindings({ code: 'preflight_failed', message: 'x', status: 400 }, items).blocking, { global: [], images: [] });
+	assert.deepEqual(refusedFindings({ code: 'preflight_failed', message: 'x', status: 400 }, items).images, []);
 });

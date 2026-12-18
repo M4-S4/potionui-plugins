@@ -76,6 +76,7 @@ const ROUTES = [
 	['listModels for a user', () => listModels, ['vae', false], 'app', 'GET', '/api/models?model_type=vae&limit=500&include_tags=false', undefined],
 	['getLibraryItem', () => getLibraryItem, ['u/1'], 'app', 'GET', '/api/library/items/u%2F1', undefined],
 	['findBaseModels', () => findBaseModels, [['m1', 'm2']], 'plugin', 'POST', '/base-models', { model_ids: ['m1', 'm2'] }],
+	['findBaseModels with the encoders and VAEs to compare', () => findBaseModels, [['m1'], { text_encoder_ids: ['t1'], vae_ids: ['v1', 'v2'] }], 'plugin', 'POST', '/base-models', { model_ids: ['m1'], text_encoder_ids: ['t1'], vae_ids: ['v1', 'v2'] }],
 	['listRuns', () => listRuns, [], 'plugin', 'GET', '/runs', undefined],
 	['createRun', () => createRun, [{ dataset_id: 'd1' }], 'plugin', 'POST', '/runs', { dataset_id: 'd1' }],
 	['getRun', () => getRun, ['r 1'], 'plugin', 'GET', '/runs/r%201', undefined],

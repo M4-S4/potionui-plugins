@@ -69,6 +69,7 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
         "warmup_steps": 0,
         "checkpoint_every": 300,
         "sample_every": 300,
+        "upscale": False,
         "sample_prompts": [
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
@@ -96,6 +97,7 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("checkpoint_every", 1), ("checkpoint_every", MAX_STEPS),
     ("sample_every", 0), ("sample_every", MAX_STEPS),
     ("sample_prompts", [PROMPT]), ("sample_prompts", [PROMPT] * 4), ("sample_prompts", ["x" * 500]),
+    ("upscale", True), ("upscale", False),
 ])
 def test_a_value_inside_the_bounds_is_kept(name, value):
     raw = {"max_steps": MAX_STEPS, name: value} if name != "max_steps" else {name: value}
@@ -117,6 +119,7 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("sample_prompts", []), ("sample_prompts", [PROMPT] * 5), ("sample_prompts", ["two\nlines"]),
     ("sample_prompts", [""]), ("sample_prompts", ["   "]), ("sample_prompts", ["x" * 501]), ("sample_prompts", PROMPT),
     ("sample_prompts", [3]),
+    ("upscale", 1), ("upscale", "yes"), ("upscale", None),
     ("learning_rates", 1e-4),
 ])
 def test_a_value_outside_the_bounds_or_of_another_type_is_refused_and_named(name, value):
@@ -290,3 +293,8 @@ def test_a_stored_config_the_engine_refuses_stops_the_write(stored_run):
 
     with pytest.raises(EngineError):
         run_config.write(broken, run_dir)
+
+
+@pytest.mark.parametrize("upscale", [True, False])
+def test_the_composed_config_enlarges_small_images_only_when_the_option_asks_for_it(upscale):
+    assert compose({"upscale": upscale})["buckets"]["upscale"] is upscale

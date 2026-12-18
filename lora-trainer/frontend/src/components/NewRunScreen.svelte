@@ -1,23 +1,46 @@
 <script>
 	import { onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
+	import FindingImage from './FindingImage.svelte';
 	import FindingList from './FindingList.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import { FIELD, LABEL } from './field.js';
-	import { createRun, findBaseModels, getDataset, listItems, listModels, runPreflight } from '../lib/client.js';
-	import { checked, isStale, launchBody, launchReady, optionsOf, readBaseModels, refusedFindings } from '../lib/newRun.js';
+	import { createRun, findBaseModels, getDataset, getLibraryItem, listItems, listModels, removeItem, runPreflight, setCaption, setItemState } from '../lib/client.js';
+	import { confirm, toast } from '../lib/host.js';
+	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
+	import { createThumbnails } from '../lib/media.js';
+	import {
+		checked,
+		choiceLabel,
+		companionChoices,
+		companionNote,
+		isStale,
+		launchBody,
+		launchReady,
+		needLines,
+		optionsOf,
+		preselected,
+		readBaseModels,
+		refusedFindings
+	} from '../lib/newRun.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
 	let { api, admin, datasetId, onBack, onLaunched } = $props();
 
-	const [BASE] = MODEL_ROLES;
+	const [BASE, ...COMPANION_ROLES] = MODEL_ROLES;
+	const NEED_TONES = { muted: 'text-fg-muted', warning: 'text-warning' };
+	const host = () => window.__potionui;
+	const fail = (error) => toast(host(), 'error', error.message);
+	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 
 	let dataset = $state.raw(null);
 	let items = $state.raw([]);
 	let choices = $state.raw({});
 	let optionChoices = $state.raw(readBaseModels([], null).choices);
+	let companions = $state.raw(readBaseModels([], null).companions);
+	let freeVramMib = $state(null);
 	let chosen = $state(Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, ''])));
 	let form = $state(null);
 	let check = $state.raw(null);
@@ -27,9 +50,10 @@
 	let busy = $state(false);
 
 	const plan = $derived(planOf(chosen));
-	const preset = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role])?.preset ?? '');
-	const stale = $derived(isStale(check, plan, form));
-	const ready = $derived(launchReady(check, plan, form));
+	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
+	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps));
+	const stale = $derived(isStale(check, plan, form, items));
+	const ready = $derived(launchReady(check, plan, form, items));
 
 	onMount(load);
 
@@ -45,11 +69,48 @@
 		dataset = found.data;
 		items = listed.data ?? [];
 		const listedChoices = lists.map((result) => modelChoices(result.data));
-		const offered = await findBaseModels(api, listedChoices[0].map((choice) => choice.id));
+		const ids = (index) => listedChoices[index].map((choice) => choice.id);
+		const offered = await findBaseModels(api, ids(0), Object.fromEntries(COMPANION_ROLES.map(({ role }, index) => [`${role}_ids`, ids(index + 1)])));
 		if (!offered.ok) refusal = offered.error.message;
-		const base = readBaseModels(listedChoices[0], offered.ok ? offered.data : null);
-		optionChoices = base.choices;
-		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? listedChoices[index] : base.models]));
+		const read = readBaseModels(listedChoices[0], offered.ok ? offered.data : null);
+		optionChoices = read.choices;
+		companions = read.companions;
+		freeVramMib = read.freeVramMib;
+		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? companionChoices(listedChoices[index], read.companions[role]) : read.models]));
+		for (const { role } of COMPANION_ROLES) {
+			if (!chosen[role]) chosen[role] = preselected(choices[role]);
+		}
+	}
+
+	async function changed(request) {
+		const result = await request;
+		if (!result.ok) {
+			fail(result.error);
+			return false;
+		}
+		items = replaceItem(items, result.data);
+		return true;
+	}
+
+	function caption(item, text) {
+		return changed(setCaption(api, item.id, text));
+	}
+
+	function switchState(item) {
+		return changed(setItemState(api, item.id, switchedState(item)));
+	}
+
+	async function remove(item) {
+		const sure = await confirm(host(), {
+			title: 'Remove images',
+			message: 'Remove this image from the dataset? The image stays where it came from.',
+			variant: 'danger',
+			confirmLabel: 'Remove'
+		});
+		if (!sure) return;
+		const result = await removeItem(api, item.id);
+		if (!result.ok) return fail(result.error);
+		items = withoutItems(items, [item.id]);
 	}
 
 	async function runCheck() {
@@ -64,7 +125,7 @@
 			refusal = result.error.message;
 			return;
 		}
-		check = checked(asked, result.data);
+		check = checked(asked, result.data, items);
 		form = check.form;
 		report = groupFindings(result.data, items);
 	}
@@ -97,20 +158,28 @@
 			<h2 class="text-md font-semibold text-fg">Models</h2>
 			<div class="grid gap-3 sm:grid-cols-3">
 				{#each MODEL_ROLES as { role, label, empty } (role)}
+					{@const note = role === BASE.role || !companions[role] ? '' : companionNote(chosen[role], choices[role] ?? [], companions[role])}
 					<label class={LABEL}>
 						{label}
 						<select class={FIELD} bind:value={chosen[role]}>
 							<option value="">Choose a model</option>
 							{#each choices[role] ?? [] as choice (choice.id)}
-								<option value={choice.id} disabled={Boolean(choice.reason)}>{choice.reason ? `${choice.label} (${choice.reason})` : choice.label}</option>
+								<option value={choice.id} disabled={Boolean(choice.reason)}>{choiceLabel(choice)}</option>
 							{/each}
 						</select>
 						{#if choices[role]?.length === 0}<span class="text-xs text-fg-subtle">{empty}</span>{/if}
+						{#if note}<span class="text-xs text-warning">{note}</span>{/if}
 					</label>
 				{/each}
 			</div>
-			{#if preset}
-				<p class="text-sm text-fg-muted">Proposed hardware profile: <span class="font-mono text-fg">{preset}</span></p>
+			{#if base?.preset}
+				<div class="flex flex-col gap-1 rounded-md bg-surface-2 p-3">
+					<h3 class="text-sm font-semibold text-fg">What this run needs</h3>
+					<p class="text-sm text-fg-muted">Hardware profile: <span class="font-mono text-fg">{base.preset}</span></p>
+					{#each needs as line, index (index)}
+						<p class="text-sm {NEED_TONES[line.tone]}">{line.text}</p>
+					{/each}
+				</div>
 			{/if}
 		</section>
 
@@ -130,7 +199,7 @@
 				<ActionButton variant="primary" disabled={busy || !ready} onclick={launch}>Launch</ActionButton>
 			</div>
 			{#if stale}
-				<Notice tone="warning" text="A model or an option changed since the last check. Check again before launching." />
+				<Notice tone="warning" text="A model, an option or an image changed since the last check. Check again before launching." />
 			{/if}
 			{#if refusal}
 				<Notice tone="danger" text={refusal} />
@@ -142,8 +211,18 @@
 				{#if report.canLaunch && !stale}
 					<Notice tone="success" text="Nothing blocks a run with this dataset, these models and these options." />
 				{/if}
-				<FindingList title="Blocking" tone="danger" group={report.blocking} />
-				<FindingList title="Warnings" tone="warning" group={report.warnings} />
+				<FindingList title="Blocking" tone="danger" messages={report.blocking} />
+				<FindingList title="Warnings" tone="warning" messages={report.warnings} />
+				{#if report.images.length}
+					<div class="flex flex-col gap-2">
+						<h3 class="text-sm font-semibold text-fg">Images to look at ({report.images.length})</h3>
+						<ul class="flex flex-col gap-2">
+							{#each report.images as entry (entry.itemId)}
+								<FindingImage {entry} {items} {thumbnails} onCaption={caption} onSwitch={switchState} onRemove={remove} />
+							{/each}
+						</ul>
+					</div>
+				{/if}
 			{/if}
 		</section>
 	{/if}

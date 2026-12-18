@@ -377,9 +377,12 @@ def test_the_base_models_route_hands_the_asked_ids_to_planning_and_answers_its_l
     assert data(site().post(BASE_MODELS, json={"model_ids": ["denoiser-1", "other"], "family": "moss_image"})) == OFFERED
     assert data(site().post(BASE_MODELS, json={"model_ids": []})) == OFFERED
 
+    assert data(site().post(BASE_MODELS, json={"model_ids": [], "text_encoder_ids": ["te-1"], "vae_ids": ["ae-1", "ae-2"]})) == OFFERED
+
     assert offers.calls == [
-        (OWNER, {"model_ids": ["denoiser-1", "other"], "family": "moss_image"}),
-        (OWNER, {"model_ids": [], "family": None}),
+        (OWNER, {"model_ids": ["denoiser-1", "other"], "family": "moss_image", "text_encoder_ids": [], "vae_ids": []}),
+        (OWNER, {"model_ids": [], "family": None, "text_encoder_ids": [], "vae_ids": []}),
+        (OWNER, {"model_ids": [], "family": None, "text_encoder_ids": ["te-1"], "vae_ids": ["ae-1", "ae-2"]}),
     ]
 
 
@@ -390,6 +393,9 @@ def test_the_base_models_route_hands_the_asked_ids_to_planning_and_answers_its_l
     {"model_ids": [""]},
     {"model_ids": ["m"] * 501},
     {"model_ids": ["denoiser-1"], "extra": True},
+    {"model_ids": [], "text_encoder_ids": "te-1"},
+    {"model_ids": [], "vae_ids": [""]},
+    {"model_ids": [], "vae_ids": ["m"] * 501},
 ])
 def test_the_base_models_route_refuses_a_body_that_is_not_a_bounded_list_of_ids(site, offers, body):
     assert site().post(BASE_MODELS, json=body).status_code == 422

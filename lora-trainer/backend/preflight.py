@@ -1,6 +1,7 @@
 import math
 import re
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
@@ -11,6 +12,7 @@ BLOCKING = "blocking"
 WARNING = "warning"
 SHARPNESS_AREA = 512 * 512
 GIGABYTE = 10**9
+LOW_AREA_SHARE = Fraction(9, 10)
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,20 @@ def _caption_findings(image, trigger):
     return []
 
 
+def _low_resolution(width, height, buckets):
+    side = math.isqrt(buckets.area)
+    size = f"{side}x{side}"
+    if buckets.upscale:
+        return (
+            f"This image is {width}x{height} pixels and is enlarged to the training size of {size} pixels, "
+            "which adds no detail. Use a larger image if you have one."
+        )
+    return (
+        f"This image is {width}x{height} pixels, under the training size of {size} pixels, "
+        "so it trains at a lower resolution. Use a larger image if you have one, or turn on Upscale small images."
+    )
+
+
 def _picture_findings(image, picture, recipe, buckets, data):
     width, height = picture.size
     try:
@@ -111,11 +127,10 @@ def _picture_findings(image, picture, recipe, buckets, data):
             image.item_id, {"width": width, "height": height, "step": buckets.step},
         )]
     findings = []
-    if width * height < buckets.area:
+    if width * height < LOW_AREA_SHARE * buckets.area:
         findings.append(Finding(
-            "low_resolution", WARNING,
-            f"This image is {width}x{height} pixels, under the training area of {buckets.area} pixels, so it trains at a lower resolution. Use a larger image if you have one.",
-            image.item_id, {"width": width, "height": height, "area": buckets.area},
+            "low_resolution", WARNING, _low_resolution(width, height, buckets),
+            image.item_id, {"width": width, "height": height, "area": buckets.area, "upscale": buckets.upscale},
         ))
     value = sharpness(picture)
     if value < recipe.blur_variance:

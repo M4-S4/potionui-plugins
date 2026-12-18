@@ -20,7 +20,7 @@ from src.platform.plugins.registry import PluginRegistry, PluginState
 from src.platform.plugins.router_mounter import PluginRouterMounter
 from src.platform.runtime.model_lifecycle.lifecycle import ModelLifecycle
 from src.platform.version import POTIONUI_VERSION
-from src.plugin_api import AccountType, HookContext, User, backends, get_current_active_user, models, plugin_settings
+from src.plugin_api import AccountType, HookContext, User, backends, get_current_active_user, models, plugin_settings, presets
 from src.plugin_api.testing import scratch_database, use_database
 from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT
 
@@ -155,12 +155,15 @@ def test_the_mounted_routes_list_no_run_for_a_signed_in_user_and_the_socket_is_m
     assert SOCKET_PATH in {getattr(route, "path", None) for route in server.app.router.routes}
 
 
-def test_the_mounted_route_answers_for_the_family_the_engine_the_core_loaded_knows(server):
+def test_the_mounted_route_answers_for_the_family_the_engine_the_core_loaded_knows(server, monkeypatch):
+    monkeypatch.setattr(backends, "list_backends", lambda: [LOCAL_BACKEND])
+    monkeypatch.setattr(presets, "preset_template", lambda preset_id: None)
     with TestClient(server.app) as client:
         response = client.post(BASE_MODELS_URL, json={"model_ids": []})
 
     assert response.status_code == 200, response.text
-    assert (response.json()["data"]["family"], response.json()["data"]["models"]) == (FAMILY, [])
+    data = response.json()["data"]
+    assert (data["family"], data["models"], data["free_vram_mib"]) == (FAMILY, [], 11 * 1024)
 
 
 def test_the_engine_the_core_loaded_raises_the_errors_the_backend_of_the_plugin_catches(server):

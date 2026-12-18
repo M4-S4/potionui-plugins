@@ -26,47 +26,56 @@ test('a plan names one model for each role, and none until all three are chosen'
 	assert.equal(planOf({ denoiser: 'd', text_encoder: 't' }), null);
 });
 
-test('the findings split into blocking ones and warnings, each global or per image', () => {
+test('the findings split into global ones and one entry per image, blocking ones first, then by position', () => {
 	const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 	const result = {
 		can_launch: false,
 		findings: [
 			finding('too_few_images', 'blocking'),
-			finding('empty_caption', 'blocking', 'c'),
 			finding('low_resolution', 'warning', 'b'),
+			finding('empty_caption', 'blocking', 'c'),
 			finding('blurry_image', 'warning', 'b'),
 			finding('unreadable_image', 'blocking', 'c'),
 			finding('image_embedder_missing', 'warning'),
-			finding('no_face', 'warning', 'gone')
+			finding('no_face', 'warning', 'gone'),
+			finding('no_face', 'warning', 'a')
 		]
 	};
 
 	assert.deepEqual(groupFindings(result, items), {
 		canLaunch: false,
-		blocking: {
-			global: ['too_few_images message'],
-			images: [{ itemId: 'c', position: 3, messages: ['empty_caption message', 'unreadable_image message'] }]
-		},
-		warnings: {
-			global: ['image_embedder_missing message'],
-			images: [
-				{ itemId: 'b', position: 2, messages: ['low_resolution message', 'blurry_image message'] },
-				{ itemId: 'gone', position: null, messages: ['no_face message'] }
-			]
-		}
+		blocking: ['too_few_images message'],
+		warnings: ['image_embedder_missing message'],
+		images: [
+			{ itemId: 'c', position: 3, blocking: ['empty_caption message', 'unreadable_image message'], warnings: [], partners: [], caption: true },
+			{ itemId: 'a', position: 1, blocking: [], warnings: ['no_face message'], partners: [], caption: false },
+			{ itemId: 'b', position: 2, blocking: [], warnings: ['low_resolution message', 'blurry_image message'], partners: [], caption: false },
+			{ itemId: 'gone', position: null, blocking: [], warnings: ['no_face message'], partners: [], caption: false }
+		]
 	});
 });
 
-test('the first image of the dataset is image 1', () => {
-	const result = { can_launch: true, findings: [finding('no_face', 'warning', 'a')] };
+test('a near duplicate names the image it looks like, once', () => {
+	const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+	const twin = (item, of) => ({ ...finding('near_duplicates', 'warning', item), detail: { duplicate_of: of, cosine: 0.97 } });
+	const result = { can_launch: true, findings: [twin('c', 'a'), twin('c', 'b'), twin('c', 'a'), { ...finding('near_duplicates', 'warning', 'b'), detail: null }] };
 
-	assert.deepEqual(groupFindings(result, [{ id: 'a' }]).warnings.images, [{ itemId: 'a', position: 1, messages: ['no_face message'] }]);
+	const [second, third] = groupFindings(result, items).images;
+
+	assert.deepEqual(third.partners, [{ itemId: 'a', position: 1 }, { itemId: 'b', position: 2 }]);
+	assert.deepEqual(second.partners, []);
+});
+
+test('a caption that holds the trigger word offers the caption to fix', () => {
+	const result = { can_launch: true, findings: [finding('trigger_in_caption', 'warning', 'a')] };
+
+	assert.equal(groupFindings(result, [{ id: 'a' }]).images[0].caption, true);
 });
 
 test('a clean result can launch and lists nothing', () => {
-	const empty = { global: [], images: [] };
+	const empty = { blocking: [], warnings: [], images: [] };
 
-	assert.deepEqual(groupFindings({ can_launch: true, findings: [] }, []), { canLaunch: true, blocking: empty, warnings: empty });
+	assert.deepEqual(groupFindings({ can_launch: true, findings: [] }, []), { canLaunch: true, ...empty });
 	assert.equal(groupFindings({ can_launch: 'no', findings: [] }, []).canLaunch, false);
-	assert.deepEqual(groupFindings(null, []), { canLaunch: false, blocking: empty, warnings: empty });
+	assert.deepEqual(groupFindings(null, []), { canLaunch: false, ...empty });
 });

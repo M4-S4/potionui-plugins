@@ -1,12 +1,17 @@
-import { formatBytes } from './format.js';
+import { formatBytes, formatDuration } from './format.js';
 import { groupFindings } from './preflight.js';
 
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts'];
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts'];
 const PROMPTS = 'sample_prompts';
 const LINE = '\n';
 const CHOICES = ['resolution', 'scheduler'];
 const PREFLIGHT_FAILED = 'preflight_failed';
 const NO_PRESET = 'No memory profile was measured for this file format yet';
+const COMPANIONS = ['text_encoder', 'vae'];
+const MIB = 1024 * 1024;
+const PER_STEPS = 1000;
+const MUTED = 'muted';
+const WARNING = 'warning';
 
 function isObject(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -20,15 +25,77 @@ function list(value) {
 	return Array.isArray(value) ? value : [];
 }
 
+function names(value) {
+	return list(value).filter(filled);
+}
+
+function count(value) {
+	return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function companionOf(value) {
+	return { files: names(value?.files), recommended: names(value?.recommended_ids) };
+}
+
 export function readBaseModels(choices, data) {
 	const offered = new Map(list(data?.models).filter(isObject).map((model) => [model.model_id, model]));
 	const models = choices
 		.filter((choice) => offered.has(choice.id))
 		.map((choice) => {
-			const preset = offered.get(choice.id).memory_preset;
-			return filled(preset) ? { ...choice, preset, reason: '' } : { ...choice, preset: null, reason: NO_PRESET };
+			const { memory_preset: preset, needs } = offered.get(choice.id);
+			const known = isObject(needs) ? needs : null;
+			return filled(preset) ? { ...choice, preset, needs: known, reason: '' } : { ...choice, preset: null, needs: known, reason: NO_PRESET };
 		});
-	return { models, choices: Object.fromEntries(CHOICES.map((name) => [name, list(data?.choices?.[name])])) };
+	return {
+		models,
+		choices: Object.fromEntries(CHOICES.map((name) => [name, list(data?.choices?.[name])])),
+		companions: Object.fromEntries(COMPANIONS.map((role) => [role, companionOf(data?.companions?.[role])])),
+		freeVramMib: count(data?.free_vram_mib) ? data.free_vram_mib : null
+	};
+}
+
+export function companionChoices(listed, companion) {
+	const marked = listed.map((choice) => ({ ...choice, recommended: companion.recommended.includes(choice.id) }));
+	return [...marked.filter((choice) => choice.recommended), ...marked.filter((choice) => !choice.recommended)];
+}
+
+export function choiceLabel(choice) {
+	if (choice.reason) return `${choice.label} (${choice.reason})`;
+	return choice.recommended ? `${choice.label} (recommended)` : choice.label;
+}
+
+export function preselected(choices) {
+	return choices.find((choice) => choice.recommended)?.id ?? '';
+}
+
+export function companionNote(chosenId, choices, companion) {
+	if (!companion.files.length) return '';
+	const files = companion.files.join(' or ');
+	if (!choices.some((choice) => choice.recommended)) return `The file recommended for this base model (${files}) is not among the models you can use.`;
+	const chosen = choices.find((choice) => choice.id === chosenId);
+	return chosen && !chosen.recommended ? `This is not the file recommended for this base model (${files}). Another file may not work with it.` : '';
+}
+
+function memoryLine(needs, freeMib) {
+	const needed = `Graphics card: about ${formatBytes(needs.vram_mib * MIB)} of free video memory, measured on a ${needs.card_gb} GB card.`;
+	if (!count(freeMib)) return { tone: MUTED, text: `${needed} The free memory of the card could not be read.` };
+	const free = `${formatBytes(freeMib * MIB)} are free now`;
+	if (freeMib < needs.vram_mib) return { tone: WARNING, text: `${needed} ${free}. The run first releases the models this server keeps loaded; if that is not enough, close the other programs that use the card, or the run stops at its start.` };
+	return { tone: MUTED, text: `${needed} ${free}.` };
+}
+
+function timeLine(needs, steps) {
+	const side = Math.round(Math.sqrt(needs.pixels));
+	const known = count(steps);
+	const span = formatDuration((known ? steps : PER_STEPS) / needs.steps_per_second);
+	const amount = known ? `for ${steps} steps` : `per ${PER_STEPS} steps`;
+	return { tone: MUTED, text: `Training time: about ${span} ${amount} at ${side}x${side} pixels. Preparing the images and rendering the samples add to it.` };
+}
+
+export function needLines(needs, freeMib, steps) {
+	if (!isObject(needs)) return [];
+	const processor = needs.text_encoder_on_cpu ? ' The text encoder runs on the processor.' : '';
+	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps)];
 }
 
 function formOf(options) {
@@ -45,8 +112,8 @@ export function optionsOf(form) {
 	return Object.fromEntries(OPTION_NAMES.map((name) => [name, name === PROMPTS ? prompts(form[name]) : form[name]]));
 }
 
-function keyOf(plan, form) {
-	return JSON.stringify([plan?.models, optionsOf(form)]);
+function keyOf(plan, form, items) {
+	return JSON.stringify([plan?.models, optionsOf(form), items.map(({ id, state, caption }) => [id, state, caption])]);
 }
 
 function diskOf(data) {
@@ -55,23 +122,23 @@ function diskOf(data) {
 	return needed && free ? { needed, free } : null;
 }
 
-export function checked(plan, data) {
+export function checked(plan, data, items = []) {
 	const form = formOf(data?.options);
 	return {
 		form,
-		key: keyOf(plan, form),
+		key: keyOf(plan, form, items),
 		canLaunch: data?.can_launch === true && form !== null,
 		request: { models: plan.models, options: data?.options },
 		disk: diskOf(data)
 	};
 }
 
-export function isStale(check, plan, form) {
-	return check !== null && check.key !== keyOf(plan, form);
+export function isStale(check, plan, form, items = []) {
+	return check !== null && check.key !== keyOf(plan, form, items);
 }
 
-export function launchReady(check, plan, form) {
-	return check !== null && check.canLaunch && !isStale(check, plan, form);
+export function launchReady(check, plan, form, items = []) {
+	return check !== null && check.canLaunch && !isStale(check, plan, form, items);
 }
 
 export function launchBody(datasetId, check) {

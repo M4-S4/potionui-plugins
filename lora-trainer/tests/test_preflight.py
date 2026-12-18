@@ -12,6 +12,7 @@ from engine.config import Buckets
 
 SIDE = 512
 BUCKETS = Buckets(area=256 * 256, step=64, upscale=False)
+TRAINING_SIZE = "256x256"
 TRIGGER = "kzeya"
 VALIDATED = "0.4.0"
 UNVALIDATED = "9.9.9"
@@ -166,7 +167,46 @@ def test_an_image_under_the_bucket_area_trains_at_a_lower_resolution_and_gives_a
 
     assert finding.severity == preflight.WARNING
     assert finding.item_id == "item-6"
-    assert finding.detail == {"width": SIDE, "height": BUCKETS.step, "area": BUCKETS.area}
+    assert finding.detail == {"width": SIDE, "height": BUCKETS.step, "area": BUCKETS.area, "upscale": False}
+    assert finding.message == (
+        f"This image is {SIDE}x{BUCKETS.step} pixels, under the training size of {TRAINING_SIZE} pixels, "
+        "so it trains at a lower resolution. Use a larger image if you have one, or turn on Upscale small images."
+    )
+
+
+def test_an_image_at_nine_tenths_of_the_training_area_or_more_is_not_low_resolution(dataset):
+    images = dataset()
+    noise((500, 450)).save(images[6].path)
+    near = dataclasses.replace(BUCKETS, area=250000)
+
+    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+
+    assert "low_resolution" not in codes(findings)
+
+
+def test_an_image_just_under_nine_tenths_of_the_training_area_is_low_resolution(dataset):
+    images = dataset()
+    noise((500, 449)).save(images[6].path)
+    near = dataclasses.replace(BUCKETS, area=250000)
+
+    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+
+    assert only(findings, "low_resolution").item_id == "item-6"
+
+
+def test_a_small_image_that_is_enlarged_says_so_instead_of_training_at_a_lower_resolution(dataset):
+    images = dataset()
+    noise((SIDE, BUCKETS.step)).save(images[6].path)
+    enlarged = dataclasses.replace(BUCKETS, upscale=True)
+
+    finding = only(preflight.check_images(images, CHARACTER, TRIGGER, enlarged, distinct_vectors, one_face_each), "low_resolution")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.message == (
+        f"This image is {SIDE}x{BUCKETS.step} pixels and is enlarged to the training size of {TRAINING_SIZE} pixels, "
+        "which adds no detail. Use a larger image if you have one."
+    )
+    assert finding.detail == {"width": SIDE, "height": BUCKETS.step, "area": BUCKETS.area, "upscale": True}
 
 
 def test_image_sizes_are_read_with_their_exif_orientation_applied(dataset):

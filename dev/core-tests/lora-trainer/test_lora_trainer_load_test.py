@@ -34,7 +34,9 @@ def plugin():
     try:
         yield SimpleNamespace(
             recipe=importlib.import_module("engine.families").get(FAMILY).load_test,
+            fields=importlib.import_module("engine.families").get(FAMILY).preset_fields,
             load_test=importlib.import_module("backend.load_test"),
+            companions=importlib.import_module("backend.companions"),
         )
     finally:
         forget_plugin_modules()
@@ -84,3 +86,12 @@ def test_the_load_test_request_of_an_exported_run_is_a_generation_request_the_co
     assert validated.form_data == plugin.recipe.form_data(**MODELS, lora=LORA)
     assert validated.idempotency_key == request["idempotency_key"]
     assert RUN["id"] in validated.idempotency_key
+
+
+def test_the_recommended_text_encoder_and_vae_are_read_from_the_moss_image_preset_the_core_ships(plugin, presets):
+    found = plugin.companions.recommended_files(presets[plugin.recipe.preset_id], plugin.recipe.mode, plugin.fields)
+
+    assert found == {
+        "text_encoder": [{"name": "qwen3.5_9b_int8_convrot.safetensors", "sha256": "32e3787472f708fa5f83624acbf5ef23f7fc89c439e05065ea57cfe5a97f025a"}],
+        "vae": [{"name": "flux2-vae.safetensors", "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"}],
+    }

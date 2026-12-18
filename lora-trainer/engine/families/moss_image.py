@@ -105,6 +105,7 @@ class MossImageAdapter(FamilyAdapter):
         },
     )
     load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
+    preset_fields = {"text_encoder": "text_encoder", "vae": "vae"}
 
     def accepts(self, path):
         from . import moss_image_io

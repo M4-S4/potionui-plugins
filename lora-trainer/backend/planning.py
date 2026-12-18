@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import access, compat, dataset_items, dataset_versions, datasets, disk, paths, run_config, runs, settings, weights
+from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, paths, run_config, runs, settings, weights
 from . import preflight as checks
 from .captions import TMP_DIR
 from .errors import Forbidden, Invalid
@@ -110,21 +110,46 @@ def _plan(user, app, dataset_id, request):
     return plan
 
 
+def _needs(preset):
+    measured = preset["measured"]
+    return {
+        "vram_mib": gpu_guard.preset_need_mib(preset),
+        "ram_gb": preset["ram_gb_min"],
+        "text_encoder_on_cpu": preset["text_encoder_on_cpu"],
+        "card_gb": measured["card_gb"],
+        "steps_per_second": sum(measured["steps_per_second"]) / len(measured["steps_per_second"]),
+        "pixels": measured["pixels"],
+    }
+
+
 def base_models(user, request) -> dict:
     if not access.can_train(user):
         raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
     engine = _engine()
     family = _family(request, engine.families.FAMILIES)
     adapter = engine.families.get(family)
-    presets = {preset[run_config.FORMAT]: preset["id"] for preset in adapter.memory_presets}
+    presets = {preset[run_config.FORMAT]: preset for preset in adapter.memory_presets}
     offered = []
     for model_id, path in weights.denoisers(user, request["model_ids"]):
         try:
             layout = adapter.layout(path)
         except Exception:
             continue
-        offered.append({"model_id": model_id, run_config.FORMAT: layout.format, "memory_preset": presets.get(layout.format)})
-    return {FAMILY: family, "models": offered, "choices": run_config.choices(adapter)}
+        preset = presets.get(layout.format)
+        offered.append({
+            "model_id": model_id,
+            run_config.FORMAT: layout.format,
+            "memory_preset": preset and preset["id"],
+            "needs": preset and _needs(preset),
+        })
+    asked = {role: request.get(f"{role}_ids") or [] for role in adapter.preset_fields}
+    return {
+        FAMILY: family,
+        "models": offered,
+        "choices": run_config.choices(adapter),
+        "companions": companions.fit(user, adapter, asked),
+        "free_vram_mib": gpu_guard.free_mib(),
+    }
 
 
 def _estimate(estimate):

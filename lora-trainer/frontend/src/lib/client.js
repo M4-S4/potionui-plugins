@@ -115,7 +115,7 @@ export function uploadToLibrary(api, file, onPercent, signal) {
 	return exchange(api?.fetchRawFromApp, UPLOAD_PATH, { method: 'POST', body, signal, onUploadProgress });
 }
 
-export const findBaseModels = (api, modelIds) => plugin(api, 'POST', '/base-models', { model_ids: modelIds });
+export const findBaseModels = (api, modelIds, companions = {}) => plugin(api, 'POST', '/base-models', { model_ids: modelIds, ...companions });
 export const listRuns = (api) => plugin(api, 'GET', '/runs');
 export const createRun = (api, fields) => plugin(api, 'POST', '/runs', fields);
 export const getRun = (api, id) => plugin(api, 'GET', runPath(id));

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import compat, dataset_items, dataset_versions, datasets, disk, paths, planning, runs
+from backend import compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, paths, planning, runs
 from backend.api import router
 from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
@@ -23,6 +23,13 @@ MODELS = {"denoiser": "dit", "text_encoder": "te", "vae": "ae"}
 TYPES = {"denoiser": "diffusion_model", "text_encoder": "text_encoder", "vae": "vae"}
 SHAS = {"denoiser": "1" * 64, "text_encoder": "2" * 64, "vae": "3" * 64}
 REQUEST = {"models": MODELS}
+FREE_MIB = 10369
+MOSS_PRESET = "01M52YQH5XRAH60J82RY5NTM2V"
+INT8_NEEDS = {"vram_mib": 11000, "ram_gb": 24, "text_encoder_on_cpu": True, "card_gb": 12, "steps_per_second": 0.2005, "pixels": 1048576}
+SHIPPED = SimpleNamespace(modes={"txt2img": SimpleNamespace(forms=[SimpleNamespace(fields=[
+    SimpleNamespace(name="text_encoder", children=None, configuration={"recommendations": [{"name": "encoder.safetensors", "sha256": SHAS["text_encoder"]}]}),
+    SimpleNamespace(name="vae", children=None, configuration={"recommendations": [{"name": "ae.safetensors", "sha256": SHAS["vae"]}]}),
+])])})
 PLENTY = 10**15
 ESTIMATE_PARTS = {"text_cache", "latent_cache", "checkpoints", "samples", "logs", "total"}
 
@@ -41,11 +48,13 @@ def one_face_each(paths, min_score):
 
 @pytest.fixture
 def world(trainers, library, catalogue, monkeypatch):
-    from src.plugin_api import media
+    from src.plugin_api import media, presets
 
     monkeypatch.setattr(media, "embed_images", distinct_vectors)
     monkeypatch.setattr(media, "detect_faces", one_face_each)
     monkeypatch.setattr(disk, "free_bytes", lambda path: PLENTY)
+    monkeypatch.setattr(gpu_guard, "free_mib", lambda: FREE_MIB)
+    monkeypatch.setattr(presets, "preset_template", lambda preset_id: SHIPPED if preset_id == MOSS_PRESET else None)
     for role, model_id in MODELS.items():
         catalogue.add(model_id, TYPES[role], SHAS[role], build=int8_file if role == "denoiser" else None, visible_to=(OWNER,))
     owner = make_user(OWNER)
@@ -302,8 +311,8 @@ def test_the_temporary_copies_are_gone_after_a_preflight_and_after_a_failure(wor
     assert scratch_entries() == []
 
 
-def base_models(world, asked, user=None, family=None):
-    return planning.base_models(user or world.owner, {"model_ids": asked, "family": family})
+def base_models(world, asked, user=None, family=None, **companions):
+    return planning.base_models(user or world.owner, {"model_ids": asked, "family": family, **companions})
 
 
 def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_format_and_memory_preset(world):
@@ -314,9 +323,43 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
 
     assert found["family"] == "moss_image"
     assert found["models"] == [
-        {"model_id": "bf16", "format": "bf16", "memory_preset": None},
-        {"model_id": MODELS["denoiser"], "format": "int8_convrot", "memory_preset": "moss-int8-12gb"},
+        {"model_id": "bf16", "format": "bf16", "memory_preset": None, "needs": None},
+        {"model_id": MODELS["denoiser"], "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
     ]
+
+
+def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_the_free_memory_of_the_card_is_given(world):
+    found = base_models(world, [MODELS["denoiser"]])
+
+    assert found["models"][0]["needs"] == {
+        "vram_mib": 11483 - 862 + gpu_guard.HEADROOM_MIB,
+        "ram_gb": 24,
+        "text_encoder_on_cpu": True,
+        "card_gb": 12,
+        "steps_per_second": 0.2005,
+        "pixels": 1048576,
+    }
+    assert found["free_vram_mib"] == FREE_MIB
+
+
+def test_the_text_encoders_and_vaes_asked_about_that_are_the_files_the_preset_of_the_family_recommends_are_named(world):
+    world.catalogue.add("te-other", "text_encoder", "f" * 64, visible_to=(OWNER,))
+
+    found = base_models(world, [], text_encoder_ids=["te-other", MODELS["text_encoder"]], vae_ids=[MODELS["vae"]])
+
+    assert found["companions"] == {
+        "text_encoder": {"files": ["encoder.safetensors"], "recommended_ids": [MODELS["text_encoder"]]},
+        "vae": {"files": ["ae.safetensors"], "recommended_ids": [MODELS["vae"]]},
+    }
+
+
+def test_without_text_encoders_or_vaes_asked_about_the_recommended_files_are_still_named(world):
+    found = base_models(world, [])
+
+    assert found["companions"] == {
+        "text_encoder": {"files": ["encoder.safetensors"], "recommended_ids": []},
+        "vae": {"files": ["ae.safetensors"], "recommended_ids": []},
+    }
 
 
 def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_that_are_choices(world):

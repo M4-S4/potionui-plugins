@@ -61,9 +61,13 @@ def clear(now) -> bool:
     return LAST_BUSY is None or now - LAST_BUSY >= timedelta(seconds=settings.resume_delay_s())
 
 
-def needed_mib(run) -> int:
-    measured = run["config"]["memory_preset"]["measured"]
+def preset_need_mib(preset) -> int:
+    measured = preset["measured"]
     return measured["driver_peak_mib"] - measured["idle_mib"] + HEADROOM_MIB
+
+
+def needed_mib(run) -> int:
+    return preset_need_mib(run["config"]["memory_preset"])
 
 
 def free_mib():

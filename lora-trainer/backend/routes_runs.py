@@ -70,6 +70,8 @@ class NewRun(Plan):
 class Candidates(Strict):
     model_ids: List[Annotated[str, Field(min_length=1)]] = Field(max_length=CANDIDATES_LIMIT)
     family: Optional[str] = None
+    text_encoder_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
+    vae_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
 
 
 def run_view(run):

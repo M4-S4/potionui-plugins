@@ -78,6 +78,18 @@ def denoisers(user, model_ids) -> list:
     return found
 
 
+def hashes(user, role, model_ids) -> list:
+    visible = _visible(user)
+    found = []
+    for model_id in model_ids:
+        if visible is not None and model_id not in visible:
+            continue
+        path, record = _present(model_id)
+        if path is not None and record["model_type"] == ROLES[role] and record["sha256"]:
+            found.append((model_id, record["sha256"].lower()))
+    return found
+
+
 def locate(model_id, sha256) -> Path:
     path, record = _present(model_id)
     if path is None:

@@ -19,30 +19,44 @@ export function planOf(chosen) {
 	return { models: Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]])) };
 }
 
-function grouped(findings, items) {
-	const global = [];
-	const images = [];
-	for (const finding of findings) {
-		if (!finding.item_id) {
-			global.push(finding.message);
-			continue;
-		}
-		let image = images.find((entry) => entry.itemId === finding.item_id);
-		if (!image) {
-			const index = items.findIndex((item) => item.id === finding.item_id);
-			image = { itemId: finding.item_id, position: index < 0 ? null : index + 1, messages: [] };
-			images.push(image);
-		}
-		image.messages.push(finding.message);
-	}
-	return { global, images };
+const CAPTION_CODES = ['empty_caption', 'trigger_in_caption'];
+
+function positionOf(items, id) {
+	const index = items.findIndex((item) => item.id === id);
+	return index < 0 ? null : index + 1;
+}
+
+function imageEntry(images, items, id) {
+	if (!images.has(id)) images.set(id, { itemId: id, position: positionOf(items, id), blocking: [], warnings: [], partners: [], caption: false });
+	return images.get(id);
+}
+
+function addPartner(image, items, finding) {
+	const other = finding.detail?.duplicate_of;
+	if (!filled(other) || image.partners.some((partner) => partner.itemId === other)) return;
+	image.partners.push({ itemId: other, position: positionOf(items, other) });
+}
+
+function order(left, right) {
+	const weight = (image) => (image.blocking.length ? 0 : 1);
+	return weight(left) - weight(right) || (left.position ?? Infinity) - (right.position ?? Infinity);
 }
 
 export function groupFindings(result, items) {
 	const findings = Array.isArray(result?.findings) ? result.findings : [];
-	return {
-		canLaunch: result?.can_launch === true,
-		blocking: grouped(findings.filter((finding) => finding.severity === BLOCKING), items),
-		warnings: grouped(findings.filter((finding) => finding.severity !== BLOCKING), items)
-	};
+	const blocking = [];
+	const warnings = [];
+	const images = new Map();
+	for (const finding of findings) {
+		const severe = finding.severity === BLOCKING;
+		if (!finding.item_id) {
+			(severe ? blocking : warnings).push(finding.message);
+			continue;
+		}
+		const image = imageEntry(images, items, finding.item_id);
+		(severe ? image.blocking : image.warnings).push(finding.message);
+		image.caption ||= CAPTION_CODES.includes(finding.code);
+		addPartner(image, items, finding);
+	}
+	return { canLaunch: result?.can_launch === true, blocking, warnings, images: [...images.values()].sort(order) };
 }
