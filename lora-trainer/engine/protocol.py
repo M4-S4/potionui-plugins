@@ -28,7 +28,9 @@ EXPORTING = "exporting"
 PHASES = (CACHING_TEXT, CACHING_LATENTS, TRAINING, SAMPLING, EXPORTING)
 STOP = "stop"
 YIELD = "yield"
-COMMANDS = (STOP, YIELD, CHECKPOINT)
+PERIODS = "periods"
+COMMANDS = (STOP, YIELD, CHECKPOINT, SAMPLE, PERIODS)
+CLAIMED_PREFIX = ".claimed-"
 DONE = "done"
 STOPPED = "stopped"
 YIELDED = "yielded"
@@ -111,21 +113,37 @@ class Control:
     def __init__(self, run_dir):
         self.directory = Path(run_dir) / CONTROL_DIR
 
-    def request(self, command):
+    def request(self, command, payload=None):
         if command not in COMMANDS:
             raise ValueError(f"unknown command {command!r}")
         self.directory.mkdir(parents=True, exist_ok=True)
-        (self.directory / command).touch()
+        target = self.directory / command
+        if payload is None:
+            target.touch()
+        else:
+            write_atomically(target, json.dumps(payload))
 
     def poll(self):
-        pending = []
+        pending = {}
         for command in COMMANDS:
+            claimed = self.directory / f"{CLAIMED_PREFIX}{command}"
             try:
-                (self.directory / command).unlink()
+                os.replace(self.directory / command, claimed)
             except FileNotFoundError:
                 continue
-            pending.append(command)
-        return tuple(pending)
+            pending[command] = read_payload(claimed.read_text(encoding=ENCODING))
+            claimed.unlink()
+        return pending
+
+
+def read_payload(text):
+    if not text:
+        return None
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def replace_with_retry(source, target):
@@ -145,17 +163,20 @@ class Heartbeat:
         self.path = self.directory / STATE_FILE
 
     def beat(self, phase, step):
-        state = {"pid": os.getpid(), "phase": phase, "step": step, "updated_at": utc_now()}
-        handle, temporary = tempfile.mkstemp(prefix=STATE_FILE + ".", suffix=".tmp", dir=self.directory)
-        try:
-            with os.fdopen(handle, "w", encoding=ENCODING) as stream:
-                json.dump(state, stream)
-                stream.flush()
-                os.fsync(stream.fileno())
-            replace_with_retry(temporary, self.path)
-        except BaseException:
-            os.unlink(temporary)
-            raise
+        write_atomically(self.path, json.dumps({"pid": os.getpid(), "phase": phase, "step": step, "updated_at": utc_now()}))
+
+
+def write_atomically(path, text):
+    handle, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding=ENCODING) as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        replace_with_retry(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
 def read_state(run_dir):

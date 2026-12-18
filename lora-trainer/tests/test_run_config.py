@@ -299,3 +299,77 @@ def test_a_stored_config_the_engine_refuses_stops_the_write(stored_run):
 @pytest.mark.parametrize("upscale", [True, False])
 def test_the_composed_config_enlarges_small_images_only_when_the_option_asks_for_it(upscale):
     assert compose({"upscale": upscale})["buckets"]["upscale"] is upscale
+
+
+def test_new_periods_replace_the_stored_ones_and_leave_the_rest_of_the_config_alone():
+    config = compose({"max_steps": 600})
+
+    changed = run_config.with_periods(config, {"checkpoint_every": 100, "sample_every": 0})
+
+    assert (changed["checkpoints"]["every_steps"], changed["samples"]["every_steps"]) == (100, 0)
+    assert {key: value for key, value in changed.items() if key not in ("checkpoints", "samples")} == {
+        key: value for key, value in config.items() if key not in ("checkpoints", "samples")
+    }
+    assert changed["checkpoints"]["keep_optimizer"] == config["checkpoints"]["keep_optimizer"]
+    assert changed["samples"]["prompts"] == config["samples"]["prompts"]
+    assert config == compose({"max_steps": 600, "seed": config["seed"]})
+
+
+def test_a_period_left_out_keeps_its_stored_value():
+    config = compose({"max_steps": 600, "checkpoint_every": 200, "sample_every": 150})
+
+    changed = run_config.with_periods(config, {"sample_every": 50})
+
+    assert (changed["checkpoints"]["every_steps"], changed["samples"]["every_steps"]) == (200, 50)
+
+
+@pytest.mark.parametrize("name, value", [
+    ("checkpoint_every", 600), ("checkpoint_every", 1), ("sample_every", 0), ("sample_every", 600),
+])
+def test_a_period_inside_the_bounds_of_the_run_is_kept(name, value):
+    assert run_config.with_periods(compose({"max_steps": 600}), {name: value})[
+        "checkpoints" if name == "checkpoint_every" else "samples"
+    ]["every_steps"] == value
+
+
+@pytest.mark.parametrize("name, value", [
+    ("checkpoint_every", 0), ("checkpoint_every", 601), ("sample_every", -1), ("sample_every", 601),
+    ("checkpoint_every", 2.0), ("sample_every", True), ("checkpoint_every", "10"),
+])
+def test_a_period_outside_the_bounds_of_the_run_or_not_a_whole_number_is_refused_and_named(name, value):
+    with pytest.raises(Invalid) as caught:
+        run_config.with_periods(compose({"max_steps": 600}), {name: value})
+
+    assert (caught.value.code, caught.value.items) == ("invalid_option", (name,))
+
+
+@pytest.mark.parametrize("value", [1e-6, 3e-4, 1e-2])
+def test_a_learning_rate_inside_the_bounds_replaces_the_stored_one(value):
+    config = compose()
+
+    changed = run_config.with_learning_rate(config, value)
+
+    assert changed["optimizer"] == {**config["optimizer"], "lr": float(value)}
+    assert {key: item for key, item in changed.items() if key != "optimizer"} == {
+        key: item for key, item in config.items() if key != "optimizer"
+    }
+
+
+@pytest.mark.parametrize("value", [0, 1e-7, 0.011, True, "0.001", None])
+def test_a_learning_rate_outside_the_bounds_or_not_a_number_is_refused(value):
+    with pytest.raises(Invalid) as caught:
+        run_config.with_learning_rate(compose(), value)
+
+    assert (caught.value.code, caught.value.items) == ("invalid_option", ("learning_rate",))
+
+
+def test_a_sample_prompt_of_one_line_is_kept():
+    assert run_config.sample_prompt(PROMPT) == PROMPT
+
+
+@pytest.mark.parametrize("value", ["", "   ", "two\nlines", "x" * 501, 3, None, [PROMPT]])
+def test_a_sample_prompt_that_is_blank_too_long_on_several_lines_or_not_text_is_refused(value):
+    with pytest.raises(Invalid) as caught:
+        run_config.sample_prompt(value)
+
+    assert (caught.value.code, caught.value.items) == ("invalid_option", ("prompt",))

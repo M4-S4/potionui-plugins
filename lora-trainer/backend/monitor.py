@@ -76,8 +76,12 @@ def publish(run, event=None):
             LOGGER.exception("A subscriber of the run monitor failed")
 
 
+def command(run_id, name, payload=None):
+    Control(folder(run_id)).request(name, payload)
+
+
 def request_stop(run_id):
-    Control(folder(run_id)).request(STOP)
+    command(run_id, STOP)
 
 
 def _clear_control(run_dir):
@@ -95,8 +99,8 @@ def launch(run):
         return
     run_dir = folder(run["id"])
     run_dir.mkdir(parents=True, exist_ok=True)
-    run_config.write(run, run_dir)
     _clear_control(run_dir)
+    run_config.write(runs.find(run["id"]), run_dir)
     engine = launcher.start(run_dir)
     ENGINES[run["id"]] = Tracked(engine, False)
     current = runs.find(run["id"])

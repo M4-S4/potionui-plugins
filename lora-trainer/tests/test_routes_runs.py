@@ -15,7 +15,7 @@ from src.plugin_api import get_current_active_user
 
 from .conftest import ULID
 from .dataset_support import ADMIN, OTHER, OWNER, make_user
-from .run_support import CONFIG, at, create
+from .run_support import CONFIG, at, create, walk
 
 BASE = f"/api/plugins/{PLUGIN_ID}"
 RUNS = f"{BASE}/runs"
@@ -405,3 +405,126 @@ def test_the_base_models_route_refuses_a_body_that_is_not_a_bounded_list_of_ids(
 
 def test_the_base_models_route_takes_five_hundred_ids(site, offers):
     data(site().post(BASE_MODELS, json={"model_ids": ["m"] * 500}))
+
+
+STEERED = {
+    "training": {"max_steps": 100}, "optimizer": {"name": "adamw", "lr": 0.0001},
+    "checkpoints": {"every_steps": 50}, "samples": {"every_steps": 25},
+}
+
+
+@pytest.fixture
+def commands(monkeypatch):
+    recorder = Recorder()
+    monkeypatch.setattr(monitor, "command", recorder)
+    return recorder
+
+
+def steered_at(state):
+    return walk(create(config=STEERED), state)
+
+
+def test_a_checkpoint_asked_on_a_running_run_reaches_the_engine(site, commands, published):
+    run = steered_at(runs.TRAINING)
+
+    view = data(site().post(f"{RUNS}/{run['id']}/checkpoint"))
+
+    assert view["id"] == run["id"]
+    assert commands.calls == [(run["id"], CHECKPOINT, None)]
+    assert published.calls == []
+
+
+@pytest.mark.parametrize(("body", "payload"), [
+    ({}, {}),
+    ({"prompt": None}, {}),
+    ({"prompt": "zxq woman, laughing"}, {"prompt": "zxq woman, laughing"}),
+])
+def test_a_sample_asked_on_a_running_run_reaches_the_engine_with_its_prompt(site, commands, body, payload):
+    run = steered_at(runs.TRAINING)
+
+    data(site().post(f"{RUNS}/{run['id']}/sample", json=body))
+
+    assert commands.calls == [(run["id"], SAMPLE, payload)]
+
+
+@pytest.mark.parametrize("body", [{"prompt": "two\nlines"}, {"prompt": ""}, {"prompt": 4}])
+def test_a_sample_with_a_wrong_prompt_is_refused_before_reaching_the_engine(site, commands, body):
+    run = steered_at(runs.TRAINING)
+
+    refused(site().post(f"{RUNS}/{run['id']}/sample", json=body), 400, "invalid_option")
+    assert commands.calls == []
+
+
+@pytest.mark.parametrize("action", ["checkpoint", "sample"])
+def test_a_checkpoint_or_sample_on_a_run_that_is_not_running_is_refused(site, commands, action):
+    run = steered_at(runs.INTERRUPTED)
+
+    refused(site().post(f"{RUNS}/{run['id']}/{action}", json={}), 409, "run_not_running")
+    assert commands.calls == []
+
+
+def test_new_periods_of_a_running_run_are_stored_published_and_sent_to_the_engine(site, commands, published):
+    run = steered_at(runs.TRAINING)
+
+    view = data(site().post(f"{RUNS}/{run['id']}/periods", json={"sample_every": 10}))
+
+    assert (view["config"]["checkpoints"], view["config"]["samples"]) == ({"every_steps": 50}, {"every_steps": 10})
+    assert runs.find(run["id"])["config"] == view["config"]
+    assert commands.calls == [(run["id"], "periods", {"checkpoint_every": 50, "sample_every": 10})]
+    assert [call[0]["config"] for call in published.calls] == [view["config"]]
+
+
+def test_new_periods_of_an_interrupted_run_are_stored_for_its_next_start_only(site, commands):
+    run = steered_at(runs.INTERRUPTED)
+
+    view = data(site().post(f"{RUNS}/{run['id']}/periods", json={"checkpoint_every": 20}))
+
+    assert view["config"]["checkpoints"] == {"every_steps": 20}
+    assert commands.calls == []
+
+
+def test_periods_out_of_bounds_are_refused_and_change_nothing(site, commands, published):
+    run = steered_at(runs.TRAINING)
+
+    refused(site().post(f"{RUNS}/{run['id']}/periods", json={"checkpoint_every": 101}), 400, "invalid_option")
+    assert runs.find(run["id"])["config"] == STEERED
+    assert commands.calls == [] and published.calls == []
+
+
+def test_a_resume_with_a_learning_rate_queues_the_run_with_it(site):
+    run = steered_at(runs.INTERRUPTED)
+
+    view = data(site().post(f"{RUNS}/{run['id']}/resume", json={"learning_rate": 0.0005}))
+
+    assert (view["state"], view["config"]["optimizer"]) == (runs.QUEUED, {"name": "adamw", "lr": 0.0005})
+
+
+@pytest.mark.parametrize("body", [None, {}, {"learning_rate": None}])
+def test_a_resume_without_a_learning_rate_keeps_the_stored_one(site, body):
+    run = steered_at(runs.INTERRUPTED)
+
+    view = data(site().post(f"{RUNS}/{run['id']}/resume", json=body))
+
+    assert (view["state"], view["config"]) == (runs.QUEUED, STEERED)
+
+
+def test_a_resume_with_a_learning_rate_out_of_bounds_is_refused_and_leaves_the_run_interrupted(site):
+    run = steered_at(runs.INTERRUPTED)
+
+    refused(site().post(f"{RUNS}/{run['id']}/resume", json={"learning_rate": 1.0}), 400, "invalid_option")
+    assert runs.find(run["id"]) == run
+
+
+@pytest.mark.parametrize("action", ["checkpoint", "sample", "periods"])
+def test_another_user_cannot_steer_a_run_through_the_routes(site, commands, action):
+    run = steered_at(runs.TRAINING)
+
+    refused(site(OTHER).post(f"{RUNS}/{run['id']}/{action}", json={}), 404, "run_not_found")
+    assert commands.calls == []
+
+
+def test_a_free_sample_event_keeps_its_prompt(site):
+    run = create()
+    written = write_events(run, [(SAMPLE, {"step": 2, "path": "samples/step-00000002-free-0.png", "prompt": "zxq", "seed": 1})])
+
+    assert data(site().get(f"{RUNS}/{run['id']}/events"))["events"] == written

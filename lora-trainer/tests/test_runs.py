@@ -596,3 +596,106 @@ def test_only_an_exporting_run_can_be_marked_exported_and_a_refusal_writes_nothi
 
     assert refused.value.code == "invalid_transition"
     assert runs.find(run["id"]) == run
+
+
+STEERED = {
+    "training": {"max_steps": 100}, "optimizer": {"name": "adamw", "lr": 0.0001},
+    "checkpoints": {"every_steps": 50}, "samples": {"every_steps": 25},
+}
+STEERABLE = (runs.QUEUED, *runs.RUNNING, runs.YIELDED, runs.INTERRUPTED)
+
+
+def steered_at(state):
+    return walk(create(config=STEERED), state)
+
+
+def doubled(config):
+    return {**config, "checkpoints": {"every_steps": config["checkpoints"]["every_steps"] * 2}}
+
+
+@pytest.mark.parametrize("state", runs.RUNNING)
+def test_a_running_run_without_a_pending_end_can_be_steered(trainers, state):
+    run = at(state)
+
+    assert runs.steer(user(OWNER), run["id"]) == runs.find(run["id"]) == run
+
+
+@pytest.mark.parametrize("state", [state for state in runs.STATES if state not in runs.RUNNING])
+def test_a_run_that_is_not_running_cannot_be_steered(trainers, state):
+    run = at(state)
+
+    with pytest.raises(Conflict) as refused:
+        runs.steer(user(OWNER), run["id"])
+
+    assert refused.value.code == "run_not_running"
+
+
+@pytest.mark.parametrize("action", [runs.stop, runs.cancel])
+def test_a_run_asked_to_end_cannot_be_steered(trainers, action):
+    run = at(runs.TRAINING)
+    action(user(OWNER), run["id"])
+
+    with pytest.raises(Conflict) as refused:
+        runs.steer(user(OWNER), run["id"])
+
+    assert refused.value.code == "run_not_running"
+
+
+@pytest.mark.parametrize("state", STEERABLE)
+def test_a_run_that_has_not_finished_training_stores_its_edited_config_and_says_whether_the_engine_runs(trainers, state):
+    run = steered_at(state)
+
+    changed, signal = runs.reconfigure(user(OWNER), run["id"], doubled)
+
+    assert changed["config"] == doubled(STEERED) == runs.find(run["id"])["config"]
+    assert (changed["state"], signal) == (state, state in runs.RUNNING)
+
+
+@pytest.mark.parametrize("state", [state for state in runs.STATES if state not in STEERABLE])
+def test_a_run_that_has_finished_training_keeps_its_config(trainers, state):
+    run = steered_at(state)
+
+    with pytest.raises(Conflict) as refused:
+        runs.reconfigure(user(OWNER), run["id"], doubled)
+
+    assert refused.value.code == "run_training_over"
+    assert runs.find(run["id"]) == run
+
+
+def test_an_edit_that_refuses_leaves_the_config_as_it_was(trainers):
+    run = steered_at(runs.TRAINING)
+
+    def refuse(config):
+        raise Invalid("invalid_option", "no")
+
+    with pytest.raises(Invalid):
+        runs.reconfigure(user(OWNER), run["id"], refuse)
+
+    assert runs.find(run["id"]) == run
+
+
+def test_resuming_with_an_edit_queues_the_run_with_the_edited_config(trainers):
+    run = steered_at(runs.INTERRUPTED)
+
+    resumed = runs.resume(user(OWNER), run["id"], doubled)
+
+    assert (resumed["state"], resumed["config"]) == (runs.QUEUED, doubled(STEERED))
+
+
+def test_a_refused_resume_does_not_apply_its_edit(trainers):
+    run = steered_at(runs.TRAINING)
+
+    with pytest.raises(Conflict):
+        runs.resume(user(OWNER), run["id"], doubled)
+
+    assert runs.find(run["id"]) == run
+
+
+@pytest.mark.parametrize("action", [runs.steer, lambda viewer, run_id: runs.reconfigure(viewer, run_id, doubled)])
+def test_another_user_cannot_steer_a_run(trainers, action):
+    run = steered_at(runs.TRAINING)
+
+    with pytest.raises(NotFound):
+        action(user(OTHER), run["id"])
+
+    assert runs.find(run["id"]) == run

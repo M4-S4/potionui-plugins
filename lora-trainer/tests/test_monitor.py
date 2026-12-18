@@ -4,10 +4,10 @@ from concurrent.futures import Future
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from backend import launcher, monitor, paths, queue, run_config, runs
+from backend import gpu_guard, launcher, monitor, paths, queue, run_config, runs
 from engine.protocol import (
     CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, CONTROL_DIR, COUNT, DONE, ENCODING, ERROR, EVENTS_FILE, EXPORTING, FAILED, FINISHED,
-    PHASE, PROGRESS, SAMPLING, STARTED, STATE_FILE, STOP, STOPPED, TRAINING, YIELD, YIELDED, EventWriter, read_state,
+    PHASE, PROGRESS, SAMPLING, STARTED, STATE_FILE, STOP, STOPPED, TRAINING, YIELD, YIELDED, Control, EventWriter, read_state,
 )
 
 from .dataset_support import OWNER
@@ -926,3 +926,30 @@ def test_count_events_leave_a_caching_run_as_it_is_and_still_move_its_offset(tra
 
     kept = runs.find(run["id"])
     assert (kept["state"], kept["error_code"], kept["events_offset"]) == (runs.CACHING, None, events_size(run))
+
+
+def test_a_launch_writes_the_stored_config_and_keeps_a_command_sent_while_it_is_written(trainers, monkeypatch):
+    run = create()
+    written = []
+
+    def write(taken, run_dir):
+        written.append(taken["config"])
+        monitor.command(run["id"], "periods", {"checkpoint_every": 7})
+
+    monkeypatch.setattr(gpu_guard, "admit", lambda taken: None)
+    monkeypatch.setattr(run_config, "write", write)
+    monkeypatch.setattr(launcher, "start", lambda run_dir: None)
+
+    monitor.launch({**run, "config": {"stale": True}})
+
+    assert written == [run["config"]]
+    assert Control(folder(run)).poll() == {"periods": {"checkpoint_every": 7}}
+
+
+def test_a_command_reaches_the_control_folder_of_the_run_with_its_payload(trainers):
+    run = create()
+
+    monitor.command(run["id"], "sample", {"prompt": "zxq"})
+    monitor.command(run["id"], CHECKPOINT)
+
+    assert Control(folder(run)).poll() == {CHECKPOINT: None, "sample": {"prompt": "zxq"}}

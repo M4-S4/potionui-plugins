@@ -55,8 +55,8 @@ test('samples are named by the last part of their path, each once', () => {
 	const feed = foldPage(emptyFeed(), 0, page([sample(100, 0), sample(100, 1), sample(100, 0), { type: 'sample', ts: TS, step: 100, path: 7 }, { type: 'sample', ts: TS, step: 100, path: 'samples/' }], 50));
 
 	assert.deepEqual(feed.samples, [
-		{ step: 100, name: '000100-0.png', index: 0 },
-		{ step: 100, name: '000100-1.png', index: 1 }
+		{ step: 100, name: '000100-0.png', index: 0, prompt: '' },
+		{ step: 100, name: '000100-1.png', index: 1, prompt: '' }
 	]);
 });
 
@@ -64,11 +64,28 @@ test('samples are grouped by the step of their checkpoint, newest first, in the 
 	const feed = foldPage(emptyFeed(), 0, page([sample(100, 1), sample(100, 0), sample(200, 0), sample(50, 0)], 50));
 
 	assert.deepEqual(sampleGroups(feed.samples), [
-		{ step: 200, names: ['000200-0.png'] },
-		{ step: 100, names: ['000100-0.png', '000100-1.png'] },
-		{ step: 50, names: ['000050-0.png'] }
+		{ step: 200, names: ['000200-0.png'], free: [] },
+		{ step: 100, names: ['000100-0.png', '000100-1.png'], free: [] },
+		{ step: 50, names: ['000050-0.png'], free: [] }
 	]);
 	assert.deepEqual(sampleGroups([]), []);
+});
+
+test('a sample drawn from a free prompt keeps its prompt and is shown after the run prompts of its step, in the order drawn', () => {
+	const free = (step, index, prompt) => ({ type: 'sample', ts: TS, step, path: `samples/${step}-free-${index}.png`, prompt, seed: 1 });
+	const feed = foldPage(emptyFeed(), 0, page([free(100, 0, 'zxq woman, laughing'), sample(100, 0), free(100, 1, 'zxq woman, asleep'), free(120, 0, 'zxq')], 50));
+
+	assert.deepEqual(sampleGroups(feed.samples), [
+		{ step: 120, names: [], free: [{ name: '120-free-0.png', prompt: 'zxq' }] },
+		{
+			step: 100,
+			names: ['000100-0.png'],
+			free: [
+				{ name: '100-free-0.png', prompt: 'zxq woman, laughing' },
+				{ name: '100-free-1.png', prompt: 'zxq woman, asleep' }
+			]
+		}
+	]);
 });
 
 test('the journal tells phases, warnings, checkpoints, errors and the end in short lines', () => {
