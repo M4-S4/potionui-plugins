@@ -90,6 +90,23 @@ def test_a_media_that_is_not_an_image_is_refused(dataset, library):
     assert listed(dataset) == []
 
 
+def test_an_image_the_core_types_in_capitals_as_for_the_generation_history_is_added(dataset, library):
+    generated = library.file(OWNER, "0.png", b"image", "IMAGE")
+
+    result = add([generated], dataset=dataset)
+
+    assert refs_of(result["added"]) == [generated]
+
+
+def test_a_video_typed_in_capitals_is_still_refused(dataset, library):
+    clip = library.file(OWNER, "0.mp4", b"video", "VIDEO")
+
+    with pytest.raises(Invalid) as refused:
+        add([clip], dataset=dataset)
+
+    assert refused.value.code == "not_an_image"
+
+
 def many(library, start, count):
     return [library.file(OWNER, f"{number:04d}.png", b"image", "image") for number in range(start, start + count)]
 

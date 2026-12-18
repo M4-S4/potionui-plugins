@@ -25,7 +25,7 @@ def _check_images(user, refs):
             resolved = media.resolve_media_ref(user, ref)
         except media.MediaRefError as error:
             raise Invalid(error.code, str(error)) from None
-        if resolved["media_type"] != IMAGE:
+        if str(resolved["media_type"]).lower() != IMAGE:
             raise Invalid("not_an_image", "Only images can be added to a dataset")
 
 
