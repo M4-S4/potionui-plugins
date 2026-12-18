@@ -5,6 +5,7 @@ import logging
 import os
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -16,7 +17,9 @@ from .data import epoch_batches, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, get
 from .lora import inject
-from .protocol import CHECKPOINT, DONE, FAILED, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog
+from .protocol import (
+    CHECKPOINT, DONE, FAILED, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
+)
 from .sampling import denoise, sample_side, write_png
 
 CONFIG_FILE = "config.yaml"
@@ -43,6 +46,11 @@ CPU = "cpu"
 GRADIENT_CHECKPOINTING_ON = "all"
 ENDINGS = {STOP: STOPPED, YIELD: YIELDED}
 NOTHING_TO_SAVE = "no training step was made since the last checkpoint, so no checkpoint was written"
+PROMPT = "prompt"
+FREE_LABEL = "free"
+CHECKPOINT_EVERY = "checkpoint_every"
+SAMPLE_EVERY = "sample_every"
+PERIODS_REFUSED = "the new periods were refused: checkpoints need a whole number of steps from 1, samples from 0"
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +59,10 @@ class Ending(Exception):
     def __init__(self, status):
         super().__init__(status)
         self.status = status
+
+
+def whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def derived_seed(seed, name):
@@ -109,6 +121,7 @@ class Run:
         self.step = 0
         self.saved_step = 0
         self.sampled_step = None
+        self.wanted = None
         self.resumed = None
         self.resumed_step = None
         self.encoder = None
@@ -213,6 +226,10 @@ class Run:
 
     def check_commands(self):
         commands = self.control.poll()
+        if PERIODS in commands:
+            self.change_periods(commands[PERIODS] or {})
+        if SAMPLE in commands:
+            self.wanted = commands[SAMPLE] or {}
         if CHECKPOINT in commands and (self.module is None or not self.save()):
             self.events.emit("warning", message=NOTHING_TO_SAVE)
         for command, status in ENDINGS.items():
@@ -220,6 +237,25 @@ class Run:
                 if self.module is not None:
                     self.save()
                 raise Ending(status)
+        if self.wanted is not None and self.module is not None:
+            prompt = self.wanted.get(PROMPT)
+            self.wanted = None
+            self.render_samples(prompt if isinstance(prompt, str) and prompt.strip() else None)
+            self.enter("training")
+
+    def change_periods(self, periods):
+        checkpoints, samples = self.config.checkpoints, self.config.samples
+        checkpoint_every = periods.get(CHECKPOINT_EVERY, checkpoints.every_steps)
+        sample_every = periods.get(SAMPLE_EVERY, samples.every_steps)
+        if not (whole(checkpoint_every) and checkpoint_every >= 1 and whole(sample_every) and sample_every >= 0):
+            self.events.emit("warning", message=PERIODS_REFUSED)
+            return
+        self.config = replace(
+            self.config,
+            checkpoints=replace(checkpoints, every_steps=checkpoint_every),
+            samples=replace(samples, every_steps=sample_every),
+        )
+        logger.info("periods: checkpoints every %d steps, samples every %d steps", checkpoint_every, sample_every)
 
     def release_models(self):
         self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
@@ -306,8 +342,16 @@ class Run:
             self.injection.load_state_dict(lora_state)
             self.optimizer.load_state_dict(optimizer_state)
             self.scheduler.load_state_dict(trainer_state["scheduler"])
+            self.apply_learning_rate()
             self.resumed = None
         self.module = module
+
+    def apply_learning_rate(self):
+        lr = self.config.optimizer.lr
+        self.scheduler.base_lrs = [lr for _ in self.scheduler.base_lrs]
+        for group, factor in zip(self.optimizer.param_groups, self.scheduler.lr_lambdas):
+            group["initial_lr"] = lr
+            group["lr"] = lr * factor(self.scheduler.last_epoch)
 
     def train(self):
         self.prepare()
@@ -315,14 +359,13 @@ class Run:
             self.render_samples()
             self.enter("training")
         self.check_commands()
-        every = self.config.samples.every_steps
         while not self.budget_reached():
             loss, lr = self.train_step()
             self.report(loss, lr)
             last = self.budget_reached()
             if self.step % self.config.checkpoints.every_steps == 0:
                 self.save()
-            if self.sampling and self.step % every == 0 and not last:
+            if self.sampling and self.step % self.config.samples.every_steps == 0 and not last:
                 self.render_samples()
                 self.enter("training")
             if not last:
@@ -462,29 +505,54 @@ class Run:
         self.events.emit("checkpoint", step=self.step, path=relative)
         return True
 
-    def render_samples(self):
+    def render_samples(self, prompt=None):
         self.enter("sampling")
         samples = self.config.samples
         side = sample_side(self.config.buckets)
         directory = self.run_dir / SAMPLES_DIR
         directory.mkdir(exist_ok=True)
+        if prompt is None:
+            jobs = [(index, text, seed, {"prompt_index": index}) for index, (text, seed) in enumerate(zip(samples.prompts, samples.seeds))]
+        else:
+            self.encode_prompt(prompt)
+            jobs = [(self.free_label(directory), prompt, samples.seeds[0], {PROMPT: prompt})]
+        self.load_vae()
         release(self.device)
         uncond = self.conditioning([UNCONDITIONAL])
-        self.count(0, len(samples.prompts))
-        for index, (prompt, seed) in enumerate(zip(samples.prompts, samples.seeds)):
-            latents = denoise(self.adapter, self.module, self.conditioning([prompt]), uncond, side, samples, seed)
+        self.count(0, len(jobs))
+        for done, (label, text, seed, fields) in enumerate(jobs, 1):
+            latents = denoise(self.adapter, self.module, self.conditioning([text]), uncond, side, samples, seed)
             release(self.device)
             self.vae = self.adapter.move(self.vae, self.device)
             pixels = self.adapter.decode(self.vae, latents)[0]
             self.vae = self.adapter.move(self.vae, CPU)
-            name = f"{checkpoint.step_name(self.step)}-{index}{PNG_SUFFIX}"
+            name = f"{checkpoint.step_name(self.step)}-{label}{PNG_SUFFIX}"
             write_png(pixels, directory / name)
-            self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", prompt_index=index, seed=seed)
-            self.count(index + 1, len(samples.prompts))
+            self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", seed=seed, **fields)
+            self.count(done, len(jobs))
         empty_cache(self.device)
         self.sampled_step = self.step
         logger.info("samples rendered at step %d", self.step)
 
+    def free_label(self, directory):
+        stem = f"{checkpoint.step_name(self.step)}-{FREE_LABEL}-"
+        index = 0
+        while (directory / f"{stem}{index}{PNG_SUFFIX}").exists():
+            index += 1
+        return f"{FREE_LABEL}-{index}"
+
+    def encode_prompt(self, prompt):
+        if prompt in self.contexts:
+            return
+        encoder = self.adapter.move(self.adapter.load_text_encoder(self.config.weights.text_encoder.path), torch.device(CPU))
+        conditioning = self.adapter.encode_captions(encoder, [prompt])
+        self.contexts[prompt] = conditioning.context[0][conditioning.mask[0]].cpu()
+        del encoder
+        release(self.device)
+
+    def load_vae(self):
+        if self.vae is None:
+            self.vae = self.adapter.move(self.adapter.load_vae(self.config.weights.vae.path), CPU)
 
 @contextlib.contextmanager
 def log_file(run_dir):

@@ -11,6 +11,7 @@ from test_lora_trainer_support import PLUGIN_ID, PLUGIN_ROOT, forget_plugin_modu
 READ_METHODS = {"GET", "HEAD"}
 RUN_ACTIONS = {
     "/runs", "/runs/{run_id}/stop", "/runs/{run_id}/cancel", "/runs/{run_id}/resume", "/runs/{run_id}/load-test",
+    "/runs/{run_id}/checkpoint", "/runs/{run_id}/sample", "/runs/{run_id}/periods",
 }
 
 

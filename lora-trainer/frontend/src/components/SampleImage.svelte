@@ -1,5 +1,5 @@
 <script>
-	let { name, samples } = $props();
+	let { name, samples, caption = '' } = $props();
 
 	let src = $state(null);
 
@@ -14,10 +14,13 @@
 	});
 </script>
 
-<li class="aspect-square overflow-hidden rounded-md border border-line bg-surface-3">
+<li class="relative aspect-square overflow-hidden rounded-md border border-line bg-surface-3">
 	{#if src}
 		<img {src} alt="Sample {name}" class="h-full w-full object-cover" />
 	{:else}
 		<span class="flex h-full items-center justify-center p-2 text-center text-xs text-fg-subtle">{name}</span>
+	{/if}
+	{#if caption}
+		<p class="absolute inset-x-0 bottom-0 truncate bg-surface-1 px-2 py-1 text-xs text-fg" title={caption}>{caption}</p>
 	{/if}
 </li>

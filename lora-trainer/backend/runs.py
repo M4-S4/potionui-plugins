@@ -50,6 +50,8 @@ CHECKPOINTS = datasets.CHECKPOINTS_TABLE
 KEEP_PLACE = (SERVER, GENERATION)
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 CANCELLED_AT_ONCE = (QUEUED, YIELDED, INTERRUPTED, SELECTING)
+RECONFIGURABLE = (QUEUED, *RUNNING, YIELDED, INTERRUPTED)
+NOT_RUNNING = ("run_not_running", "This run is not running")
 LOAD_TEST = "load_test_generation_id"
 
 
@@ -250,7 +252,7 @@ def stop(user, run_id):
             return _write(cursor, run_id, {"intent": intent, "updated_at": _now()}), True
         if row["state"] == YIELDED:
             return _move(cursor, row, INTERRUPTED, interrupted_by=USER), False
-        raise Conflict("run_not_running", "This run is not running")
+        raise Conflict(*NOT_RUNNING)
 
 
 def cancel(user, run_id):
@@ -268,7 +270,7 @@ def cancel(user, run_id):
         raise Conflict("run_finished", "This run has already finished")
 
 
-def resume(user, run_id):
+def resume(user, run_id, edit=None):
     from src.plugin_api import db
 
     get(user, run_id)
@@ -278,4 +280,29 @@ def resume(user, run_id):
         row = _row(cursor, run_id)
         if row["state"] != INTERRUPTED:
             raise Conflict("run_not_resumable", "Only an interrupted run can be resumed")
+        if edit is not None:
+            _write(cursor, run_id, {"config": dataset_items.canonical_json(edit(_load(row)["config"]))})
         return _move(cursor, row, QUEUED)
+
+
+def steer(user, run_id):
+    from src.plugin_api import db
+
+    get(user, run_id)
+    with LOCK, db.get_cursor() as cursor:
+        row = _load(_row(cursor, run_id))
+        if row["state"] not in RUNNING or row["intent"] is not None:
+            raise Conflict(*NOT_RUNNING)
+        return row
+
+
+def reconfigure(user, run_id, edit):
+    from src.plugin_api import db
+
+    get(user, run_id)
+    with LOCK, db.get_cursor() as cursor:
+        row = _load(_row(cursor, run_id))
+        if row["state"] not in RECONFIGURABLE:
+            raise Conflict("run_training_over", "This run has finished training")
+        config = dataset_items.canonical_json(edit(row["config"]))
+        return _write(cursor, run_id, {"config": config, "updated_at": _now()}), row["state"] in RUNNING

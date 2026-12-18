@@ -60,7 +60,7 @@ export function sampleName(path) {
 function withSample(feed, event) {
 	const name = sampleName(event.path);
 	if (!name || feed.samples.some((known) => known.name === name)) return feed;
-	return { ...feed, samples: [...feed.samples, { step: event.step, name, index: event.prompt_index }] };
+	return { ...feed, samples: [...feed.samples, { step: event.step, name, index: event.prompt_index, prompt: filled(event.prompt) ? event.prompt : '' }] };
 }
 
 function logged(feed, event) {
@@ -97,7 +97,11 @@ export function sampleGroups(samples) {
 	const steps = [...new Set(samples.map((entry) => entry.step))].sort((left, right) => right - left);
 	return steps.map((step) => ({
 		step,
-		names: samples.filter((entry) => entry.step === step).sort((left, right) => left.index - right.index).map((entry) => entry.name)
+		names: samples
+			.filter((entry) => entry.step === step && !entry.prompt)
+			.sort((left, right) => left.index - right.index)
+			.map((entry) => entry.name),
+		free: samples.filter((entry) => entry.step === step && entry.prompt).map(({ name, prompt }) => ({ name, prompt }))
 	}));
 }
 

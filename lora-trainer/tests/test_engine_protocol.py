@@ -33,7 +33,7 @@ def strict_loads(text):
 def test_the_protocol_names_its_event_types_phases_and_commands():
     assert EVENT_TYPES == ("started", "phase", "count", "progress", "sample", "checkpoint", "released", "warning", "error", "finished")
     assert PHASES == ("caching_text", "caching_latents", "training", "sampling", "exporting")
-    assert COMMANDS == ("stop", "yield", "checkpoint")
+    assert COMMANDS == ("stop", "yield", "checkpoint", "sample", "periods")
 
 
 def test_an_emitted_event_carries_its_type_a_utc_timestamp_and_its_fields(tmp_path):
@@ -151,10 +151,43 @@ def test_a_command_is_seen_once_and_in_priority_order(tmp_path):
     control.request("checkpoint")
     control.request("stop")
     control.request("yield")
-    assert control.poll() == ("stop", "yield", "checkpoint")
-    assert control.poll() == ()
+    assert list(control.poll()) == ["stop", "yield", "checkpoint"]
+    assert control.poll() == {}
     control.request("yield")
-    assert Control(tmp_path).poll() == ("yield",)
+    assert Control(tmp_path).poll() == {"yield": None}
+
+
+def test_a_command_with_a_payload_is_read_back_with_it_and_a_plain_one_with_none(tmp_path):
+    control = Control(tmp_path)
+    control.request("sample", {"prompt": "a portrait"})
+    control.request("periods", {"checkpoint_every": 3, "sample_every": 0})
+    control.request("checkpoint")
+    assert Control(tmp_path).poll() == {
+        "checkpoint": None, "sample": {"prompt": "a portrait"}, "periods": {"checkpoint_every": 3, "sample_every": 0},
+    }
+
+
+def test_a_newer_payload_replaces_one_not_read_yet(tmp_path):
+    control = Control(tmp_path)
+    control.request("periods", {"checkpoint_every": 3})
+    control.request("periods", {"checkpoint_every": 7})
+    assert control.poll() == {"periods": {"checkpoint_every": 7}}
+
+
+def test_a_payload_that_is_not_a_json_object_polls_as_an_empty_one(tmp_path):
+    control = Control(tmp_path)
+    control.request("checkpoint")
+    (control.directory / "sample").write_text("[1, 2]", encoding="utf-8")
+    (control.directory / "periods").write_text("[1, 2", encoding="utf-8")
+    assert control.poll() == {"checkpoint": None, "sample": {}, "periods": {}}
+
+
+def test_reading_a_command_leaves_no_file_behind_in_the_control_folder(tmp_path):
+    control = Control(tmp_path)
+    control.request("sample", {"prompt": "a portrait"})
+    control.request("stop")
+    control.poll()
+    assert list(control.directory.iterdir()) == []
 
 
 def test_an_unknown_command_is_refused(tmp_path):
@@ -163,7 +196,7 @@ def test_an_unknown_command_is_refused(tmp_path):
 
 
 def test_a_missing_control_directory_polls_as_no_command(tmp_path):
-    assert Control(tmp_path).poll() == ()
+    assert Control(tmp_path).poll() == {}
 
 
 def test_a_beat_writes_the_state_of_this_process(tmp_path):

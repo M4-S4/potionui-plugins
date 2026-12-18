@@ -30,6 +30,10 @@ UPSCALE = "upscale"
 FORMAT = "format"
 RESOLUTION = "resolution"
 SCHEDULER = "scheduler"
+CHECKPOINT_EVERY = "checkpoint_every"
+SAMPLE_EVERY = "sample_every"
+LEARNING_RATE = "learning_rate"
+PROMPT = "prompt"
 NO_PRESET = (
     "no_memory_preset",
     "No measured memory preset exists for this base model format yet. Use the int8 base model.",
@@ -62,10 +66,12 @@ def _choice(name, value, options):
     return value
 
 
+def _one_line(text):
+    return isinstance(text, str) and text.strip() and len(text) <= PROMPT_LIMIT and text.splitlines() == [text]
+
+
 def _prompts(name, value):
-    if not isinstance(value, list) or not 1 <= len(value) <= PROMPTS_LIMIT or not all(
-        isinstance(text, str) and text.strip() and len(text) <= PROMPT_LIMIT and text.splitlines() == [text] for text in value
-    ):
+    if not isinstance(value, list) or not 1 <= len(value) <= PROMPTS_LIMIT or not all(map(_one_line, value)):
         raise _invalid(name, f"a list of 1 to {PROMPTS_LIMIT} prompts, each a single line of 1 to {PROMPT_LIMIT} characters")
     return list(value)
 
@@ -89,23 +95,20 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     if not isinstance(raw, dict):
         raise _invalid("options", "a mapping of option names to values")
     max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
-    low_rate, high_rate = LEARNING_RATE_BOUNDS
     offered = choices(adapter)
     rules = {
         "rank": (recipe.rank, partial(_whole, low=1, high=RANK_LIMIT)),
         "alpha": (recipe.alpha, partial(
             _real, accepts=lambda value: 0 < value <= ALPHA_LIMIT, expected=f"a number above 0 and at most {ALPHA_LIMIT}",
         )),
-        "learning_rate": (recipe.learning_rate, partial(
-            _real, accepts=lambda value: low_rate <= value <= high_rate, expected=f"a number from {low_rate} to {high_rate}",
-        )),
+        LEARNING_RATE: (recipe.learning_rate, _learning_rate),
         MAX_STEPS: (max_steps, _kept),
         RESOLUTION: (max(offered[RESOLUTION]), partial(_choice, options=offered[RESOLUTION])),
         SCHEDULER: (recipe.scheduler, partial(_choice, options=offered[SCHEDULER])),
         "warmup_steps": (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
         "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
-        "checkpoint_every": (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
-        "sample_every": (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
+        CHECKPOINT_EVERY: (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
+        SAMPLE_EVERY: (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
         UPSCALE: (False, _flag),
         "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
     }
@@ -113,6 +116,35 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     if unknown:
         raise _invalid(unknown[0], "not a known option")
     return {name: check(name, raw.get(name, default)) for name, (default, check) in rules.items()}
+
+
+def _learning_rate(name, value):
+    low, high = LEARNING_RATE_BOUNDS
+    return _real(name, value, accepts=lambda rate: low <= rate <= high, expected=f"a number from {low} to {high}")
+
+
+def sample_prompt(value) -> str:
+    if not _one_line(value):
+        raise _invalid(PROMPT, f"a single line of 1 to {PROMPT_LIMIT} characters")
+    return value
+
+
+def with_periods(config, raw) -> dict:
+    max_steps = config["training"][MAX_STEPS]
+    changed = deepcopy(config)
+    for name, section, low in ((CHECKPOINT_EVERY, "checkpoints", 1), (SAMPLE_EVERY, "samples", 0)):
+        changed[section]["every_steps"] = _whole(name, raw.get(name, config[section]["every_steps"]), low, max_steps)
+    return changed
+
+
+def with_learning_rate(config, value) -> dict:
+    changed = deepcopy(config)
+    changed["optimizer"]["lr"] = _learning_rate(LEARNING_RATE, value)
+    return changed
+
+
+def periods_of(config) -> dict:
+    return {CHECKPOINT_EVERY: config["checkpoints"]["every_steps"], SAMPLE_EVERY: config["samples"]["every_steps"]}
 
 
 def buckets(adapter, options) -> dict:
@@ -147,7 +179,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
         "noise": deepcopy(adapter.noise),
         "optimizer": {
             "name": recipe.optimizer,
-            "lr": options["learning_rate"],
+            "lr": options[LEARNING_RATE],
             "weight_decay": recipe.weight_decay,
             SCHEDULER: options[SCHEDULER],
             "warmup_steps": options["warmup_steps"],
@@ -160,9 +192,9 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "precision": adapter.precision,
         },
         "memory_preset": _preset(adapter, denoiser_format),
-        "checkpoints": {"every_steps": options["checkpoint_every"], "keep_optimizer": recipe.keep_optimizer},
+        "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
         "samples": {
-            "every_steps": options["sample_every"],
+            "every_steps": options[SAMPLE_EVERY],
             **deepcopy(adapter.sampling),
             "prompts": prompts,
             "seeds": list(range(1, len(prompts) + 1)),

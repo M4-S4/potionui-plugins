@@ -5,18 +5,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import monitor, planning, queue, runs
+from . import monitor, planning, queue, run_config, runs
 from .errors import Conflict
 from .routes_common import answer
 
 if __name__.count(".") >= 2:
     from ..engine.protocol import (
-        CHECKPOINT, COUNT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        CHECKPOINT, COUNT, ERROR, FINISHED, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
         EventReader,
     )
 else:
     from engine.protocol import (
-        CHECKPOINT, COUNT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        CHECKPOINT, COUNT, ERROR, FINISHED, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
         EventReader,
     )
 
@@ -37,7 +37,7 @@ EVENT_FIELDS = {
     PHASE: ("phase",),
     COUNT: ("phase", "done", "total"),
     PROGRESS: ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "vram_reserved_mb", "eta_s"),
-    SAMPLE: ("step", "path", "prompt_index", "seed"),
+    SAMPLE: ("step", "path", "prompt_index", "prompt", "seed"),
     CHECKPOINT: ("step", "path"),
     RELEASED: (),
     WARNING: ("message",),
@@ -66,6 +66,19 @@ class Plan(Strict):
 
 class NewRun(Plan):
     dataset_id: str
+
+
+class SampleNow(Strict):
+    prompt: Any = None
+
+
+class Periods(Strict):
+    checkpoint_every: Any = None
+    sample_every: Any = None
+
+
+class Resume(Strict):
+    learning_rate: Any = None
 
 
 class Candidates(Strict):
@@ -111,8 +124,30 @@ def acted(run_id, outcome):
     return run_view(run)
 
 
-def resumed(user, run_id):
-    run = runs.resume(user, run_id)
+def resumed(user, run_id, body):
+    rate = None if body is None else body.learning_rate
+    edit = None if rate is None else (lambda config: run_config.with_learning_rate(config, rate))
+    run = runs.resume(user, run_id, edit)
+    monitor.publish(run)
+    return run_view(run)
+
+
+def steered(user, run_id, name, payload=None):
+    run = runs.steer(user, run_id)
+    monitor.command(run_id, name, payload)
+    return run_view(run)
+
+
+def sampled(user, run_id, body):
+    prompt = None if body.prompt is None else run_config.sample_prompt(body.prompt)
+    return steered(user, run_id, SAMPLE, {} if prompt is None else {"prompt": prompt})
+
+
+def reperiod(user, run_id, body):
+    raw = body.model_dump(exclude_none=True)
+    run, running = runs.reconfigure(user, run_id, lambda config: run_config.with_periods(config, raw))
+    if running:
+        monitor.command(run_id, PERIODS, run_config.periods_of(run["config"]))
     monitor.publish(run)
     return run_view(run)
 
@@ -182,8 +217,23 @@ def cancel_run(run_id: str, user: User = Depends(get_current_active_user)):
 
 
 @router.post("/runs/{run_id}/resume", dependencies=GENERATE)
-def resume_run(run_id: str, user: User = Depends(get_current_active_user)):
-    return answer(lambda: resumed(user, run_id))
+def resume_run(run_id: str, body: Optional[Resume] = None, user: User = Depends(get_current_active_user)):
+    return answer(lambda: resumed(user, run_id, body))
+
+
+@router.post("/runs/{run_id}/checkpoint", dependencies=GENERATE)
+def checkpoint_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: steered(user, run_id, CHECKPOINT))
+
+
+@router.post("/runs/{run_id}/sample", dependencies=GENERATE)
+def sample_run(run_id: str, body: SampleNow, user: User = Depends(get_current_active_user)):
+    return answer(lambda: sampled(user, run_id, body))
+
+
+@router.post("/runs/{run_id}/periods", dependencies=GENERATE)
+def change_periods(run_id: str, body: Periods, user: User = Depends(get_current_active_user)):
+    return answer(lambda: reperiod(user, run_id, body))
 
 
 @router.get("/runs/{run_id}/events")

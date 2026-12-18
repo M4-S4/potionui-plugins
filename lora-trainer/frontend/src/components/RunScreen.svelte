@@ -8,6 +8,7 @@
 	import SampleImage from './SampleImage.svelte';
 	import SlowImages from './SlowImages.svelte';
 	import StageList from './StageList.svelte';
+	import SteerPanel from './SteerPanel.svelte';
 	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
 	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
 	import { eventTime } from '../lib/format.js';
@@ -17,6 +18,7 @@
 	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 	import { runStages } from '../lib/stages.js';
+	import { resumeBody, settingsForm } from '../lib/steer.js';
 
 	let { api, runId, onBack, onResult, onOpenDataset } = $props();
 
@@ -28,6 +30,7 @@
 	let loadError = $state('');
 	let pollError = $state('');
 	let busy = $state(false);
+	let settings = $state(null);
 	let now = $state(Date.now() / SECOND);
 	let closeSignal = () => {};
 
@@ -67,14 +70,15 @@
 		if (poller.closed()) return false;
 		feed = read.feed;
 		if (found.ok) run = found.data;
+		if (found.ok && settings === null) settings = settingsForm(found.data);
 		loadError = run ? '' : found.error.message;
 		pollError = (found.ok ? read.error : found.error)?.message ?? '';
 		return isLive(run);
 	}
 
-	async function act(call) {
+	async function act(call, body) {
 		busy = true;
-		const result = await call(api, runId);
+		const result = await call(api, runId, body);
 		busy = false;
 		if (!result.ok) return toast(host(), 'error', result.error.message);
 		run = result.data;
@@ -106,7 +110,7 @@
 				</p>
 			</div>
 			{#if actions.stop}<ActionButton disabled={busy} onclick={() => act(stopRun)}>Stop</ActionButton>{/if}
-			{#if actions.resume}<ActionButton variant="primary" disabled={busy} onclick={() => act(resumeRun)}>Resume</ActionButton>{/if}
+			{#if actions.resume}<ActionButton variant="primary" disabled={busy} onclick={() => act(resumeRun, resumeBody(settings))}>Resume</ActionButton>{/if}
 			{#if actions.cancel}<ActionButton variant="danger" disabled={busy} onclick={cancel}>Cancel</ActionButton>{/if}
 			{#if actions.result}<ActionButton variant="primary" onclick={onResult}>{resultLabel(run)}</ActionButton>{/if}
 		{/if}
@@ -127,6 +131,8 @@
 		{#if pollError}
 			<LoadFailure text={pollError} onRetry={poller.poll} />
 		{/if}
+
+		<SteerPanel {api} {run} bind:settings resumable={actions.resume} onChanged={(changed) => (run = changed)} />
 
 		{#if stages.stages.length}
 			<StageList plan={stages} />
@@ -157,6 +163,9 @@
 					<ul class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 						{#each group.names as name (name)}
 							<SampleImage {name} {samples} />
+						{/each}
+						{#each group.free as entry (entry.name)}
+							<SampleImage name={entry.name} {samples} caption={entry.prompt} />
 						{/each}
 					</ul>
 				</div>
