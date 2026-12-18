@@ -18,10 +18,10 @@ async def suggestion(user, item_id):
     item = dataset_items.owned(user, item_id)
     dataset = datasets.get(user, item["dataset_id"])
     try:
-        text = await captions.caption_item(user, dataset, item)
+        text, *variants = await captions.caption_item(user, dataset, item)
     except PromptWriteRefused as error:
         raise refusal(Conflict.status, error.code, str(error)) from None
-    return {"text": text, "full": captions.full_caption(dataset, text)}
+    return {"text": text, "full": captions.full_caption(dataset, text), "variants": variants}
 
 
 @router.get("/captions/writer")

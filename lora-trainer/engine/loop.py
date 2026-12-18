@@ -229,7 +229,8 @@ class Run:
     def cache_texts(self):
         self.enter("caching_text")
         config, adapter = self.config, self.adapter
-        texts = dict.fromkeys([item.caption for item in self.items] + [UNCONDITIONAL] + list(config.samples.prompts))
+        captions = [text for item in self.items for text in (item.caption, *item.variants)]
+        texts = dict.fromkeys(captions + [UNCONDITIONAL] + list(config.samples.prompts))
         store = TensorCache(self.cache_root / TEXT_KIND)
         keys = {
             text: fingerprint("text", adapter.family, adapter.adapter_version, config.weights.text_encoder.sha256, text)
@@ -374,13 +375,19 @@ class Run:
         latents = torch.stack([self.latents[position, flip] for position, flip in zip(batch, flipped)]).float()
         noise = torch.randn(latents.shape, generator=self.generators["noise"])
         sigma = adapter.sample_sigmas(count, self.generators["sigma"], config.noise)
-        texts = [UNCONDITIONAL if drop else self.items[position].caption for position, drop in zip(batch, dropped)]
+        texts = [UNCONDITIONAL if drop else self.caption_of(self.items[position]) for position, drop in zip(batch, dropped)]
         x = adapter.noisy_input(latents, noise, sigma)
         prediction = adapter.forward(
             self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
         )
         target = adapter.target(latents, noise).to(self.device)
         return torch.nn.functional.mse_loss(prediction.float(), target)
+
+    def caption_of(self, item):
+        if not item.variants:
+            return item.caption
+        choices = (item.caption, *item.variants)
+        return choices[torch.randint(len(choices), (1,), generator=self.generators["augment"]).item()]
 
     def conditioning(self, texts):
         rows = [self.contexts[text] for text in texts]

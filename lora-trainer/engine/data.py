@@ -30,6 +30,7 @@ class Item:
     height: int
     bucket: tuple
     sha256: str
+    variants: tuple = ()
 
 
 def _fail(file, reason):
@@ -74,6 +75,19 @@ def _decode(path, name):
     return size, hashlib.sha256(content).hexdigest()
 
 
+def _is_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _texts(entry, name):
+    variants = entry.get("variants", [])
+    if not isinstance(variants, list) or not all(map(_is_text, variants)):
+        _fail(name, "the variants must be a list of non-empty strings")
+    if not _is_text(entry["caption"]):
+        _fail(name, "the caption must be a non-empty string")
+    return [text.strip() for text in [entry["caption"], *variants]]
+
+
 def bucket_size(width, height, buckets):
     pixels = width * height * buckets.step**2
     counts = [math.isqrt(side * side * buckets.area // pixels) for side in (width, height)]
@@ -96,17 +110,15 @@ def read_dataset(dataset, buckets):
             _fail(name, "must be a plain file name")
         if any(item.file == name for item in items):
             _fail(name, "is listed more than once")
-        text = entry["caption"]
-        if not isinstance(text, str) or not text.strip():
-            _fail(name, "the caption must be a non-empty string")
+        texts = _texts(entry, name)
         path = directory / name
         (width, height), digest = _decode(path, name)
         try:
             bucket = bucket_size(width, height, buckets)
         except ValueError as error:
             _fail(name, str(error))
-        caption = f"{dataset.trigger} {dataset.class_word}, {text.strip()}"
-        items.append(Item(index, name, path, caption, width, height, bucket, digest))
+        caption, *variants = (f"{dataset.trigger} {dataset.class_word}, {text}" for text in texts)
+        items.append(Item(index, name, path, caption, width, height, bucket, digest, tuple(variants)))
     return tuple(items)
 
 

@@ -245,3 +245,40 @@ def test_the_dataset_list_shows_the_first_active_image_of_each_dataset_as_its_co
     assert covers()[dataset["id"]] == json.loads(second["media_ref"])
     dataset_items.set_state(make_user(OWNER), second["id"], EXCLUDED)
     assert covers()[dataset["id"]] is None
+
+
+def stored_variants(dataset):
+    return dataset_items.variants_of(listed(dataset)[0])
+
+
+def test_variants_are_stored_stripped_without_blanks_or_repeats_in_their_order(item, dataset):
+    updated = dataset_items.set_variants(make_user(OWNER), item["id"], [" sitting ", "", "walking", "sitting", "  "])
+
+    assert dataset_items.variants_of(updated) == ["sitting", "walking"]
+    assert stored_variants(dataset) == ["sitting", "walking"]
+
+
+def test_an_item_has_no_variant_until_one_is_given_and_an_empty_list_clears_them(item, dataset):
+    assert stored_variants(dataset) == []
+    dataset_items.set_variants(make_user(OWNER), item["id"], ["sitting"])
+    dataset_items.set_variants(make_user(OWNER), item["id"], [])
+
+    assert stored_variants(dataset) == []
+
+
+@pytest.mark.parametrize("variants", [
+    ["a", "b", "c", "d"], ["x" * (MAX_CAPTION + 1)], "sitting", [3], None,
+])
+def test_more_than_three_variants_a_variant_too_long_or_not_a_list_of_texts_is_refused(item, dataset, variants):
+    dataset_items.set_variants(make_user(OWNER), item["id"], ["kept"])
+    with pytest.raises(Invalid) as refused:
+        dataset_items.set_variants(make_user(OWNER), item["id"], variants)
+
+    assert refused.value.code == "invalid_variants"
+    assert stored_variants(dataset) == ["kept"]
+
+
+def test_another_user_cannot_set_the_variants_of_an_item(item, dataset):
+    with pytest.raises(NotFound):
+        dataset_items.set_variants(make_user(OTHER), item["id"], ["mine"])
+    assert stored_variants(dataset) == []

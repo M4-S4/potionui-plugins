@@ -95,6 +95,7 @@ export const deleteDataset = (api, id) => plugin(api, 'DELETE', datasetPath(id))
 export const listItems = (api, id) => plugin(api, 'GET', `${datasetPath(id)}/items`);
 export const addItems = (api, id, refs) => plugin(api, 'POST', `${datasetPath(id)}/items`, { refs });
 export const setCaption = (api, id, caption) => plugin(api, 'PATCH', itemPath(id), { caption });
+export const setVariants = (api, id, variants) => plugin(api, 'PATCH', itemPath(id), { variants });
 export const setItemState = (api, id, state) => plugin(api, 'PATCH', itemPath(id), { state });
 export const removeItem = (api, id) => plugin(api, 'DELETE', itemPath(id));
 export const getCaptionWriter = (api) => plugin(api, 'GET', '/captions/writer');

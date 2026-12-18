@@ -24,6 +24,7 @@
 	{#if template}
 		<p class="text-xs text-fg-muted">
 			Training puts “{template.trim()}” at the start of every caption by itself, so write only the pose, framing, clothing, setting and light.
+			An image may have up to three caption variants; training picks one of its captions at random at each step.
 		</p>
 	{/if}
 	{#if !running && blocker}

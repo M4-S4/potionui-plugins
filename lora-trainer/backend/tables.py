@@ -59,6 +59,10 @@ _COLUMNS = {
     """,
 }
 
+_ADDED = {
+    "lora_trainer_dataset_items": {"variants": "TEXT"},
+}
+
 TABLE_NAMES = tuple(_COLUMNS)
 
 
@@ -68,3 +72,9 @@ def create_tables() -> None:
     with db.get_cursor() as cursor:
         for name, columns in _COLUMNS.items():
             cursor.execute(f"CREATE TABLE IF NOT EXISTS {name} ({columns})")
+        for name, added in _ADDED.items():
+            cursor.execute(f"PRAGMA table_info({name})")
+            present = {row["name"] for row in cursor.fetchall()}
+            for column, kind in added.items():
+                if column not in present:
+                    cursor.execute(f"ALTER TABLE {name} ADD COLUMN {column} {kind}")

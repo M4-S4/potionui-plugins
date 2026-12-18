@@ -433,3 +433,20 @@ def test_a_run_that_would_take_the_plugin_over_its_disk_quota_blocks_the_launch(
     assert "2 GB" in finding.message and "1.0 GB" in finding.message
     assert finding.detail == {"used_bytes": used, "needed_bytes": quota_gb * 10**9 - used + 1, "quota_gb": quota_gb}
     assert preflight.check_quota(used, quota_gb * 10**9 - used, quota_gb) == []
+
+
+def test_a_variant_that_holds_the_trigger_word_gives_its_own_warning_naming_the_variant(dataset):
+    images = replace(dataset(), 3, variants=("sitting outdoors", "KZEYA on a bench"))
+
+    finding = only(check(images), "trigger_in_caption")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.item_id == "item-3"
+    assert finding.detail == {"variant": 2}
+    assert "Variant 2" in finding.message and TRIGGER in finding.message
+
+
+def test_variants_without_the_trigger_word_add_no_finding(dataset):
+    images = replace(dataset(), 3, variants=("sitting outdoors", "on a bench"))
+
+    assert "trigger_in_caption" not in codes(check(images))

@@ -119,8 +119,17 @@ async def test_a_caption_is_suggested_for_one_image_without_being_stored(site, d
     async with site() as client:
         answer = (await client.post(f"{BASE}/items/{item['id']}/caption")).json()
 
-    assert answer == {"success": True, "data": {"text": "caption 1", "full": "zxq woman, caption 1"}}
+    assert answer == {"success": True, "data": {"text": "caption 1", "full": "zxq woman, caption 1", "variants": []}}
     assert stored(dataset) == {item["id"]: ""}
+
+
+async def test_a_suggestion_brings_the_other_captions_of_the_reply_as_variants(site, dataset, library, writer):  # noqa: F811
+    item = fill(dataset, library, 1)[0]
+    writer.outcomes[1] = "standing.\n\nsitting."
+    async with site() as client:
+        answer = (await client.post(f"{BASE}/items/{item['id']}/caption")).json()
+
+    assert answer["data"] == {"text": "standing.", "full": "zxq woman, standing.", "variants": ["sitting."]}
 
 
 async def test_a_refusal_of_the_language_model_reaches_the_user_with_its_code(site, dataset, library, writer):  # noqa: F811

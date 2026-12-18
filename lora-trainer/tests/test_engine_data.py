@@ -441,3 +441,23 @@ def test_a_single_bucket_dataset_is_cut_into_equal_batches_and_a_remainder():
     items = tuple(fake_item(position, (8, 8)) for position in range(7))
     batches = epoch_batches(items, 2, seeded(1))
     assert sorted(len(batch) for batch in batches) == [1, 2, 2, 2]
+
+
+def test_variants_get_the_trigger_and_class_word_and_keep_their_order_after_the_main_caption(tmp_path):
+    build(tmp_path, [{"file": "a.png", "caption": "standing", "variants": [" sitting ", "walking"]}])
+    (item,) = read_dataset(dataset_of(tmp_path), TINY)
+    assert item.caption == "zxq woman, standing"
+    assert item.variants == ("zxq woman, sitting", "zxq woman, walking")
+
+
+def test_an_item_without_variants_has_none(tmp_path):
+    build(tmp_path, entries_of("a.png"))
+    (item,) = read_dataset(dataset_of(tmp_path), TINY)
+    assert item.variants == ()
+
+
+@pytest.mark.parametrize("variants", ["sitting", [""], ["  "], [3], [None], {"a": "b"}])
+def test_variants_that_are_not_a_list_of_texts_are_a_data_error_naming_the_file(tmp_path, variants):
+    write_image(tmp_path, "a.png")
+    write_captions(tmp_path, {"schema": 1, "items": [{"file": "a.png", "caption": "x", "variants": variants}]})
+    expect_data_error(tmp_path, TINY, "a.png")

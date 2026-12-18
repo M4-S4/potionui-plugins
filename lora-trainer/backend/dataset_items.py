@@ -7,6 +7,7 @@ from .errors import Invalid
 
 MAX_ITEMS = 200
 MAX_CAPTION = 2000
+MAX_VARIANTS = 3
 ACTIVE = datasets.ACTIVE_ITEM
 STATES = (ACTIVE, "excluded")
 IMAGE = "image"
@@ -92,6 +93,21 @@ def set_caption(user, item_id, caption):
     if text is None or len(text) > MAX_CAPTION:
         raise Invalid("invalid_caption", f"A caption is a text of at most {MAX_CAPTION} characters")
     return _set(user, item_id, "caption", text)
+
+
+def variants_of(item):
+    return json.loads(item["variants"]) if item.get("variants") else []
+
+
+def set_variants(user, item_id, variants):
+    valid = isinstance(variants, list) and all(isinstance(text, str) for text in variants)
+    texts = list(dict.fromkeys(text.strip() for text in variants if text.strip())) if valid else []
+    if not valid or len(texts) > MAX_VARIANTS or any(len(text) > MAX_CAPTION for text in texts):
+        raise Invalid(
+            "invalid_variants",
+            f"Variants are a list of at most {MAX_VARIANTS} texts of at most {MAX_CAPTION} characters each",
+        )
+    return _set(user, item_id, "variants", json.dumps(texts) if texts else None)
 
 
 def set_state(user, item_id, state):

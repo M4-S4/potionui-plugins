@@ -152,6 +152,7 @@ def test_freezing_again_after_the_folder_of_the_version_was_lost_makes_a_new_ver
     [
         lambda dataset, items: dataset_items.set_caption(make_user(OWNER), items[0]["id"], "another caption"),
         lambda dataset, items: dataset_items.set_state(make_user(OWNER), items[1]["id"], "excluded"),
+        lambda dataset, items: dataset_items.set_variants(make_user(OWNER), items[0]["id"], ["another wording"]),
         lambda dataset, items: datasets.update(make_user(OWNER), dataset["id"], trigger_word="other"),
         lambda dataset, items: datasets.update(make_user(OWNER), dataset["id"], class_word="man"),
     ],
@@ -299,3 +300,30 @@ def test_deleting_the_original_media_after_the_freeze_changes_nothing_in_the_ver
     assert {path.name: path.read_bytes() for path in folder_of(version).iterdir()} == before
     assert len(read_dataset(engine_dataset(version), TINY)) == 3
     assert dataset_versions.get(make_user(OWNER), version["id"]) == version
+
+
+def test_variants_go_into_the_captions_file_of_their_item_only_and_the_engine_reads_them(dataset, three):
+    items = three[1]
+    dataset_items.set_variants(make_user(OWNER), items[1]["id"], ["second wording", "third wording"])
+
+    version = freeze(dataset)
+
+    entries = read_json(version, "captions.json")["items"]
+    assert [entry.get("variants") for entry in entries] == [None, ["second wording", "third wording"], None]
+    read = read_dataset(engine_dataset(version), TINY)
+    assert [entry.variants for entry in read] == [(), ("zxq woman, second wording", "zxq woman, third wording"), ()]
+
+
+def test_a_version_without_variants_keeps_the_fingerprint_it_had_before_variants_existed(dataset, three):
+    items = three[1]
+    dataset_items.set_variants(make_user(OWNER), items[0]["id"], [])
+
+    version = freeze(dataset)
+
+    sums = [entry["sha256"] for entry in read_json(version, "manifest.json")["items"]]
+    document = {
+        "recipe": "character", "trigger_word": "zxq", "class_word": "woman",
+        "items": [[digest, f"caption {item['id']}"] for digest, item in zip(sums, items)],
+    }
+    expected = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    assert version["fingerprint"] == expected
