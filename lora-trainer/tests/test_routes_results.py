@@ -11,7 +11,7 @@ from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, s
 from .weight_support import catalogue  # noqa: F401
 
 RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file"}
-CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "merged_steps"}
 PNG = "image/png"
 LARGE = 10
 
@@ -32,7 +32,15 @@ def url(world, tail):
 
 
 def scores(result):
-    return {checkpoint["step"]: checkpoint["identity_score"] for checkpoint in result["checkpoints"]}
+    return {checkpoint["step"]: checkpoint["identity_score"] for checkpoint in steps_of(result)}
+
+
+def steps_of(result):
+    return [checkpoint for checkpoint in result["checkpoints"] if checkpoint["merged_steps"] is None]
+
+
+def merged_of(result):
+    return [checkpoint for checkpoint in result["checkpoints"] if checkpoint["merged_steps"] is not None]
 
 
 def listed(world, step):
@@ -64,8 +72,20 @@ def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(sit
     assert set(result) == RESULT_KEYS | {"identity_available"}
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
-    assert result["checkpoints"][1]["samples"] == listed(world, STEP)
+    assert steps_of(result)[1]["samples"] == listed(world, STEP)
     assert data(site().get(url(world, "result")))["checkpoints"] == result["checkpoints"]
+
+
+def test_scoring_a_selecting_run_also_adds_the_merged_checkpoint_of_its_last_steps_with_no_sample_and_no_score(site, world, faces):
+    before = data(site().get(url(world, "result")))
+
+    result = data(site().post(url(world, "scores")))
+
+    assert merged_of(before) == []
+    [merged] = merged_of(result)
+    assert set(merged) == CHECKPOINT_KEYS
+    assert (merged["step"], merged["merged_steps"], merged["samples"], merged["identity_score"]) == (STEP, [100, STEP], [], None)
+    assert data(site().post(url(world, "scores")))["checkpoints"] == result["checkpoints"]
 
 
 @pytest.mark.parametrize("missing", ["face_detector", "face_embedder"])
@@ -77,13 +97,14 @@ def test_without_the_face_models_scoring_computes_nothing_and_says_so(site, worl
     result = data(site().post(url(world, "scores")))
 
     assert result["identity_available"] is False
-    assert [checkpoint["samples"] for checkpoint in result["checkpoints"]] == [listed(world, 100), listed(world, STEP)]
-    assert [checkpoint["identity_score"] for checkpoint in result["checkpoints"]] == [None, None]
+    assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100), listed(world, STEP)]
+    assert [checkpoint["identity_score"] for checkpoint in steps_of(result)] == [None, None]
+    assert [checkpoint["merged_steps"] for checkpoint in merged_of(result)] == [[100, STEP]]
     assert faces.detected == []
 
 
 def test_a_user_scores_then_exports_the_best_checkpoint_and_the_run_is_done(site, world, models, published):
-    best = max(data(site().post(url(world, "scores")))["checkpoints"], key=lambda checkpoint: checkpoint["identity_score"])
+    best = max(steps_of(data(site().post(url(world, "scores")))), key=lambda checkpoint: checkpoint["identity_score"])
 
     answer = data(site().post(url(world, "export"), json={"checkpoint_id": best["id"], "name": NAME}))
 
@@ -208,3 +229,14 @@ def test_a_load_test_refused_by_the_server_comes_through_with_its_code(site, wor
 
     refused(site().post(url(world, "load-test")), 403, "load_test_preset_not_available")
     assert data(site().get(url(world, "result")))["load_test"] is None
+
+
+def test_a_merged_checkpoint_removed_by_the_cleanup_stays_listed_as_merged(site, world):
+    data(site().post(url(world, "scores")))
+    data(site().post(url(world, "export"), json={"checkpoint_id": world.checkpoints[STEP]["id"], "name": NAME}))
+    data(site().post(url(world, "purge")))
+
+    result = data(site().get(url(world, "result")))
+
+    assert [(checkpoint["step"], checkpoint["merged_steps"], checkpoint["samples"]) for checkpoint in merged_of(result)] == [(STEP, [], [])]
+    assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100), listed(world, STEP)]

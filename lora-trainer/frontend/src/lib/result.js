@@ -1,4 +1,4 @@
-import { sampleName } from './events.js';
+import { rounded, sampleName } from './events.js';
 import { formatBytes } from './format.js';
 import { resultActions } from './runs.js';
 
@@ -49,9 +49,22 @@ function cellOf(checkpoint, index) {
 	return sampleName(list(checkpoint.samples).find((sample) => sample.prompt_index === index)?.path) || null;
 }
 
+function isMerged(checkpoint) {
+	return Array.isArray(checkpoint.merged_steps);
+}
+
+function mergedLabel(checkpoint) {
+	if (!isMerged(checkpoint)) return '';
+	return checkpoint.merged_steps.length ? `Mean of steps ${checkpoint.merged_steps.join(', ')}` : 'Mean of the last checkpoints';
+}
+
+function scoreText(score) {
+	return finite(score) ? score.toFixed(SCORE_DIGITS) : '';
+}
+
 export function resultGrid(data) {
 	const prompts = list(data.config?.samples?.prompts);
-	const checkpoints = [...list(data.checkpoints)].sort((left, right) => right.step - left.step);
+	const checkpoints = [...list(data.checkpoints)].sort((left, right) => isMerged(right) - isMerged(left) || right.step - left.step);
 	const best = Math.max(...checkpoints.map((checkpoint) => checkpoint.identity_score).filter(finite));
 	return {
 		prompts,
@@ -60,12 +73,38 @@ export function resultGrid(data) {
 			return {
 				id: checkpoint.id,
 				step: checkpoint.step,
-				score: finite(score) ? score.toFixed(SCORE_DIGITS) : '',
+				merged: mergedLabel(checkpoint),
+				score: scoreText(score),
 				best: score === best,
 				chosen: checkpoint.id === data.chosen_checkpoint_id,
 				cells: prompts.map((_, index) => cellOf(checkpoint, index))
 			};
 		})
+	};
+}
+
+export function likenessCurve(data, width, height) {
+	const scored = list(data.checkpoints)
+		.filter((checkpoint) => !isMerged(checkpoint) && finite(checkpoint.identity_score))
+		.sort((left, right) => left.step - right.step);
+	if (!scored.length) return { points: [], path: '', best: null };
+	const scores = scored.map((checkpoint) => checkpoint.identity_score);
+	const [low, high] = [Math.min(...scores), Math.max(...scores)];
+	const [first, last] = [scored[0].step, scored.at(-1).step];
+	const x = (step) => (last === first ? width / 2 : rounded(((step - first) / (last - first)) * width));
+	const y = (score) => (high === low ? height / 2 : rounded(((high - score) / (high - low)) * height));
+	const points = scored.map((checkpoint) => ({
+		step: checkpoint.step,
+		score: scoreText(checkpoint.identity_score),
+		x: x(checkpoint.step),
+		y: y(checkpoint.identity_score),
+		best: checkpoint.identity_score === high
+	}));
+	const top = points.findLast((point) => point.best);
+	return {
+		points,
+		path: points.map((point, index) => `${index ? 'L' : 'M'}${point.x},${point.y}`).join(''),
+		best: { step: top.step, score: top.score }
 	};
 }
 

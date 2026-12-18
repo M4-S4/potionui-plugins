@@ -202,6 +202,16 @@ def checkpoints_of(run_id):
         return [dict(row) for row in cursor.fetchall()]
 
 
+def add_merged(run_id, step, path):
+    from src.plugin_api import db
+
+    with db.get_cursor() as cursor:
+        cursor.execute(
+            f"INSERT INTO {CHECKPOINTS} (id, run_id, step, path, samples, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (generate_ulid(), run_id, step, path, dataset_items.canonical_json([]), _now()),
+        )
+
+
 def samples_of(checkpoint):
     return None if checkpoint["samples"] is None else json.loads(checkpoint["samples"])
 

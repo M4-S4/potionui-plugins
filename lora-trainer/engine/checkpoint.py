@@ -19,6 +19,10 @@ LORA_FILE = "lora.safetensors"
 OPTIMIZER_FILE = "optimizer.pt"
 TRAINER_FILE = "trainer_state.json"
 COMPLETE_FILE = "complete"
+MERGED_PREFIX = "merged-"
+MERGE_FILE = "merge.json"
+MERGED_STEPS = "steps"
+ALPHA = "alpha"
 ENCODING = "utf-8"
 
 
@@ -32,16 +36,19 @@ def remove_leftovers(checkpoints):
             shutil.rmtree(path)
 
 
-def write_checkpoint(run_dir, step, lora_state, optimizer_state, trainer_state):
+def _staging(run_dir):
     checkpoints = Path(run_dir) / CHECKPOINTS_DIR
     checkpoints.mkdir(parents=True, exist_ok=True)
     remove_leftovers(checkpoints)
-    staging = Path(tempfile.mkdtemp(prefix=TEMPORARY_PREFIX, dir=checkpoints))
+    return checkpoints, Path(tempfile.mkdtemp(prefix=TEMPORARY_PREFIX, dir=checkpoints))
+
+
+def _save_lora(lora_state, staging):
     save_file({name: tensor.contiguous() for name, tensor in lora_state.items()}, staging / LORA_FILE)
-    torch.save(optimizer_state, staging / OPTIMIZER_FILE)
-    (staging / TRAINER_FILE).write_text(json.dumps(trainer_state), encoding=ENCODING)
+
+
+def _publish(checkpoints, staging, final):
     (staging / COMPLETE_FILE).touch()
-    final = checkpoints / step_name(step)
     if final.exists():
         retired = Path(tempfile.mkdtemp(prefix=TEMPORARY_PREFIX, dir=checkpoints))
         final.rename(retired / final.name)
@@ -50,6 +57,51 @@ def write_checkpoint(run_dir, step, lora_state, optimizer_state, trainer_state):
     else:
         staging.rename(final)
     return final
+
+
+def write_checkpoint(run_dir, step, lora_state, optimizer_state, trainer_state):
+    checkpoints, staging = _staging(run_dir)
+    _save_lora(lora_state, staging)
+    torch.save(optimizer_state, staging / OPTIMIZER_FILE)
+    (staging / TRAINER_FILE).write_text(json.dumps(trainer_state), encoding=ENCODING)
+    return _publish(checkpoints, staging, checkpoints / step_name(step))
+
+
+def _step_of(path):
+    match = STEP_PATTERN.fullmatch(Path(path).name)
+    if match is None:
+        raise EngineError("internal", f"{Path(path).name} is not a step checkpoint", {"path": str(path)})
+    return int(match.group(1))
+
+
+def _mean(name, tensors):
+    first = tensors[0]
+    if any(tensor.shape != first.shape or tensor.dtype != first.dtype for tensor in tensors):
+        raise EngineError("internal", f"the checkpoints disagree on the shape of {name}", {"tensor": name})
+    if name.rsplit(".", 1)[-1] == ALPHA:
+        if any(not torch.equal(tensor, first) for tensor in tensors):
+            raise EngineError("internal", f"the checkpoints disagree on {name}", {"tensor": name})
+        return first
+    return (sum(tensor.float() for tensor in tensors) / len(tensors)).to(first.dtype)
+
+
+def merge_checkpoints(run_dir, folders):
+    ordered = sorted(folders, key=_step_of)
+    states = [load_file(Path(folder) / LORA_FILE, device="cpu") for folder in ordered]
+    names = set(states[0])
+    if any(set(state) != names for state in states):
+        raise EngineError("internal", "the checkpoints do not hold the same tensors", {})
+    merged = {name: _mean(name, [state[name] for state in states]) for name in sorted(names)}
+    steps = [_step_of(folder) for folder in ordered]
+    checkpoints, staging = _staging(run_dir)
+    _save_lora(merged, staging)
+    (staging / MERGE_FILE).write_text(json.dumps({MERGED_STEPS: steps}), encoding=ENCODING)
+    return _publish(checkpoints, staging, checkpoints / f"{MERGED_PREFIX}{step_name(steps[-1])}")
+
+
+def merged_steps(path):
+    found = Path(path) / MERGE_FILE
+    return json.loads(found.read_text(encoding=ENCODING))[MERGED_STEPS] if found.is_file() else None
 
 
 def latest_complete(run_dir):

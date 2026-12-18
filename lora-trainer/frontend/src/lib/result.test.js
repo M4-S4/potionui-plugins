@@ -9,6 +9,7 @@ import {
 	loadTestState,
 	purgeConfirm,
 	purgeEstimate,
+	likenessCurve,
 	resultGrid,
 	scoreNote
 } from './result.js';
@@ -181,4 +182,52 @@ test('the clean up asks first, with the size and what goes and what stays', () =
 test('the space freed by the clean up is told in a readable size', () => {
 	assert.equal(freedNote({ bytes: 1536 }), 'Freed 1.5 KB.');
 	assert.equal(freedNote({ bytes: 0 }), 'Freed 0 B.');
+});
+
+test('a merged checkpoint comes first and names the steps it is the mean of', () => {
+	const merged = checkpoint('m', 300, { merged_steps: [100, 200, 300], samples: [] });
+	const grid = resultGrid(answer([checkpoint('c1', 100), checkpoint('c3', 300), merged, checkpoint('c2', 200)]));
+
+	assert.deepEqual(grid.rows.map((row) => [row.id, row.merged]), [
+		['m', 'Mean of steps 100, 200, 300'],
+		['c3', ''],
+		['c2', ''],
+		['c1', '']
+	]);
+	assert.deepEqual(grid.rows[0].cells, [null, null, null]);
+	assert.equal(resultGrid(answer([checkpoint('m', 300, { merged_steps: [] })])).rows[0].merged, 'Mean of the last checkpoints');
+});
+
+test('the likeness curve places each scored checkpoint by step and by score, the best one marked', () => {
+	const data = answer([
+		checkpoint('c3', 300, { identity_score: 0.5 }),
+		checkpoint('c1', 100, { identity_score: 0.1 }),
+		checkpoint('c2', 200, { identity_score: 0.3 }),
+		checkpoint('m', 300, { identity_score: 0.9, merged_steps: [200, 300] }),
+		checkpoint('c4', 400)
+	]);
+
+	const curve = likenessCurve(data, 100, 40);
+
+	assert.deepEqual(curve.points, [
+		{ step: 100, score: '0.10', x: 0, y: 40, best: false },
+		{ step: 200, score: '0.30', x: 50, y: 20, best: false },
+		{ step: 300, score: '0.50', x: 100, y: 0, best: true }
+	]);
+	assert.equal(curve.path, 'M0,40L50,20L100,0');
+	assert.deepEqual(curve.best, { step: 300, score: '0.50' });
+});
+
+test('the likeness curve is flat for equal scores, centred for one, and empty without scores', () => {
+	const flat = likenessCurve(answer([checkpoint('c1', 100, { identity_score: 0.4 }), checkpoint('c2', 300, { identity_score: 0.4 })]), 100, 40);
+	assert.deepEqual(flat.points.map((point) => [point.x, point.y, point.best]), [[0, 20, true], [100, 20, true]]);
+	assert.deepEqual(flat.best, { step: 300, score: '0.40' });
+
+	const single = likenessCurve(answer([checkpoint('c1', 100, { identity_score: 0.4 })]), 100, 40);
+	assert.deepEqual(single.points.map((point) => [point.x, point.y]), [[50, 20]]);
+
+	for (const scores of [[], [null, '0.9', Number.NaN]]) {
+		const empty = likenessCurve(answer(scores.map((score, index) => checkpoint(`c${index}`, index, { identity_score: score }))), 100, 40);
+		assert.deepEqual(empty, { points: [], path: '', best: null });
+	}
 });
