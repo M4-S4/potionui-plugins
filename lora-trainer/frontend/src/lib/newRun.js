@@ -92,6 +92,15 @@ function timeLine(needs, steps) {
 	return { tone: MUTED, text: `Training time: about ${span} ${amount} at ${side}x${side} pixels. Preparing the images and rendering the samples add to it.` };
 }
 
+const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
+
+export function fitToSteps(form) {
+	const steps = form.max_steps;
+	if (!Number.isInteger(steps) || steps < 1) return { form, lowered: [] };
+	const lowered = BOUNDED_BY_STEPS.filter((name) => Number(form[name]) > steps);
+	return { form: { ...form, ...Object.fromEntries(lowered.map((name) => [name, steps])) }, lowered };
+}
+
 export function needLines(needs, freeMib, steps) {
 	if (!isObject(needs)) return [];
 	const processor = needs.text_encoder_on_cpu ? ' The text encoder runs on the processor.' : '';

@@ -15,6 +15,8 @@ import {
 	getCaptionWriter,
 	getDataset,
 	getLibraryItem,
+	clearCache,
+	getCache,
 	getPurge,
 	getResult,
 	getRun,
@@ -89,6 +91,8 @@ const ROUTES = [
 	['exportRun', () => exportRun, ['r?1', 'c1', 'Ann v2'], 'plugin', 'POST', '/runs/r%3F1/export', { checkpoint_id: 'c1', name: 'Ann v2' }],
 	['startLoadTest', () => startLoadTest, ['r#1'], 'plugin', 'POST', '/runs/r%231/load-test', undefined],
 	['getPurge', () => getPurge, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/purge', undefined],
+	['getCache', () => getCache, [], 'plugin', 'GET', '/cache', undefined],
+	['clearCache', () => clearCache, [], 'plugin', 'POST', '/cache/clear', undefined],
 	['purgeRun', () => purgeRun, ['r/1'], 'plugin', 'POST', '/runs/r%2F1/purge', undefined],
 	['getSocketTicket', () => getSocketTicket, [], 'app', 'POST', '/api/auth/ws-ticket', { path: '/ws/plugins/lora-trainer' }]
 ];

@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import DatasetScreen from './components/DatasetScreen.svelte';
+	import CachePanel from './components/CachePanel.svelte';
 	import DatasetsScreen from './components/DatasetsScreen.svelte';
 	import NewRunScreen from './components/NewRunScreen.svelte';
 	import Notice from './components/Notice.svelte';
@@ -46,5 +47,8 @@
 			onOpen={(id) => (view = datasetView(id))}
 			onOpenRun={(opened) => (view = opened)}
 		/>
+		{#if isAdmin(user)}
+			<CachePanel {api} />
+		{/if}
 	{/if}
 </div>

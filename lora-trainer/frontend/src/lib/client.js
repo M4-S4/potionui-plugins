@@ -130,4 +130,6 @@ export const exportRun = (api, id, checkpointId, name) => plugin(api, 'POST', `$
 export const startLoadTest = (api, id) => plugin(api, 'POST', `${runPath(id)}/load-test`);
 export const getPurge = (api, id) => plugin(api, 'GET', `${runPath(id)}/purge`);
 export const purgeRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/purge`);
+export const getCache = (api) => plugin(api, 'GET', '/cache');
+export const clearCache = (api) => plugin(api, 'POST', '/cache/clear');
 export const getSocketTicket = (api) => app(api, 'POST', '/api/auth/ws-ticket', { path: SOCKET_PATH });

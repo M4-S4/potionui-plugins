@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import export, identity, load_test, monitor, purge, runs, weights
+from . import cache, export, identity, load_test, monitor, purge, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -102,3 +102,13 @@ def read_purge(run_id: str, user: User = Depends(get_current_active_user)):
 @router.post("/runs/{run_id}/purge")
 async def purge_run(run_id: str, user: User = Depends(get_current_active_user)):
     return await asyncio.to_thread(answer, lambda: purge.purge(user, run_id))
+
+
+@router.get("/cache")
+def read_cache(user: User = Depends(get_current_active_user)):
+    return answer(lambda: cache.size(user))
+
+
+@router.post("/cache/clear")
+async def clear_cache(user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: cache.clear(user))

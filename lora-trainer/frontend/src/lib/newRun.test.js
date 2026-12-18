@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, checkRecord, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, checkRecord, fitToSteps, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -269,4 +269,16 @@ test('the saved check of a dataset is kept under its own name, and a storage tha
 	assert.doesNotThrow(() => savedChecks.write(refusing, 'd1', 'record'));
 	assert.doesNotThrow(() => savedChecks.forget(refusing, 'd1'));
 	assert.equal(savedChecks.read(undefined, 'd1'), null);
+});
+
+test('steps below a period bring that period down to the steps and say which ones, a lower or empty one stays', () => {
+	const form = { ...SETTLED, max_steps: 60, warmup_steps: 100, checkpoint_every: 250, sample_every: 60 };
+
+	assert.deepEqual(fitToSteps(form), { form: { ...form, warmup_steps: 60, checkpoint_every: 60 }, lowered: ['warmup_steps', 'checkpoint_every'] });
+	const off = { ...SETTLED, max_steps: 60, warmup_steps: 0, checkpoint_every: 20, sample_every: 0 };
+	assert.deepEqual(fitToSteps(off), { form: off, lowered: [] });
+	for (const steps of [null, 0, 2.5, -4]) {
+		const unread = { ...SETTLED, max_steps: steps, checkpoint_every: 250 };
+		assert.deepEqual(fitToSteps(unread), { form: unread, lowered: [] });
+	}
 });

@@ -1,4 +1,5 @@
 <script>
+	import { fitToSteps } from '../lib/newRun.js';
 	import { FIELD, LABEL } from './field.js';
 
 	let { form = $bindable(), choices } = $props();
@@ -17,14 +18,28 @@
 		['resolution', 'Resolution'],
 		['scheduler', 'Scheduler']
 	];
+	const STEPS = 'max_steps';
+
+	let lowered = $state([]);
+
+	function fit() {
+		const result = fitToSteps(form);
+		form = result.form;
+		lowered = result.lowered;
+	}
 </script>
 
 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 	{#each NUMBERS as [name, label] (name)}
-		<label class={LABEL}>
-			{label}
-			<input class={FIELD} type="number" step="any" bind:value={form[name]} />
-		</label>
+		<div class="flex flex-col gap-1">
+			<label class={LABEL}>
+				{label}
+				<input class={FIELD} type="number" step="any" bind:value={form[name]} onchange={name === STEPS ? fit : undefined} />
+			</label>
+			{#if lowered.includes(name)}
+				<span class="text-xs text-fg-muted">Lowered to {form[STEPS]}, the number of steps.</span>
+			{/if}
+		</div>
 	{/each}
 	{#each SELECTS as [name, label] (name)}
 		<label class={LABEL}>
