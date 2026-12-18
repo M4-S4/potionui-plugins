@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import export, identity, load_test, monitor, purge, runs, weights
+from . import export, identity, load_test, merge, monitor, purge, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -15,6 +15,7 @@ RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
 CHECKPOINT_FIELDS = ("id", "step", "identity_score")
 FACE_MODELS = ("face_detector", "face_embedder")
 PNG = "image/png"
+MERGED_STEPS = "merged_steps"
 
 
 class Choice(Strict):
@@ -23,7 +24,9 @@ class Choice(Strict):
 
 
 def checkpoint_view(run, row):
-    return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": identity.samples(run, row["step"])}
+    if merge.is_merged(row):
+        return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": [], MERGED_STEPS: merge.steps_of(run["id"], row) or []}
+    return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": identity.samples(run, row["step"]), MERGED_STEPS: None}
 
 
 def result(user, run_id):
@@ -42,6 +45,7 @@ def scored(user, run_id):
     from src.plugin_api import media
 
     result(user, run_id)
+    merge.ensure(run_id)
     available = all(getattr(media, name)()["available"] for name in FACE_MODELS)
     if available:
         identity.score(run_id, media.detect_faces, media.embed_faces)

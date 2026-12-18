@@ -1,6 +1,7 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
+	import LikenessCurve from './LikenessCurve.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
@@ -23,6 +24,7 @@
 	let name = $state('');
 	let refusal = $state('');
 	let busy = $state(false);
+	let scoring = $state(false);
 
 	const samples = createSampleImages((sample) => getSample(api, runId, sample), {
 		create: (blob) => URL.createObjectURL(blob),
@@ -37,7 +39,10 @@
 	const test = $derived(loadTestState(data?.load_test));
 	const typed = $derived(exportName(name));
 
-	onMount(() => poller.poll());
+	onMount(() => {
+		poller.poll();
+		score();
+	});
 
 	onDestroy(() => {
 		poller.close();
@@ -54,9 +59,10 @@
 	}
 
 	async function score() {
-		busy = true;
+		scoring = true;
 		const result = await computeScores(api, runId);
-		busy = false;
+		scoring = false;
+		if (poller.closed()) return;
 		if (!result.ok) return fail(result.error);
 		data = result.data;
 		note = scoreNote(result.data);
@@ -107,11 +113,12 @@
 		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
 			<div class="flex flex-wrap items-center gap-2">
 				<h2 class="mr-auto text-md font-semibold text-fg">Checkpoints</h2>
-				<ActionButton disabled={busy} onclick={score}>Compute identity scores</ActionButton>
+				{#if scoring}<span class="text-xs text-fg-muted">Scoring the checkpoints…</span>{/if}
 			</div>
 			{#if note}
 				<Notice tone="warning" text={note} />
 			{/if}
+			<LikenessCurve {data} />
 			{#if grid.rows.length}
 				<div class="overflow-x-auto">
 					<table class="w-full border-separate border-spacing-2 text-sm">
@@ -132,7 +139,13 @@
 												<input type="radio" class="mt-1" name="checkpoint" value={row.id} bind:group={chosen} />
 											{/if}
 											<span class="flex flex-col">
-												<span class="font-medium text-fg">Step {row.step}</span>
+												{#if row.merged}
+													<span class="font-medium text-fg">Merged</span>
+													<span class="text-xs text-fg-muted">{row.merged}</span>
+													<span class="text-xs text-fg-subtle">No samples: try it with the test after export.</span>
+												{:else}
+													<span class="font-medium text-fg">Step {row.step}</span>
+												{/if}
 												{#if row.score}<span class="font-mono text-xs text-fg-muted">Identity {row.score}</span>{/if}
 												{#if row.best}<span class="text-xs font-medium text-success">Highest score</span>{/if}
 												{#if row.chosen}<span class="text-xs font-medium text-accent">Exported</span>{/if}
@@ -193,7 +206,7 @@
 					<Notice tone="danger" text={refusal} />
 				{/if}
 				<div>
-					<ActionButton variant="primary" disabled={busy || !exportReady(data, chosen, name)} onclick={exportChoice}>Export</ActionButton>
+					<ActionButton variant="primary" disabled={busy || scoring || !exportReady(data, chosen, name)} onclick={exportChoice}>Export</ActionButton>
 				</div>
 			</section>
 		{/if}

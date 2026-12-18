@@ -6,7 +6,7 @@ import stat
 import threading
 from types import SimpleNamespace
 
-from . import PLUGIN_VERSION, dataset_items, monitor, run_config, runs
+from . import PLUGIN_VERSION, dataset_items, merge, monitor, run_config, runs
 from .errors import Conflict, Invalid, NotFound
 
 LORA_TYPE = "lora"
@@ -18,6 +18,7 @@ EXECUTE_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
 POSIX = "posix"
 FILE = "file"
 TAGGED = "base_model_tagged"
+MERGED_KEY = "lora_trainer.merged_steps"
 NAMING = threading.Lock()
 ROOT_ERROR = "ModelRootError"
 NOT_WRITABLE = "model_folder_not_writable"
@@ -68,6 +69,7 @@ def _metadata(run, row):
         "lora_trainer.version": PLUGIN_VERSION,
         "lora_trainer.config_sha256": hashlib.sha256(config_json).hexdigest(),
         "lora_trainer.step": str(row["step"]),
+        **({MERGED_KEY: ",".join(map(str, merge.steps_of(run["id"], row)))} if merge.is_merged(row) else {}),
     }
 
 

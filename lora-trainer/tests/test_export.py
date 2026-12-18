@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from backend import PLUGIN_VERSION, dataset_items, export, run_config, runs
+from backend import PLUGIN_VERSION, dataset_items, export, merge, run_config, runs
 from backend.errors import Conflict, Invalid, NotFound
 from engine.checkpoint import LORA_FILE
 from engine.config import ABSOLUTE_PATH_PATTERN, load_config
@@ -132,6 +132,20 @@ def test_the_exported_metadata_has_the_family_keys_the_run_keys_and_no_path_or_u
     ).hexdigest()
     assert metadata["lora_trainer.step"] == str(STEP)
     assert metadata["dataset.trigger"] == TRIGGER
+
+
+def test_an_exported_merged_checkpoint_names_the_steps_it_was_merged_from(world, models):
+    merge.ensure(world.run["id"])
+    merged = next(row for row in runs.checkpoints_of(world.run["id"]) if merge.is_merged(row))
+
+    export.export(make_user(OWNER), world.run["id"], merged["id"], NAME)
+
+    state_written, metadata = read_lora(models.folder / FIRST_FILE)
+    assert set(metadata) == set(get(FAMILY).export_metadata(load_config(world.folder / run_config.CONFIG_FILE))) | ADDED_KEYS | {
+        "lora_trainer.merged_steps",
+    }
+    assert (metadata["lora_trainer.step"], metadata["lora_trainer.merged_steps"]) == (str(STEP), "100,200")
+    assert all(torch.equal(state_written[key], tensor) for key, tensor in lora_state().items())
 
 
 @pytest.mark.parametrize(("existing", "expected"), [

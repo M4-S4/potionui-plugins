@@ -122,7 +122,7 @@ function spread(points) {
 	return Array.from({ length: CURVE_POINTS }, (_, index) => points[Math.round((index * last) / (CURVE_POINTS - 1))]);
 }
 
-const rounded = (value) => Math.round(value * 100) / 100;
+export const rounded = (value) => Math.round(value * 100) / 100;
 
 export function lossPath(points, width, height) {
 	if (!points.length) return '';

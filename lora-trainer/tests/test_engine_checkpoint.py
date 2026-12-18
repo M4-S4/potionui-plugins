@@ -160,3 +160,76 @@ def test_a_restored_generator_draws_what_an_uninterrupted_generator_draws(tmp_pa
     restore_generator(restored, trainer_state["noise"])
     assert isinstance(saved, str)
     assert torch.equal(torch.rand(10, generator=restored), expected)
+
+
+def saved_steps(run_dir, steps):
+    return [write_checkpoint(run_dir, step, lora_state(step), empty_optimizer_state(), TRAINER_STATE) for step in steps]
+
+
+def test_merging_checkpoints_writes_the_equal_mean_of_their_weights_in_their_dtypes_with_the_steps_it_came_from(tmp_path):
+    folders = saved_steps(tmp_path, (300, 600, 900))
+
+    merged = checkpoint.merge_checkpoints(tmp_path, folders)
+
+    state = checkpoint.load_file(merged / checkpoint.LORA_FILE)
+    states = [lora_state(step) for step in (300, 600, 900)]
+    expected_down = sum(each["down.weight"] for each in states) / 3
+    expected_up = (sum(each["up.weight"].float() for each in states) / 3).to(torch.bfloat16)
+    assert torch.allclose(state["down.weight"], expected_down)
+    assert state["up.weight"].dtype == torch.bfloat16
+    assert torch.equal(state["up.weight"], expected_up)
+    assert state["alpha"].dtype == torch.float16 and state["alpha"].item() == 4.0
+    assert checkpoint.merged_steps(merged) == [300, 600, 900]
+    assert (merged / checkpoint.COMPLETE_FILE).is_file()
+    assert not (merged / checkpoint.OPTIMIZER_FILE).exists()
+
+
+def test_a_merged_checkpoint_is_named_after_its_last_step_and_is_never_taken_for_a_step_to_resume_from(tmp_path):
+    folders = saved_steps(tmp_path, (900, 300, 600))
+
+    merged = checkpoint.merge_checkpoints(tmp_path, folders)
+
+    assert merged.name == f"{checkpoint.MERGED_PREFIX}{checkpoint.step_name(900)}"
+    assert checkpoint.merged_steps(merged) == [300, 600, 900]
+    assert latest_complete(tmp_path) == (900, tmp_path / "checkpoints" / checkpoint.step_name(900))
+    assert step_directories(tmp_path) == [checkpoint.step_name(step) for step in (300, 600, 900)]
+
+
+def test_merging_again_replaces_the_merged_checkpoint_and_leaves_no_staging_folder(tmp_path):
+    folders = saved_steps(tmp_path, (300, 600))
+    checkpoint.merge_checkpoints(tmp_path, folders)
+
+    merged = checkpoint.merge_checkpoints(tmp_path, folders)
+
+    assert sorted(path.name for path in (tmp_path / "checkpoints").iterdir()) == [
+        merged.name,
+        checkpoint.step_name(300),
+        checkpoint.step_name(600),
+    ]
+
+
+def test_a_step_checkpoint_has_no_merged_steps(tmp_path):
+    assert checkpoint.merged_steps(saved_steps(tmp_path, (300,))[0]) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda state: state.update(alpha=torch.tensor(8.0, dtype=torch.float16)),
+        lambda state: state.pop("up.weight"),
+        lambda state: state.update(extra=torch.zeros(1)),
+        lambda state: state.update({"down.weight": torch.zeros(2, 8)}),
+    ],
+)
+def test_checkpoints_of_different_shapes_or_ranks_are_refused_and_nothing_is_written(tmp_path, change):
+    first, second = saved_steps(tmp_path, (300, 600))
+    state = lora_state(600)
+    change(state)
+    checkpoint.save_file({name: tensor.contiguous() for name, tensor in state.items()}, second / checkpoint.LORA_FILE)
+
+    with pytest.raises(EngineError) as raised:
+        checkpoint.merge_checkpoints(tmp_path, [first, second])
+
+    assert raised.value.error_class == "internal"
+    assert step_directories(tmp_path) == [checkpoint.step_name(300), checkpoint.step_name(600)]
+    assert sorted(path.name for path in (tmp_path / "checkpoints").iterdir()) == step_directories(tmp_path)
