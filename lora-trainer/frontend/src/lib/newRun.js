@@ -1,5 +1,5 @@
 import { formatBytes, formatDuration } from './format.js';
-import { groupFindings } from './preflight.js';
+import { groupFindings, planOf } from './preflight.js';
 
 export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts'];
 const PROMPTS = 'sample_prompts';
@@ -148,3 +148,41 @@ export function launchBody(datasetId, check) {
 export function refusedFindings(error, items) {
 	return error.code === PREFLIGHT_FAILED ? groupFindings({ findings: error.items }, items) : null;
 }
+
+function parsed(text) {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
+export function checkRecord(chosen, data, check) {
+	return JSON.stringify({ chosen, data, key: check.key });
+}
+
+export function restoreCheck(text, items) {
+	const record = parsed(text);
+	if (!isObject(record) || !isObject(record.chosen)) return null;
+	const plan = planOf(record.chosen);
+	if (!plan) return null;
+	const check = checked(plan, record.data, items);
+	if (check.key !== record.key) return null;
+	return { chosen: plan.models, check, report: groupFindings(record.data, items) };
+}
+
+const CHECK_PREFIX = 'lora-trainer:check:';
+
+function quietly(action, fallback) {
+	try {
+		return action();
+	} catch {
+		return fallback;
+	}
+}
+
+export const savedChecks = {
+	read: (storage, datasetId) => quietly(() => storage.getItem(CHECK_PREFIX + datasetId), null),
+	write: (storage, datasetId, record) => quietly(() => storage.setItem(CHECK_PREFIX + datasetId, record)),
+	forget: (storage, datasetId) => quietly(() => storage.removeItem(CHECK_PREFIX + datasetId))
+};

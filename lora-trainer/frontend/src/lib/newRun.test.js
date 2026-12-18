@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings } from './newRun.js';
+import { OPTION_NAMES, checkRecord, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -227,4 +227,46 @@ test('a launch refused by the checks shows the blocking findings it lists, any o
 	});
 	assert.equal(refusedFindings({ code: 'invalid_option', message: 'rank: a whole number from 1 to 128', status: 400, items: ['rank'] }, items), null);
 	assert.deepEqual(refusedFindings({ code: 'preflight_failed', message: 'x', status: 400 }, items).images, []);
+});
+
+test('a saved check comes back on the same dataset, models and options, with its findings', () => {
+	const items = [{ id: 'a', state: 'active', caption: 'ann woman' }];
+	const data = { ...ANSWER, findings: [{ code: 'no_face', severity: 'warning', message: 'No face', item_id: 'a', detail: {} }] };
+	const saved = checkRecord(PLAN.models, data, checked(PLAN, data, items));
+	const restored = restoreCheck(saved, items);
+
+	assert.deepEqual(restored.chosen, PLAN.models);
+	assert.deepEqual(restored.check, checked(PLAN, data, items));
+	assert.equal(launchReady(restored.check, PLAN, restored.check.form, items), true);
+	assert.deepEqual(restored.report.images.map((image) => [image.itemId, image.position]), [['a', 1]]);
+});
+
+test('a saved check is dropped once an image, a caption or the check itself changed, or when it cannot be read', () => {
+	const items = [{ id: 'a', state: 'active', caption: 'ann woman' }];
+	const saved = checkRecord(PLAN.models, ANSWER, checked(PLAN, ANSWER, items));
+	const record = JSON.parse(saved);
+
+	assert.equal(restoreCheck(saved, [{ ...items[0], caption: 'ann woman, smiling' }]), null);
+	assert.equal(restoreCheck(saved, []), null);
+	assert.equal(restoreCheck(JSON.stringify({ ...record, data: { ...ANSWER, options: { ...SETTLED, seed: 1 } } }), items), null);
+	assert.equal(restoreCheck(JSON.stringify({ ...record, chosen: { ...PLAN.models, vae: '' } }), items), null);
+	assert.equal(restoreCheck(JSON.stringify({ ...record, data: null }), items), null);
+	for (const text of [null, '', '{', '[]', 'null', JSON.stringify({ ...record, chosen: 'm1' })]) assert.equal(restoreCheck(text, items), null);
+});
+
+test('the saved check of a dataset is kept under its own name, and a storage that refuses is ignored', () => {
+	const kept = new Map();
+	const storage = { getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => kept.set(name, value), removeItem: (name) => kept.delete(name) };
+	const refusing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('full'); }, removeItem: () => { throw new Error('denied'); } };
+
+	savedChecks.write(storage, 'd1', 'record');
+	assert.deepEqual([...kept], [['lora-trainer:check:d1', 'record']]);
+	assert.equal(savedChecks.read(storage, 'd1'), 'record');
+	assert.equal(savedChecks.read(storage, 'd2'), null);
+	savedChecks.forget(storage, 'd1');
+	assert.equal(kept.size, 0);
+	assert.equal(savedChecks.read(refusing, 'd1'), null);
+	assert.doesNotThrow(() => savedChecks.write(refusing, 'd1', 'record'));
+	assert.doesNotThrow(() => savedChecks.forget(refusing, 'd1'));
+	assert.equal(savedChecks.read(undefined, 'd1'), null);
 });

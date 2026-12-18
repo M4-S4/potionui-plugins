@@ -12,6 +12,7 @@
 	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
 	import { createThumbnails } from '../lib/media.js';
 	import {
+		checkRecord,
 		checked,
 		choiceLabel,
 		companionChoices,
@@ -23,7 +24,9 @@
 		optionsOf,
 		preselected,
 		readBaseModels,
-		refusedFindings
+		refusedFindings,
+		restoreCheck,
+		savedChecks
 	} from '../lib/newRun.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
@@ -32,6 +35,13 @@
 	const [BASE, ...COMPANION_ROLES] = MODEL_ROLES;
 	const NEED_TONES = { muted: 'text-fg-muted', warning: 'text-warning' };
 	const host = () => window.__potionui;
+	const storage = () => {
+		try {
+			return window.localStorage;
+		} catch {
+			return null;
+		}
+	};
 	const fail = (error) => toast(host(), 'error', error.message);
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 
@@ -48,6 +58,7 @@
 	let refusal = $state('');
 	let loadError = $state('');
 	let busy = $state(false);
+	let kept = $state(false);
 
 	const plan = $derived(planOf(chosen));
 	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
@@ -80,6 +91,17 @@
 		for (const { role } of COMPANION_ROLES) {
 			if (!chosen[role]) chosen[role] = preselected(choices[role]);
 		}
+		restore();
+	}
+
+	function restore() {
+		const restored = restoreCheck(savedChecks.read(storage(), datasetId), items);
+		if (!restored || !MODEL_ROLES.every(({ role }) => choices[role]?.some((choice) => choice.id === restored.chosen[role]))) return;
+		Object.assign(chosen, restored.chosen);
+		check = restored.check;
+		form = check.form;
+		report = restored.report;
+		kept = true;
 	}
 
 	async function changed(request) {
@@ -116,6 +138,7 @@
 	async function runCheck() {
 		const asked = plan;
 		busy = true;
+		kept = false;
 		refusal = '';
 		const result = await runPreflight(api, datasetId, { ...asked, options: optionsOf(form) });
 		busy = false;
@@ -128,6 +151,7 @@
 		check = checked(asked, result.data, items);
 		form = check.form;
 		report = groupFindings(result.data, items);
+		savedChecks.write(storage(), datasetId, checkRecord(asked.models, result.data, check));
 	}
 
 	async function launch() {
@@ -135,7 +159,10 @@
 		refusal = '';
 		const result = await createRun(api, launchBody(datasetId, check));
 		busy = false;
-		if (result.ok) return onLaunched(result.data.id);
+		if (result.ok) {
+			savedChecks.forget(storage(), datasetId);
+			return onLaunched(result.data.id);
+		}
 		refusal = result.error.message;
 		const findings = refusedFindings(result.error, items);
 		if (findings) {
@@ -198,6 +225,9 @@
 				<ActionButton disabled={busy || !plan} onclick={runCheck}>{busy ? 'Working…' : 'Check'}</ActionButton>
 				<ActionButton variant="primary" disabled={busy || !ready} onclick={launch}>Launch</ActionButton>
 			</div>
+			{#if kept && !stale}
+				<p class="text-sm text-fg-muted">Result of your last check: the dataset, the models and the options have not changed since.</p>
+			{/if}
 			{#if stale}
 				<Notice tone="warning" text="A model, an option or an image changed since the last check. Check again before launching." />
 			{/if}
