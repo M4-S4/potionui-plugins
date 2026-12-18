@@ -880,3 +880,39 @@ def test_start_watching_schedules_one_watcher_and_stop_watching_cancels_it(monke
     monitor.start_watching()
     assert len(scheduled) == 2
     monitor.stop_watching()
+
+
+def test_a_training_run_keeps_going_when_the_clock_moves_the_creation_time_of_its_engine(engines, options, monkeypatch):
+    options.update(LONG_RUN)
+    run = create()
+    ticking(run, lambda current: current["step"] >= 1)
+    engine = engines[run["id"]].engine
+    read = launcher.psutil.Process.create_time
+    monkeypatch.setattr(launcher.psutil.Process, "create_time", lambda process: read(process) + 3.0)
+
+    monitor.tick()
+
+    assert runs.find(run["id"])["state"] == runs.TRAINING
+    assert launcher.alive(engine)
+
+
+@pytest.mark.parametrize("intent", ASKED)
+def test_an_engine_that_could_not_be_killed_is_logged(engines, options, monkeypatch, caplog, intent):
+    options.update(LONG_RUN, ignore_commands=True)
+    run = create()
+    ask, _ = ASKED[intent]
+    ticking(run, lambda current: current["step"] >= 1)
+    engine = engines[run["id"]].engine
+    assert ask(user(OWNER), run["id"])[1]
+    monitor.request_stop(run["id"])
+    real_kill = launcher.kill
+    monkeypatch.setattr(launcher, "kill", lambda engine: False)
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        monitor.tick(STATE_TIME)
+        monitor.tick(STATE_TIME + timedelta(seconds=61))
+
+    assert [record.getMessage() for record in caplog.records if record.name == LOGGER and record.levelno == logging.WARNING] == [
+        f"The engine of run {run['id']} could not be killed"
+    ]
+    assert real_kill(engine)

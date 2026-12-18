@@ -123,7 +123,8 @@ def _forget(run_id, waited=0.0):
     tracked = ENGINES.pop(run_id, None)
     if tracked is not None:
         launcher.wait(tracked.engine, waited)
-        launcher.kill(tracked.engine)
+        if not launcher.kill(tracked.engine):
+            LOGGER.warning("The engine of run %s could not be killed", run_id)
 
 
 def _broken(run_id, run_dir):

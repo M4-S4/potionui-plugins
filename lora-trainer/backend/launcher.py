@@ -26,7 +26,7 @@ WINDOWS = sys.platform == "win32"
 @dataclass(frozen=True)
 class Engine:
     pid: int
-    created: Optional[float]
+    run_dir: Path
     process: Optional[subprocess.Popen]
 
 
@@ -46,13 +46,6 @@ def isolation():
     return {"start_new_session": True}
 
 
-def creation_time(pid):
-    try:
-        return psutil.Process(pid).create_time()
-    except psutil.Error:
-        return None
-
-
 def start(run_dir, *, module=ENGINE_MODULE, python_path=None, cwd=None) -> Engine:
     run_dir = Path(run_dir).absolute()
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -67,7 +60,7 @@ def start(run_dir, *, module=ENGINE_MODULE, python_path=None, cwd=None) -> Engin
             command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             cwd=str(cwd if cwd is not None else core_root()), env=environment, **isolation(),
         )
-    return Engine(process.pid, creation_time(process.pid), process)
+    return Engine(process.pid, run_dir, process)
 
 
 def names_run_dir(process, run_dir):
@@ -98,19 +91,23 @@ def adopt(run_dir) -> Optional[Engine]:
         process = psutil.Process(pid)
         if not names_run_dir(process, run_dir):
             return None
-        return Engine(pid, process.create_time(), None)
+        return Engine(pid, Path(run_dir), None)
     except psutil.Error:
         return None
 
 
 def lookup(engine):
+    if engine.process is not None and engine.process.poll() is not None:
+        return None, False
     try:
         process = psutil.Process(engine.pid)
-        if engine.created is not None and process.create_time() != engine.created:
+        if engine.process is None and not names_run_dir(process, engine.run_dir):
             return None, True
         return process, False
     except psutil.NoSuchProcess:
         return None, False
+    except psutil.Error:
+        return None, True
 
 
 def lives(process):

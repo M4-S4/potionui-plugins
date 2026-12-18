@@ -31,7 +31,7 @@ REPORT_FILE = "probe.json"
 PROBE_MODULE = "probe"
 ORIGIN_MODULES = ("which", "later", "served")
 SHORT_GRACE = 0.3
-WRONG_SECONDS = 1000.0
+CLOCK_STEP_SECONDS = 3.0
 REAL_MODULE = "engine"
 
 
@@ -197,7 +197,41 @@ def test_adopt_finds_a_running_engine_from_its_state_file_and_can_kill_it(tmp_pa
     wait_until(lambda: read_state(run_dir))
     adopted = launcher.adopt(run_dir)
 
-    assert (adopted.pid, adopted.created, adopted.process) == (engine.pid, engine.created, None)
+    assert (adopted.pid, adopted.run_dir, adopted.process) == (engine.pid, engine.run_dir, None)
+    assert launcher.alive(adopted)
+    assert launcher.kill(adopted)
+    assert not launcher.alive(adopted)
+    assert not lingers(engine.pid)
+
+
+def naming(run_dir):
+    return [sys.executable, "-c", "pass", launcher.RUN_DIR_OPTION, str(run_dir)]
+
+
+def shifted_clock(monkeypatch):
+    read = psutil.Process.create_time
+    monkeypatch.setattr(psutil.Process, "create_time", lambda process: read(process) + CLOCK_STEP_SECONDS)
+
+
+def test_an_engine_the_server_started_stays_alive_and_killable_when_the_clock_moves_its_creation_time(tmp_path, reaper, monkeypatch):
+    run_dir = configure(tmp_path / "run", hang_at=1)
+    engine = begin(reaper, run_dir)
+    wait_until(lambda: read_state(run_dir))
+    shifted_clock(monkeypatch)
+
+    assert launcher.alive(engine)
+    assert launcher.kill(engine)
+    assert not launcher.alive(engine)
+    assert not lingers(engine.pid)
+
+
+def test_an_adopted_engine_stays_alive_and_killable_when_the_clock_moves_its_creation_time(tmp_path, reaper, monkeypatch):
+    run_dir = configure(tmp_path / "run", hang_at=1)
+    engine = begin(reaper, run_dir)
+    wait_until(lambda: read_state(run_dir))
+    adopted = launcher.adopt(run_dir)
+    shifted_clock(monkeypatch)
+
     assert launcher.alive(adopted)
     assert launcher.kill(adopted)
     assert not launcher.alive(adopted)
@@ -231,10 +265,9 @@ def test_adopt_finds_nothing_for_an_unreadable_state_file(tmp_path):
     assert launcher.adopt(tmp_path) is None
 
 
-def test_an_engine_whose_pid_was_reused_is_not_alive_and_is_not_killed(tmp_path, reaper):
+def test_an_engine_whose_pid_now_belongs_to_another_process_is_not_alive_and_is_not_killed(tmp_path, reaper):
     helper = reaper.track(subprocess.Popen(CHILD_COMMAND, stdin=subprocess.DEVNULL))
-    created = psutil.Process(helper.pid).create_time()
-    stale = launcher.Engine(helper.pid, created - WRONG_SECONDS, None)
+    stale = launcher.Engine(helper.pid, (tmp_path / "run").absolute(), None)
 
     assert not launcher.alive(stale)
     assert launcher.kill(stale)
@@ -255,17 +288,16 @@ def test_a_relative_run_folder_is_the_one_the_engine_writes_in_whatever_its_work
 
 
 @pytest.mark.skipif(not POSIX, reason="an ended process that nobody waited for stays listed only on POSIX")
-def test_an_adopted_engine_that_ended_without_being_waited_for_is_not_alive(reaper):
-    helper = reaper.track(subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL))
-    created = psutil.Process(helper.pid).create_time()
+def test_an_adopted_engine_that_ended_without_being_waited_for_is_not_alive(tmp_path, reaper):
+    helper = reaper.track(subprocess.Popen(naming(tmp_path), stdin=subprocess.DEVNULL))
     wait_until(lambda: psutil.Process(helper.pid).status() == psutil.STATUS_ZOMBIE)
 
-    assert not launcher.alive(launcher.Engine(helper.pid, created, None))
+    assert not launcher.alive(launcher.Engine(helper.pid, tmp_path.absolute(), None))
 
 
-def test_an_adopted_engine_has_no_exit_code(reaper):
-    helper = reaper.track(subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL))
-    adopted = launcher.Engine(helper.pid, psutil.Process(helper.pid).create_time(), None)
+def test_an_adopted_engine_has_no_exit_code(tmp_path, reaper):
+    helper = reaper.track(subprocess.Popen(naming(tmp_path), stdin=subprocess.DEVNULL))
+    adopted = launcher.Engine(helper.pid, tmp_path.absolute(), None)
     helper.wait(WAIT_SECONDS)
 
     assert launcher.exit_code(adopted) is None
@@ -293,3 +325,30 @@ def test_kill_reports_failure_when_a_process_of_the_tree_survives(tmp_path, reap
 def test_the_plugin_root_is_this_plugin_and_the_core_root_holds_the_plugin_api():
     assert launcher.plugin_root().resolve() == PLUGIN_ROOT.resolve()
     assert (launcher.core_root() / "src" / "plugin_api").is_dir()
+
+
+def test_a_started_engine_that_ended_never_kills_the_process_that_took_its_pid(tmp_path, reaper):
+    ended = subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL)
+    ended.wait(WAIT_SECONDS)
+    stranger = reaper.track(subprocess.Popen([*CHILD_COMMAND, launcher.RUN_DIR_OPTION, str(tmp_path)], stdin=subprocess.DEVNULL))
+    engine = launcher.Engine(stranger.pid, tmp_path.absolute(), ended)
+
+    assert not launcher.alive(engine)
+    assert launcher.kill(engine)
+    with pytest.raises(subprocess.TimeoutExpired):
+        stranger.wait(SHORT_GRACE)
+
+
+def test_an_adopted_engine_whose_command_line_cannot_be_read_is_not_alive_and_is_not_killed(tmp_path, reaper, monkeypatch):
+    helper = reaper.track(subprocess.Popen([*CHILD_COMMAND, launcher.RUN_DIR_OPTION, str(tmp_path)], stdin=subprocess.DEVNULL))
+    adopted = launcher.Engine(helper.pid, tmp_path.absolute(), None)
+
+    def refused(process):
+        raise psutil.AccessDenied(process.pid)
+
+    monkeypatch.setattr(psutil.Process, "cmdline", refused)
+
+    assert not launcher.alive(adopted)
+    assert launcher.kill(adopted)
+    with pytest.raises(subprocess.TimeoutExpired):
+        helper.wait(SHORT_GRACE)
