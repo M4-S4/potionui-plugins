@@ -8,7 +8,7 @@ from backend import PLUGIN_ID, monitor, planning, runs
 from backend.api import router
 from backend.errors import Invalid
 from engine.protocol import (
-    CHECKPOINT, ENCODING, ERROR, EVENTS_FILE, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
+    CHECKPOINT, COUNT, ENCODING, ERROR, EVENTS_FILE, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
     EventWriter,
 )
 from src.plugin_api import get_current_active_user
@@ -343,6 +343,7 @@ def test_every_event_type_keeps_only_its_shown_fields(site):
     extra = {"secret": SECRET}
     written = write_events(run, [
         (PHASE, {"phase": "training", **extra}),
+        (COUNT, {"phase": "sampling", "done": 1, "total": 4, **extra}),
         (PROGRESS, {"step": 1, "total": 2, "loss": 0.5, "loss_ema": 0.4, "lr": 0.001, "it_s": 2.0,
                     "vram_peak_mb": 10, "vram_reserved_mb": 12, "eta_s": 3, **extra}),
         (SAMPLE, {"step": 1, "path": "samples/a.png", "prompt_index": 0, "seed": 7, **extra}),

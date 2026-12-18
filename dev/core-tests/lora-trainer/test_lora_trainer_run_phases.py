@@ -204,3 +204,35 @@ def test_the_checkpoint_lora_file_is_read_by_the_core_lora_loader_with_no_unmatc
     mapped, unmatched = map_lora_keys(dict(lora_weights(run_dir, 2)), module)
     assert unmatched == []
     assert len(mapped) == 12
+
+
+def counts(found, phase):
+    return [(event["done"], event["total"]) for event in of_type(found, "count") if event["phase"] == phase]
+
+
+def since_last_start(found):
+    starts = [index for index, event in enumerate(found) if event["type"] == "started"]
+    return found[starts[-1]:]
+
+
+def test_each_caching_phase_counts_the_entries_it_computes_right_after_entering_and_counts_none_on_a_complete_cache(make_run):
+    run_dir = make_run(training__max_steps=1)
+    assert run(run_dir) == 0
+    found, latents = events(run_dir), len(IMAGES) * FLIPS
+    assert counts(found, "caching_text") == [(done, TEXTS) for done in range(TEXTS + 1)]
+    assert counts(found, "caching_latents") == [(done, latents) for done in range(latents + 1)]
+    for phase in ("caching_text", "caching_latents"):
+        entered = found.index(next(event for event in found if event.get("phase") == phase))
+        assert found[entered + 1] == {**found[entered + 1], "type": "count", "phase": phase, "done": 0}
+    edit_config(run_dir, training__max_steps=2)
+    assert run(run_dir) == 0
+    again = since_last_start(events(run_dir))
+    assert (counts(again, "caching_text"), counts(again, "caching_latents")) == ([(0, 0)], [(0, 0)])
+
+
+def test_each_sampling_phase_counts_its_images_from_zero_to_the_number_of_prompts(make_run):
+    run_dir = make_run(training__max_steps=1, samples__every_steps=1)
+    assert run(run_dir) == 0
+    found = events(run_dir)
+    assert counts(found, "sampling") == [(done, PROMPTS) for done in range(PROMPTS + 1)] * 2
+    assert counts(found, "training") == []

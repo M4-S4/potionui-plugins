@@ -11,7 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from backend import api, monitor, runs, ws
 from engine.protocol import (
-    CHECKPOINT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
+    CHECKPOINT, COUNT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
 )
 from src.plugin_api import hooks, identity
 
@@ -26,6 +26,7 @@ REFUSAL = "Authentication required"
 SHOWN = [
     ({"type": STARTED, "resumed_step": 4, "device": "cuda:0", "pid": 9}, {"resumed_step": 4, "device": "cuda:0"}),
     ({"type": PHASE, "phase": "training", "detail": SECRET}, {"phase": "training"}),
+    ({"type": COUNT, "phase": "caching_text", "done": 2, "total": 5, "detail": SECRET}, {"phase": "caching_text", "done": 2, "total": 5}),
     (
         {"type": PROGRESS, "step": 1, "total": 2, "loss": 0.5, "loss_ema": 0.4, "lr": 0.001, "it_s": 2.0,
          "vram_peak_mb": 10, "vram_reserved_mb": 12, "eta_s": 3, "detail": SECRET},

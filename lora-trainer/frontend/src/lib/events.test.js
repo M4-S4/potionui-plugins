@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyFeed, foldPage, lossPath, progressFigures, readEvents, sampleGroups } from './events.js';
+import { emptySession } from './stages.js';
 
 const TS = '2026-12-17T10:00:00Z';
 const progress = (step, loss, fields = {}) => ({ type: 'progress', ts: TS, step, total: 100, loss, loss_ema: loss, lr: 0.0001, it_s: 1.5, vram_peak_mb: 9000, vram_reserved_mb: 9500, eta_s: 60, ...fields });
@@ -8,7 +9,7 @@ const sample = (step, index) => ({ type: 'sample', ts: TS, step, path: `samples/
 const page = (events, offset) => ({ events, offset });
 
 test('a new feed starts at the beginning of the events with nothing read', () => {
-	assert.deepEqual(emptyFeed(), { offset: 0, progress: null, points: [], samples: [], journal: [] });
+	assert.deepEqual(emptyFeed(), { offset: 0, progress: null, points: [], samples: [], journal: [], session: emptySession() });
 });
 
 test('a page moves the feed to its offset and keeps the latest progress and the loss of each step', () => {
@@ -206,4 +207,17 @@ test('a long loss curve is drawn with at most 500 points, the first and the last
 	assert.equal(commands.at(-1), '1998,10');
 	assert.equal(lossPath(points.slice(0, 500), 499, 10).split('L').length, 500);
 	assert.equal(lossPath([...points.slice(0, 1998), { step: 1998, loss: 5 }], 1998, 10).split('L').at(-1), '1998,0');
+});
+
+test('the feed follows the stages of the latest engine session, and counts stay out of the journal', () => {
+	const events = [
+		{ type: 'started', ts: TS, resumed_step: null, device: 'cuda' },
+		{ type: 'phase', ts: TS, phase: 'caching_text' },
+		{ type: 'count', ts: TS, phase: 'caching_text', done: 0, total: 3 },
+		{ type: 'count', ts: TS, phase: 'caching_text', done: 1, total: 3 }
+	];
+	const feed = foldPage(emptyFeed(), 0, page(events, 40));
+
+	assert.deepEqual(feed.session.entries.map((entry) => [entry.phase, entry.done, entry.total]), [['caching_text', 1, 3]]);
+	assert.deepEqual(feed.journal.map((entry) => entry.text), ['Caching the captions']);
 });

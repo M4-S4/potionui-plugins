@@ -6,6 +6,7 @@
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
 	import SampleImage from './SampleImage.svelte';
+	import StageList from './StageList.svelte';
 	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
 	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
 	import { eventTime } from '../lib/format.js';
@@ -14,16 +15,19 @@
 	import { createPoller } from '../lib/poller.js';
 	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
+	import { runStages } from '../lib/stages.js';
 
 	let { api, runId, onBack, onResult } = $props();
 
 	const TONES = { warning: 'text-warning', danger: 'text-danger' };
+	const SECOND = 1000;
 
 	let run = $state.raw(null);
 	let feed = $state.raw(emptyFeed());
 	let loadError = $state('');
 	let pollError = $state('');
 	let busy = $state(false);
+	let now = $state(Date.now() / SECOND);
 	let closeSignal = () => {};
 
 	const samples = createSampleImages((name) => getSample(api, runId, name), {
@@ -36,6 +40,8 @@
 	const actions = $derived(runActions(run));
 	const figures = $derived(progressFigures(feed.progress, isLive(run)));
 	const groups = $derived(sampleGroups(feed.samples));
+	const stages = $derived(runStages(feed.session, run?.config, now, isLive(run)));
+	const clock = setInterval(() => (now = Date.now() / SECOND), SECOND);
 
 	onMount(() => {
 		poller.poll();
@@ -50,6 +56,7 @@
 
 	onDestroy(() => {
 		poller.close();
+		clearInterval(clock);
 		closeSignal();
 		samples.release();
 	});
@@ -118,6 +125,10 @@
 		{/if}
 		{#if pollError}
 			<LoadFailure text={pollError} onRetry={poller.poll} />
+		{/if}
+
+		{#if stages.stages.length}
+			<StageList plan={stages} />
 		{/if}
 
 		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">

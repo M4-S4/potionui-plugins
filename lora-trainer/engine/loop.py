@@ -198,6 +198,9 @@ class Run:
         logger.info("phase %s", phase)
         self.events.emit("phase", phase=phase)
 
+    def count(self, done, total):
+        self.events.emit("count", phase=self.phase, done=done, total=total)
+
     def check_commands(self):
         commands = self.control.poll()
         if CHECKPOINT in commands and (self.module is None or not self.save()):
@@ -228,13 +231,15 @@ class Run:
         entries = {text: store.get(key) for text, key in keys.items()}
         missing = [text for text, entry in entries.items() if entry is None]
         logger.info("text cache: %d of %d entries to compute", len(missing), len(entries))
+        self.count(0, len(missing))
         if missing:
             self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), text_encoder_device(config, self.device))
-            for text in missing:
+            for done, text in enumerate(missing, 1):
                 self.check_commands()
                 conditioning = adapter.encode_captions(self.encoder, [text])
                 entries[text] = {"context": conditioning.context[0][conditioning.mask[0]].cpu()}
                 store.put(keys[text], entries[text])
+                self.count(done, len(missing))
             self.encoder = None
             release(self.device)
         self.contexts = {text: entry["context"] for text, entry in entries.items()}
@@ -255,13 +260,15 @@ class Run:
         entries = {pair: store.get(key) for pair, key in keys.items()}
         missing = [pair for pair, entry in entries.items() if entry is None]
         logger.info("latent cache: %d of %d entries to compute", len(missing), len(entries))
+        self.count(0, len(missing))
         if missing or self.sampling:
             self.vae = adapter.move(adapter.load_vae(config.weights.vae.path), self.device)
-        for position, flipped in missing:
+        for done, (position, flipped) in enumerate(missing, 1):
             self.check_commands()
             pixels = load_pixels(self.items[position], flipped)[None]
             entries[position, flipped] = {"latents": adapter.encode_images(self.vae, pixels)[0].cpu()}
             store.put(keys[position, flipped], entries[position, flipped])
+            self.count(done, len(missing))
         if self.sampling:
             self.vae = adapter.move(self.vae, CPU)
             empty_cache(self.device)
@@ -439,6 +446,7 @@ class Run:
         directory.mkdir(exist_ok=True)
         release(self.device)
         uncond = self.conditioning([UNCONDITIONAL])
+        self.count(0, len(samples.prompts))
         for index, (prompt, seed) in enumerate(zip(samples.prompts, samples.seeds)):
             latents = denoise(self.adapter, self.module, self.conditioning([prompt]), uncond, side, samples, seed)
             release(self.device)
@@ -448,6 +456,7 @@ class Run:
             name = f"{checkpoint.step_name(self.step)}-{index}{PNG_SUFFIX}"
             write_png(pixels, directory / name)
             self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", prompt_index=index, seed=seed)
+            self.count(index + 1, len(samples.prompts))
         empty_cache(self.device)
         self.sampled_step = self.step
         logger.info("samples rendered at step %d", self.step)

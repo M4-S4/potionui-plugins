@@ -11,6 +11,7 @@ from .errors import EngineError
 
 STARTED = "started"
 PHASE = "phase"
+COUNT = "count"
 PROGRESS = "progress"
 SAMPLE = "sample"
 CHECKPOINT = "checkpoint"
@@ -18,7 +19,7 @@ RELEASED = "released"
 WARNING = "warning"
 ERROR = "error"
 FINISHED = "finished"
-EVENT_TYPES = (STARTED, PHASE, PROGRESS, SAMPLE, CHECKPOINT, RELEASED, WARNING, ERROR, FINISHED)
+EVENT_TYPES = (STARTED, PHASE, COUNT, PROGRESS, SAMPLE, CHECKPOINT, RELEASED, WARNING, ERROR, FINISHED)
 CACHING_TEXT = "caching_text"
 CACHING_LATENTS = "caching_latents"
 TRAINING = "training"

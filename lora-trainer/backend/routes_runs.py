@@ -11,12 +11,12 @@ from .routes_common import answer
 
 if __name__.count(".") >= 2:
     from ..engine.protocol import (
-        CHECKPOINT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        CHECKPOINT, COUNT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
         EventReader,
     )
 else:
     from engine.protocol import (
-        CHECKPOINT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        CHECKPOINT, COUNT, ERROR, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
         EventReader,
     )
 
@@ -35,6 +35,7 @@ CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created
 EVENT_FIELDS = {
     STARTED: ("resumed_step", "device"),
     PHASE: ("phase",),
+    COUNT: ("phase", "done", "total"),
     PROGRESS: ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "vram_reserved_mb", "eta_s"),
     SAMPLE: ("step", "path", "prompt_index", "seed"),
     CHECKPOINT: ("step", "path"),

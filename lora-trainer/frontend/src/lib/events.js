@@ -1,5 +1,6 @@
 import { EVENT_PAGE } from './client.js';
 import { formatBytes, formatDuration } from './format.js';
+import { emptySession, foldSession } from './stages.js';
 
 const CURVE_POINTS = 500;
 const MEGABYTE = 1024 * 1024;
@@ -43,7 +44,7 @@ const JOURNAL = {
 };
 
 export function emptyFeed() {
-	return { offset: 0, progress: null, points: [], samples: [], journal: [] };
+	return { offset: 0, progress: null, points: [], samples: [], journal: [], session: emptySession() };
 }
 
 function withProgress(feed, event) {
@@ -62,11 +63,17 @@ function withSample(feed, event) {
 	return { ...feed, samples: [...feed.samples, { step: event.step, name, index: event.prompt_index }] };
 }
 
-function folded(feed, event) {
+function logged(feed, event) {
 	if (event?.type === 'progress') return withProgress(feed, event);
 	if (event?.type === 'sample') return withSample(feed, event);
 	const journal = JOURNAL[event?.type];
 	return journal ? { ...feed, journal: [...feed.journal, journal(event)] } : feed;
+}
+
+function folded(feed, event) {
+	const next = logged(feed, event);
+	const session = foldSession(feed.session, event);
+	return session === feed.session ? next : { ...next, session };
 }
 
 export function foldPage(feed, requested, page) {

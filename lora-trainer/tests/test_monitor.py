@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from backend import launcher, monitor, paths, queue, run_config, runs
 from engine.protocol import (
-    CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, CONTROL_DIR, DONE, ENCODING, ERROR, EVENTS_FILE, EXPORTING, FAILED, FINISHED,
+    CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, CONTROL_DIR, COUNT, DONE, ENCODING, ERROR, EVENTS_FILE, EXPORTING, FAILED, FINISHED,
     PHASE, PROGRESS, SAMPLING, STARTED, STATE_FILE, STOP, STOPPED, TRAINING, YIELD, YIELDED, EventWriter, read_state,
 )
 
@@ -916,3 +916,13 @@ def test_an_engine_that_could_not_be_killed_is_logged(engines, options, monkeypa
         f"The engine of run {run['id']} could not be killed"
     ]
     assert real_kill(engine)
+
+
+def test_count_events_leave_a_caching_run_as_it_is_and_still_move_its_offset(trainers):
+    run = at(runs.CACHING)
+    write_events(run, (COUNT, {"phase": CACHING_TEXT, "done": 0, "total": 2}), (COUNT, {"phase": CACHING_TEXT, "done": 1, "total": 2}))
+
+    monitor.follow(run, datetime.now(UTC))
+
+    kept = runs.find(run["id"])
+    assert (kept["state"], kept["error_code"], kept["events_offset"]) == (runs.CACHING, None, events_size(run))
