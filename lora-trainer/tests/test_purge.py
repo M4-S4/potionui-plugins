@@ -1,7 +1,7 @@
 import shutil
 
 import pytest
-from backend import disk, purge, runs
+from backend import disk, paths, purge, runs
 from backend.errors import Conflict, NotFound
 from engine.checkpoint import CHECKPOINTS_DIR, LORA_FILE, OPTIMIZER_FILE, TEMPORARY_PREFIX, TRAINER_FILE
 from engine.loop import LATENT_CACHE, SAMPLES_DIR, TEXT_CACHE
@@ -121,3 +121,16 @@ def test_a_run_whose_folder_is_gone_has_nothing_to_free(finished):  # noqa: F811
     shutil.rmtree(world.folder)
 
     assert purge.purge(user(), world.run["id"]) == {"bytes": 0}
+
+
+
+def test_a_cleanup_leaves_the_cache_shared_by_every_run_and_does_not_announce_it(finished):  # noqa: F811
+    world = done(heavy(finished()))
+    shared = paths.roots().cache / "text" / "entry.safetensors"
+    shared.parent.mkdir(parents=True)
+    shared.write_bytes(b"s" * CACHE_BYTES)
+    announced = purge.estimate(user(), world.run["id"])["bytes"]
+
+    assert purge.purge(user(), world.run["id"]) == {"bytes": announced}
+    assert shared.read_bytes() == b"s" * CACHE_BYTES
+    assert purge.estimate(user(), world.run["id"]) == {"bytes": 0}

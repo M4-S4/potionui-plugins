@@ -22,8 +22,11 @@ from .sampling import denoise, sample_side, write_png
 CONFIG_FILE = "config.yaml"
 LOG_FILE = "engine.log"
 LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
-TEXT_CACHE = "cache/text"
-LATENT_CACHE = "cache/latents"
+CACHE_DIR = "cache"
+TEXT_KIND = "text"
+LATENT_KIND = "latents"
+TEXT_CACHE = f"{CACHE_DIR}/{TEXT_KIND}"
+LATENT_CACHE = f"{CACHE_DIR}/{LATENT_KIND}"
 SAMPLES_DIR = "samples"
 PNG_SUFFIX = ".png"
 HEARTBEAT_SECONDS = 0.5
@@ -193,6 +196,10 @@ class Run:
         self.train()
         return DONE
 
+    @property
+    def cache_root(self):
+        return Path(self.config.cache_dir) if self.config.cache_dir else self.run_dir / CACHE_DIR
+
     def enter(self, phase):
         self.phase = phase
         logger.info("phase %s", phase)
@@ -223,7 +230,7 @@ class Run:
         self.enter("caching_text")
         config, adapter = self.config, self.adapter
         texts = dict.fromkeys([item.caption for item in self.items] + [UNCONDITIONAL] + list(config.samples.prompts))
-        store = TensorCache(self.run_dir / TEXT_CACHE)
+        store = TensorCache(self.cache_root / TEXT_KIND)
         keys = {
             text: fingerprint("text", adapter.family, adapter.adapter_version, config.weights.text_encoder.sha256, text)
             for text in texts
@@ -248,7 +255,7 @@ class Run:
     def cache_latents(self):
         self.enter("caching_latents")
         config, adapter = self.config, self.adapter
-        store = TensorCache(self.run_dir / LATENT_CACHE)
+        store = TensorCache(self.cache_root / LATENT_KIND)
         flips = (False, True) if config.dataset.flip else (False,)
         keys = {
             (position, flipped): fingerprint(

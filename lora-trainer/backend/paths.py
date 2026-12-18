@@ -9,12 +9,17 @@ from . import PLUGIN_ID
 
 ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 VERSIONS_DIR = "versions"
+CACHE_DIR = "cache"
 
 
 @dataclass(frozen=True)
 class Roots:
     datasets: Path
     runs: Path
+
+    @property
+    def cache(self) -> Path:
+        return self.runs.parent / CACHE_DIR
 
     def ensure(self) -> None:
         for path in (self.datasets, self.runs):

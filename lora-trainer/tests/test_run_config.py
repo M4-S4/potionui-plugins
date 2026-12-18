@@ -136,10 +136,10 @@ def test_options_that_are_not_a_mapping_are_refused():
     assert refusal(["rank"]).code == "invalid_option"
 
 
-def test_the_composed_config_has_every_engine_section_but_the_run_id_and_no_path():
+def test_the_composed_config_has_every_engine_section_but_the_run_id_and_the_cache_folder_and_no_path():
     config = compose()
 
-    assert set(config) == set(ROOT_RULES) - {"run_id"}
+    assert set(config) == set(ROOT_RULES) - {"run_id", "cache_dir"}
     assert all("path" not in entry for entry in config["weights"].values())
     assert "version_dir" not in config["dataset"]
     assert not [text for text in strings(config) if ABSOLUTE_PATH_PATTERN.match(text)]
@@ -242,6 +242,7 @@ def test_write_gives_the_stored_config_with_the_run_id_and_the_present_paths(sto
     for role, entry in FOUND.items():
         assert document["weights"][role].pop("path") == str(catalogue.models[entry["model_id"]]["path"])
     assert document.pop("run_id") == run["id"]
+    assert document.pop("cache_dir") == str(paths.roots().runs.parent / "cache")
     assert document == run["config"]
     assert sorted(os.listdir(run_dir)) == [run_config.CONFIG_FILE]
 

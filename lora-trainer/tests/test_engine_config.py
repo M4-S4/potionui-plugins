@@ -108,12 +108,15 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.optimizer.warmup_steps == 0
     assert config.memory_preset.measured is None
     assert config.memory_preset.text_encoder_on_cpu is False
+    assert config.cache_dir is None
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
     config = load_edited(
         tmp_path, ("optimizer.warmup_steps", 25), ("memory_preset.measured", {"peak_vram_gb": 11.9}), ("memory_preset.text_encoder_on_cpu", True),
+        ("cache_dir", "/data/cache"),
     )
+    assert config.cache_dir == "/data/cache"
     assert config.optimizer.warmup_steps == 25
     assert config.memory_preset.measured == {"peak_vram_gb": 11.9}
     assert config.memory_preset.text_encoder_on_cpu is True
@@ -167,6 +170,7 @@ REFUSALS = [
     pytest.param((("weights.vae.path", "models/vae.safetensors"),), "weights.vae.path", id="relative_posix_path"),
     pytest.param((("weights.denoiser.path", "C:relative\\x"),), "weights.denoiser.path", id="drive_relative_path"),
     pytest.param((("dataset.version_dir", "data"),), "dataset.version_dir", id="relative_version_dir"),
+    pytest.param((("cache_dir", "cache"),), "cache_dir", id="relative_cache_dir"),
     pytest.param((("weights.vae.sha256", "abc"),), "weights.vae.sha256", id="short_sha256"),
     pytest.param((("weights.vae.sha256", "A" * 64),), "weights.vae.sha256", id="uppercase_sha256"),
     pytest.param((("weights.vae.sha256", "g" * 64),), "weights.vae.sha256", id="non_hex_sha256"),

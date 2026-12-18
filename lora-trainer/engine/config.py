@@ -141,6 +141,7 @@ class RunConfig:
     memory_preset: MemoryPreset
     checkpoints: Checkpoints
     samples: Samples
+    cache_dir: str | None = None
 
 
 def _fail(key, reason):
@@ -377,6 +378,7 @@ ROOT_RULES = {
     "seed": _NON_NEGATIVE_WHOLE,
     "family": _text,
     **SECTIONS,
+    "cache_dir": _absolute_path,
 }
 
 

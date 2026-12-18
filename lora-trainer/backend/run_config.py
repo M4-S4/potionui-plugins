@@ -210,4 +210,6 @@ def version_folder(version_id):
 def write(run, run_dir) -> None:
     chosen = run["config"]["weights"]
     weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
-    parse(document(run, weight_paths, version_folder(run["dataset_version_id"])), run_dir)
+    full = document(run, weight_paths, version_folder(run["dataset_version_id"]))
+    full["cache_dir"] = str(paths.roots().cache.absolute())
+    parse(full, run_dir)

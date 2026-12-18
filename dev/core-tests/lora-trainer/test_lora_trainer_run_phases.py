@@ -236,3 +236,17 @@ def test_each_sampling_phase_counts_its_images_from_zero_to_the_number_of_prompt
     found = events(run_dir)
     assert counts(found, "sampling") == [(done, PROMPTS) for done in range(PROMPTS + 1)] * 2
     assert counts(found, "training") == []
+
+
+def test_runs_given_one_cache_folder_share_their_entries_and_keep_none_in_their_own_folder(make_run, monkeypatch, tmp_path):
+    shared = tmp_path / "shared-cache"
+    first = make_run("first", training__max_steps=1, cache_dir=str(shared))
+    assert run(first) == 0
+    calls = [on_call(monkeypatch, name, ignore) for name in ("load_text_encoder", "encode_captions", "load_vae", "encode_images")]
+    second = make_run("second", training__max_steps=1, cache_dir=str(shared))
+    assert run(second) == 0
+    assert calls == [[], [], [], []]
+    assert (counts(events(second), "caching_text"), counts(events(second), "caching_latents")) == ([(0, 0)], [(0, 0)])
+    assert len(list((shared / "text").glob("*.safetensors"))) == TEXTS
+    assert len(list((shared / "latents").glob("*.safetensors"))) == len(IMAGES) * FLIPS
+    assert not (first / "cache").exists() and not (second / "cache").exists()
