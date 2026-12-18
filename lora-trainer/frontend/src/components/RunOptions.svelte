@@ -1,5 +1,5 @@
 <script>
-	import { fitToSteps } from '../lib/newRun.js';
+	import { fitToSteps, loweredNotes } from '../lib/newRun.js';
 	import { FIELD, LABEL } from './field.js';
 
 	let { form = $bindable(), choices } = $props();
@@ -21,6 +21,7 @@
 	const STEPS = 'max_steps';
 
 	let lowered = $state([]);
+	const notes = $derived(loweredNotes(lowered, form));
 
 	function fit() {
 		const result = fitToSteps(form);
@@ -36,7 +37,7 @@
 				{label}
 				<input class={FIELD} type="number" step="any" bind:value={form[name]} onchange={name === STEPS ? fit : undefined} />
 			</label>
-			{#if lowered.includes(name)}
+			{#if notes.includes(name)}
 				<span class="text-xs text-fg-muted">Lowered to {form[STEPS]}, the number of steps.</span>
 			{/if}
 		</div>

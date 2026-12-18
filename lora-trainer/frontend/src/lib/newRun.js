@@ -101,6 +101,10 @@ export function fitToSteps(form) {
 	return { form: { ...form, ...Object.fromEntries(lowered.map((name) => [name, steps])) }, lowered };
 }
 
+export function loweredNotes(lowered, form) {
+	return lowered.filter((name) => Number(form[name]) === Number(form.max_steps));
+}
+
 export function needLines(needs, freeMib, steps) {
 	if (!isObject(needs)) return [];
 	const processor = needs.text_encoder_on_cpu ? ' The text encoder runs on the processor.' : '';

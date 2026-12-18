@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, checkRecord, fitToSteps, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -283,4 +283,12 @@ test('steps below a period bring that period down to the steps and say which one
 		const unread = { ...SETTLED, max_steps: steps, checkpoint_every: 250 };
 		assert.deepEqual(fitToSteps(unread), { form: unread, lowered: [] });
 	}
+});
+
+test('a lowered note stays only while the field still holds the step count', () => {
+	const form = { ...SETTLED, max_steps: 60, warmup_steps: 60, checkpoint_every: 20, sample_every: 60 };
+	assert.deepEqual(loweredNotes(['warmup_steps', 'checkpoint_every', 'sample_every'], form), ['warmup_steps', 'sample_every']);
+	assert.deepEqual(loweredNotes(['sample_every'], { ...form, sample_every: '60' }), ['sample_every']);
+	assert.deepEqual(loweredNotes(['sample_every'], { ...form, max_steps: 80 }), []);
+	assert.deepEqual(loweredNotes([], form), []);
 });
