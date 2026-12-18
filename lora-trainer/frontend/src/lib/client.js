@@ -2,6 +2,7 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const MODEL_PAGE = 500;
 export const EVENT_PAGE = 2000;
 export const SOCKET_PATH = '/ws/plugins/lora-trainer';
+const UPLOAD_PATH = '/api/media/upload';
 const CODE_BY_STATUS = { 401: 'unauthorized', 403: 'forbidden', 404: 'not_found' };
 const FALLBACK_CODE = 'request_failed';
 const REFUSED = 'The server refused the request';
@@ -40,9 +41,12 @@ export function normalizeError(body, status) {
 	return Array.isArray(fields.items) ? { ...error, items: fields.items } : error;
 }
 
-async function send(fetcher, path, method, body) {
+function jsonInit(method, body) {
+	return body === undefined ? { method } : { method, headers: JSON_HEADERS, body: JSON.stringify(body) };
+}
+
+async function send(fetcher, path, init) {
 	if (typeof fetcher !== 'function') return { error: NO_API };
-	const init = body === undefined ? { method } : { method, headers: JSON_HEADERS, body: JSON.stringify(body) };
 	try {
 		return { response: await fetcher(path, init) };
 	} catch {
@@ -50,8 +54,8 @@ async function send(fetcher, path, method, body) {
 	}
 }
 
-async function exchange(fetcher, path, method, body) {
-	const { response, error } = await send(fetcher, path, method, body);
+async function exchange(fetcher, path, init) {
+	const { response, error } = await send(fetcher, path, init);
 	if (error) return { ok: false, error };
 	const payload = await response.json().catch(() => null);
 	if (!response.ok) return { ok: false, error: normalizeError(payload, response.status) };
@@ -60,7 +64,7 @@ async function exchange(fetcher, path, method, body) {
 }
 
 async function fetchBlob(fetcher, path) {
-	const { response, error } = await send(fetcher, path, 'GET');
+	const { response, error } = await send(fetcher, path, { method: 'GET' });
 	if (error) return { ok: false, error };
 	if (!response.ok) return { ok: false, error: normalizeError(await response.json().catch(() => null), response.status) };
 	return response.blob().then(
@@ -70,11 +74,11 @@ async function fetchBlob(fetcher, path) {
 }
 
 function plugin(api, method, path, body) {
-	return exchange(api?.fetchRaw, path, method, body);
+	return exchange(api?.fetchRaw, path, jsonInit(method, body));
 }
 
 function app(api, method, path, body) {
-	return exchange(api?.fetchRawFromApp, path, method, body);
+	return exchange(api?.fetchRawFromApp, path, jsonInit(method, body));
 }
 
 const segment = (value) => encodeURIComponent(String(value));
@@ -101,6 +105,16 @@ export const runPreflight = (api, id, plan) => plugin(api, 'POST', `${datasetPat
 export const listModels = (api, type, everything) =>
 	app(api, 'GET', `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false${everything ? '&all_models=true' : ''}`);
 export const getLibraryItem = (api, id) => app(api, 'GET', `/api/library/items/${segment(id)}`);
+
+export function uploadToLibrary(api, file, onPercent, signal) {
+	const body = new FormData();
+	body.append('file', file, file.name);
+	const onUploadProgress = (loaded, total) => {
+		if (total) onPercent((loaded / total) * 100);
+	};
+	return exchange(api?.fetchRawFromApp, UPLOAD_PATH, { method: 'POST', body, signal, onUploadProgress });
+}
+
 export const findBaseModels = (api, modelIds) => plugin(api, 'POST', '/base-models', { model_ids: modelIds });
 export const listRuns = (api) => plugin(api, 'GET', '/runs');
 export const createRun = (api, fields) => plugin(api, 'POST', '/runs', fields);

@@ -37,7 +37,8 @@ import {
 	setItemState,
 	startCaptions,
 	startLoadTest,
-	stopRun
+	stopRun,
+	uploadToLibrary
 } from './client.js';
 
 function reply(body, status = 200) {
@@ -235,4 +236,75 @@ test('a sample that cannot be read gives the refusal of the server, or a network
 	assert.deepEqual(await getSample(broken, 'r1', 'x.png'), { ok: false, error: { code: 'network_error', message: 'Could not reach the server', status: 0 } });
 	assert.deepEqual(await getSample(offline, 'r1', 'x.png'), { ok: false, error: { code: 'network_error', message: 'Could not reach the server', status: 0 } });
 	assert.deepEqual(await getSample(undefined, 'r1', 'x.png'), { ok: false, error: { code: 'no_api', message: 'The page has no connection to the server', status: 0 } });
+});
+
+function uploadApi(answer) {
+	const calls = [];
+	return {
+		calls,
+		fetchRaw: async () => {
+			throw new Error('an upload goes to the app');
+		},
+		fetchRawFromApp: async (path, init) => {
+			calls.push({ path, init });
+			return answer(init);
+		}
+	};
+}
+
+test('an upload posts the file as the multipart field file to the media route of the app and unwraps the stored item', async () => {
+	const api = uploadApi(() => reply({ success: true, data: { id: 'u1', filename: 'x.png' } }));
+	const file = new File(['png'], 'me.png', { type: 'image/png' });
+	const controller = new AbortController();
+
+	const result = await uploadToLibrary(api, file, () => {}, controller.signal);
+
+	assert.equal(api.calls.length, 1);
+	const [{ path, init }] = api.calls;
+	assert.equal(path, '/api/media/upload');
+	assert.equal(init.method, 'POST');
+	assert.equal(init.headers, undefined);
+	assert.equal(init.signal, controller.signal);
+	assert.ok(init.body instanceof FormData);
+	assert.deepEqual([...init.body.keys()], ['file']);
+	assert.equal(init.body.get('file').name, 'me.png');
+	assert.equal(await init.body.get('file').text(), 'png');
+	assert.deepEqual(result, { ok: true, data: { id: 'u1', filename: 'x.png' } });
+});
+
+test('upload progress is handed on as a percent, and an unknown total says nothing', async () => {
+	const seen = [];
+	const api = uploadApi((init) => {
+		init.onUploadProgress(25, 100);
+		init.onUploadProgress(10, 0);
+		init.onUploadProgress(100, 100);
+		return reply({ success: true, data: { id: 'u1' } });
+	});
+
+	await uploadToLibrary(api, new File(['x'], 'a.png'), (percent) => seen.push(percent));
+
+	assert.deepEqual(seen, [25, 100]);
+});
+
+test('an upload the core refuses gives its sentence', async () => {
+	const api = uploadApi(() => reply({ detail: { success: false, error: 'upload_failed', message: 'File type not allowed' } }, 400));
+
+	const result = await uploadToLibrary(api, new File(['x'], 'a.exe'), () => {});
+
+	assert.deepEqual(result, { ok: false, error: { code: 'upload_failed', message: 'File type not allowed', status: 400 } });
+});
+
+test('an upload that cannot reach the server, or a page without the app connection, says so', async () => {
+	const down = uploadApi(() => {
+		throw new TypeError('failed');
+	});
+
+	assert.deepEqual(await uploadToLibrary(down, new File(['x'], 'a.png'), () => {}), {
+		ok: false,
+		error: { code: 'network_error', message: 'Could not reach the server', status: 0 }
+	});
+	assert.deepEqual(await uploadToLibrary({}, new File(['x'], 'a.png'), () => {}), {
+		ok: false,
+		error: { code: 'no_api', message: 'The page has no connection to the server', status: 0 }
+	});
 });

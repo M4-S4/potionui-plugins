@@ -16,12 +16,14 @@
 		removeItem,
 		setCaption,
 		setItemState,
-		startCaptions
+		startCaptions,
+		uploadToLibrary
 	} from '../lib/client.js';
 	import { recipeLabel } from '../lib/datasetForm.js';
 	import { confirm, openImagePicker, toast } from '../lib/host.js';
 	import { ACTIVE, EXCLUDED, idsToSwitch, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from '../lib/items.js';
 	import { addedNotes, createThumbnails, refsOf } from '../lib/media.js';
+	import { IMAGE_FILES, failedNotes, uploadFiles, uploadLabel } from '../lib/upload.js';
 
 	let { api, datasetId, onBack, onTrain } = $props();
 
@@ -33,6 +35,9 @@
 	let loadError = $state('');
 	let captionBusy = $state(false);
 	let showTemplate = $state(true);
+	let upload = $state.raw(null);
+	let fileInput = $state(null);
+	let uploading = null;
 	let timer = null;
 	let closed = false;
 
@@ -62,6 +67,7 @@
 	onDestroy(() => {
 		closed = true;
 		clearTimeout(timer);
+		uploading?.abort();
 	});
 
 	function follow(data) {
@@ -99,8 +105,12 @@
 		if (!opened) toast(host(), 'warning', 'The media picker of the app is not available');
 	}
 
-	async function add(picked) {
+	function add(picked) {
 		const { refs, left } = refsOf(picked);
+		return addRefs(refs, left);
+	}
+
+	async function addRefs(refs, left) {
 		let skipped = 0;
 		if (refs.length) {
 			const result = await addItems(api, datasetId, refs);
@@ -109,6 +119,20 @@
 			skipped = result.data.skipped.length;
 		}
 		for (const note of addedNotes(left, skipped)) toast(host(), 'warning', note);
+	}
+
+	async function uploadChosen(event) {
+		const files = [...event.currentTarget.files];
+		event.currentTarget.value = '';
+		if (!files.length) return;
+		uploading = new AbortController();
+		const send = (file, onPercent, signal) => uploadToLibrary(api, file, onPercent, signal);
+		const sent = await uploadFiles(send, files, { signal: uploading.signal, onProgress: (step) => (upload = step) });
+		uploading = null;
+		upload = null;
+		if (closed) return;
+		for (const note of failedNotes(sent.failed)) toast(host(), 'error', note);
+		await addRefs(sent.refs, 0);
 	}
 
 	async function changed(request) {
@@ -165,9 +189,18 @@
 				</p>
 			</div>
 			<ActionButton variant="primary" onclick={addImages}>Add images</ActionButton>
+			<ActionButton disabled={upload !== null} onclick={() => fileInput?.click()}>Upload from this computer</ActionButton>
+			<input hidden type="file" accept={IMAGE_FILES} multiple bind:this={fileInput} onchange={uploadChosen} />
 			<ActionButton onclick={onTrain}>Train a LoRA with this dataset</ActionButton>
 		{/if}
 	</div>
+
+	{#if upload}
+		<div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" role="status">
+			<span class="mr-auto text-fg">{uploadLabel(upload)}</span>
+			<ActionButton variant="danger" onclick={() => uploading?.abort()}>Cancel upload</ActionButton>
+		</div>
+	{/if}
 
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={load} />
@@ -213,7 +246,7 @@
 		{:else}
 			<div class="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
 				<p class="font-medium text-fg">No image yet</p>
-				<p>Add images of the subject from your Library, your History or your Kits.</p>
+				<p>Add images of the subject from your Library, your History or your Kits, or upload them from this computer.</p>
 			</div>
 		{/if}
 	{/if}
