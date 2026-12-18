@@ -16,7 +16,7 @@ from .data import epoch_batches, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, get
 from .lora import inject
-from .protocol import CHECKPOINT, DONE, FAILED, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat
+from .protocol import CHECKPOINT, DONE, FAILED, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog
 from .sampling import denoise, sample_side, write_png
 
 CONFIG_FILE = "config.yaml"
@@ -101,6 +101,8 @@ class Run:
         self.run_dir = run_dir
         self.events = EventWriter(run_dir)
         self.control = Control(run_dir)
+        self.loss_log = LossLog(run_dir)
+        self.sample_losses = []
         self.device = torch.device(CUDA if torch.cuda.is_available() else CPU)
         self.config = None
         self.phase = None
@@ -183,6 +185,7 @@ class Run:
             self.resumed_step = found[0]
             self.resumed = checkpoint.load_checkpoint(found[1])
             self.restore_trainer(self.resumed[2])
+        self.loss_log.start(self.resumed_step)
         self.events.emit(
             "started", run_id=config.run_id, family=config.family, engine_version=ENGINE_VERSION, pid=os.getpid(),
             device=self.device.type, resumed_step=self.resumed_step,
@@ -354,6 +357,11 @@ class Run:
         self.optimizer.zero_grad(set_to_none=True)
         seconds = time.monotonic() - started
         self.step += 1
+        self.loss_log.write([
+            {"step": self.step, "file": self.items[position].file, "sigma": sigma, "loss": loss}
+            for position, sigma, loss in self.sample_losses
+        ])
+        self.sample_losses = []
         self.elapsed += seconds
         self.session_steps += 1
         self.session_seconds += seconds
@@ -381,7 +389,9 @@ class Run:
             self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
         )
         target = adapter.target(latents, noise).to(self.device)
-        return torch.nn.functional.mse_loss(prediction.float(), target)
+        losses = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none").flatten(1).mean(1)
+        self.sample_losses.extend(zip(batch, sigma.tolist(), losses.detach().tolist()))
+        return losses.mean()
 
     def caption_of(self, item):
         if not item.variants:

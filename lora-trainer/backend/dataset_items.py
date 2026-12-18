@@ -107,7 +107,7 @@ def set_variants(user, item_id, variants):
             "invalid_variants",
             f"Variants are a list of at most {MAX_VARIANTS} texts of at most {MAX_CAPTION} characters each",
         )
-    return _set(user, item_id, "variants", json.dumps(texts) if texts else None)
+    return _set(user, item_id, "variants", json.dumps(texts))
 
 
 def set_state(user, item_id, state):

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import export, identity, load_test, monitor, purge, runs, weights
+from . import export, identity, load_test, losses, monitor, purge, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -83,6 +83,11 @@ async def load_test_run(run_id: str, user: User = Depends(get_current_active_use
         return wrap(await load_test.start(user, run_id))
     except TrainerError as error:
         raise refused(error) from None
+
+
+@router.get("/runs/{run_id}/losses")
+def read_losses(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: losses.for_run(user, run_id))
 
 
 @router.get("/runs/{run_id}/samples/{name}")

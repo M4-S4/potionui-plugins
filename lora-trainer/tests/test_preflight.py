@@ -313,6 +313,7 @@ def test_a_caption_that_already_holds_the_trigger_word_gives_a_warning(dataset, 
         finding = only(findings, "trigger_in_caption")
         assert finding.severity == preflight.WARNING
         assert finding.item_id == "item-9"
+        assert finding.detail == {}
         assert TRIGGER in finding.message
     else:
         assert "trigger_in_caption" not in codes(findings)
