@@ -181,7 +181,7 @@ test('changing a model or an option after a check makes it stale', () => {
 	assert.equal(isStale(null, PLAN, check.form), false);
 });
 
-test('excluding, removing or recaptioning an image after a check makes it stale', () => {
+test('excluding, removing, recaptioning or changing the variants of an image after a check makes it stale', () => {
 	const items = [
 		{ id: 'a', state: 'active', caption: 'ann woman' },
 		{ id: 'b', state: 'active', caption: '' }
@@ -190,10 +190,12 @@ test('excluding, removing or recaptioning an image after a check makes it stale'
 
 	assert.equal(launchReady(check, PLAN, check.form, items), true);
 	assert.equal(launchReady(check, PLAN, check.form, items.map((item) => ({ ...item }))), true);
+	assert.equal(launchReady(check, PLAN, check.form, items.map((item) => ({ ...item, variants: [] }))), true);
 	for (const changed of [
 		[items[0], { ...items[1], state: 'excluded' }],
 		[items[0]],
-		[items[0], { ...items[1], caption: 'ann woman, smiling' }]
+		[items[0], { ...items[1], caption: 'ann woman, smiling' }],
+		[items[0], { ...items[1], variants: ['ann woman, seated'] }]
 	]) {
 		assert.equal(isStale(check, PLAN, check.form, changed), true);
 		assert.equal(launchReady(check, PLAN, check.form, changed), false);

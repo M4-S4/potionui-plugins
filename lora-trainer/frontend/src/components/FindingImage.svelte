@@ -1,9 +1,10 @@
 <script>
+	import CaptionVariants from './CaptionVariants.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD } from './field.js';
 	import { ACTIVE, captionChanged, imageLabel } from '../lib/items.js';
 
-	let { entry, items, thumbnails, onCaption, onSwitch, onRemove } = $props();
+	let { entry, items, thumbnails, onCaption, onVariants, onSwitch, onRemove } = $props();
 
 	let draft = $state('');
 
@@ -62,6 +63,7 @@
 		{#if item}
 			{#if entry.caption}
 				<textarea class="{FIELD} min-h-16 resize-y" aria-label="Caption of {label}" placeholder="Describe the pose, framing, clothing, setting and light" bind:value={draft} onblur={save}></textarea>
+				<CaptionVariants {item} {label} {onVariants} />
 			{/if}
 			<div class="flex gap-3 text-xs">
 				<button type="button" class="text-fg-muted hover:text-fg" onclick={() => onSwitch(item)}>{item.state === ACTIVE ? 'Exclude' : 'Include'}</button>
