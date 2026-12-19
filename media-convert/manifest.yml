@@ -46,7 +46,7 @@ media_tools:
     description: "Save the image as PNG, JPEG or WebP, optionally smaller"
     icon: "image"
     accepts: [image]
-    produces: image
+    produces: same
     cardinality: one_to_one
     scopes: [library, history]
     python: "tools/image.py:ConvertImage"
@@ -99,7 +99,7 @@ media_tools:
     description: "Save the video as MP4 or MOV (H.264), WebM (VP9) or MP4 (H.265), optionally smaller"
     icon: "film"
     accepts: [video]
-    produces: video
+    produces: same
     cardinality: one_to_one
     scopes: [library, history]
     python: "tools/video.py:ConvertVideo"
@@ -147,7 +147,7 @@ media_tools:
     description: "Save the sound as WAV, MP3, FLAC, M4A or OGG"
     icon: "audio"
     accepts: [audio]
-    produces: audio
+    produces: same
     cardinality: one_to_one
     scopes: [library, history]
     python: "tools/audio.py:ConvertAudio"
@@ -282,7 +282,7 @@ media_tools:
     description: "Save the video as an MP4 (H.264) under a size you choose, to send it by message or email"
     icon: "shrink"
     accepts: [video]
-    produces: video
+    produces: same
     cardinality: one_to_one
     scopes: [library, history]
     python: "tools/lighten.py:LightenVideo"
