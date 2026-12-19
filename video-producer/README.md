@@ -96,7 +96,7 @@ The full notes of each version are on the [releases page](https://github.com/M4-
 
 ### What changed in 0.8.1
 
-- Needs PotionUI 0.4.0 or later; on PotionUI 0.2.0 or 0.3.0, stay on Video Producer 0.8.0.
+- **Needs PotionUI 0.4.0 or later.** Update PotionUI to 0.4.0 first, then Video Producer: on PotionUI 0.2.0 or 0.3.0, every generation of its MiniMax-H3 presets fails. On those versions, stay on Video Producer 0.8.0.
 - The six shipped presets follow the MiniMax-H3 and Wan presets of PotionUI 0.4.0: the prompt no longer offers a negative prompt to MiniMax-H3, which never used it, and says that (word:1.3) weights are ignored.
 - **Refine faces** now stops with a clear message when PotionUI cannot build the face or hand detector, instead of returning the range unchanged, and its form offers the download of `face_landmarker.task` and `hand_landmarker.task`.
 - The start images of a shot can now come from more image presets of PotionUI 0.4.0: Anima and Z-Image through image to image, and Flux2 through its edit mode with up to four pictures.

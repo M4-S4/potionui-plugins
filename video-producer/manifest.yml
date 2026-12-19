@@ -1,7 +1,7 @@
 id: "video-producer"
 name: "Video Producer"
 version: "0.8.1"
-description: "Storyboard, draft and final takes, editing, sound and delivery for AI video, driven by Video Director documents."
+description: "Storyboard, draft and final takes, editing, sound and delivery for AI video, driven by Video Director documents. Needs PotionUI 0.4.0 or later."
 author: "M4-S4"
 license: "GPL-3.0"
 type: "full-stack"
