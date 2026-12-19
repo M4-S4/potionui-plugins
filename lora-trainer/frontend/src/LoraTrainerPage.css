@@ -1,1 +1,23 @@
 @tailwind utilities;
+
+.lt-name {
+	width: 12rem;
+	max-width: 100%;
+}
+
+.lt-samples > li {
+	width: 8rem;
+}
+
+@media (min-width: 640px) {
+	.lt-sticky {
+		position: sticky;
+		top: 0;
+		z-index: 10;
+	}
+
+	.lt-row-head {
+		width: 15rem;
+		flex: none;
+	}
+}

@@ -106,6 +106,7 @@ export const runPreflight = (api, id, plan) => plugin(api, 'POST', `${datasetPat
 export const listModels = (api, type, everything) =>
 	app(api, 'GET', `/api/models?model_type=${segment(type)}&limit=${MODEL_PAGE}&include_tags=false${everything ? '&all_models=true' : ''}`);
 export const getLibraryItem = (api, id) => app(api, 'GET', `/api/library/items/${segment(id)}`);
+export const getGeneration = (api, id) => app(api, 'GET', `/api/generations/history/${segment(id)}`);
 
 export function uploadToLibrary(api, file, onPercent, signal) {
 	const body = new FormData();

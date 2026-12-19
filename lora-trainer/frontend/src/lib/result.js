@@ -14,6 +14,14 @@ const IN_LIBRARY = 'The LoRA is now in the model library of the app, for the own
 const TAG_BY_HAND = 'Tag its base model by hand in the model library, so the app stops warning that the LoRA has no base model.';
 const NO_FACE_MODELS = 'The server has no face models, so no identity score was computed.';
 const START_TEST = 'Test the LoRA with a short generation';
+const TEST = 'Test';
+const EXPORT_AND_TEST = 'Export and test';
+const COMPLETED = 'completed';
+const IMAGE = 'image';
+const IMAGE_MIME = 'image/';
+const MEDIA_FILES = '/api/media/files/';
+const MEDIUM = '?size=medium';
+const PART = ' · ';
 const TEST_AGAIN = 'Test again';
 const PENDING = 'pending';
 const RUNNING = 'running';
@@ -82,7 +90,7 @@ function imagesText(count) {
 
 function sampleCaption(sample) {
 	const prompt = Number.isInteger(sample.prompt_index) ? `Prompt ${sample.prompt_index + 1}` : '';
-	return [prompt, scoreText(sample.score)].filter(Boolean).join(' · ');
+	return [prompt, scoreText(sample.score)].filter(Boolean).join(PART);
 }
 
 function sampleCells(checkpoint) {
@@ -224,10 +232,59 @@ export function exportHeading(run) {
 	return run.state === DONE ? EXPORT_ANOTHER : EXPORT;
 }
 
+function subjectOf(row) {
+	return row.merged ? MERGED_EXPORT : `step ${row.step}`;
+}
+
+function rowOf(run, checkpointId) {
+	return resultGrid(run).rows.find((entry) => entry.id === checkpointId);
+}
+
 export function exportTitle(run, checkpointId) {
-	const row = resultGrid(run).rows.find((entry) => entry.id === checkpointId);
+	const row = rowOf(run, checkpointId);
 	if (!row) return exportHeading(run);
-	return `${EXPORT} ${row.merged ? MERGED_EXPORT : `step ${row.step}`}`;
+	return `${EXPORT} ${subjectOf(row)}`;
+}
+
+function exportedRow(run, row) {
+	return Boolean(row?.chosen) && resultActions(run).loadTest && Boolean(run.output_model_id);
+}
+
+export function testAction(run, checkpointId, name) {
+	const row = rowOf(run, checkpointId);
+	if (!row) return { label: TEST, exportFirst: false, ready: false };
+	const live = loadTestState(run.load_test).live;
+	if (exportedRow(run, row)) return { label: `${TEST} ${subjectOf(row)}`, exportFirst: false, ready: resultActions(run).export && !live };
+	return { label: `${EXPORT_AND_TEST} ${subjectOf(row)}`, exportFirst: true, ready: exportReady(run, checkpointId, name) && !live };
+}
+
+export function testView(run) {
+	const loadTest = run?.load_test;
+	if (!loadTest) return null;
+	const row = rowOf(run, run.chosen_checkpoint_id);
+	return {
+		title: row ? `${TEST}${PART}${row.label}` : TEST,
+		text: loadTestState(loadTest).text,
+		generationId: loadTest.generation_id,
+		completed: loadTest.status === COMPLETED
+	};
+}
+
+function imageFile(file) {
+	const type = typeof file?.file_type === 'string' ? file.file_type.toLowerCase() : '';
+	return type === IMAGE || (typeof file?.mime_type === 'string' && file.mime_type.startsWith(IMAGE_MIME));
+}
+
+function fileId(value) {
+	if (filled(value)) return value;
+	return Number.isFinite(value) ? String(value) : null;
+}
+
+export function testImage(generation) {
+	const id = fileId(list(generation?.files).find(imageFile)?.id);
+	if (!id) return null;
+	const href = `${MEDIA_FILES}${encodeURIComponent(id)}`;
+	return { src: `${href}${MEDIUM}`, href };
 }
 
 export function anotherExportNote(run) {
@@ -294,6 +351,10 @@ export function mergeReady(run, ticked) {
 	return resultActions(run).export && tickedSteps(run, ticked).size >= MERGE_MIN && !renderState(run.render).live;
 }
 
+export function mergeShown(run, ticked) {
+	return tickedSteps(run, ticked).size >= MERGE_MIN;
+}
+
 export function mergeLabel(run, ticked) {
 	const count = tickedSteps(run, ticked).size;
 	return count >= MERGE_MIN ? `Merge ${count} steps` : MERGE;
@@ -304,22 +365,37 @@ export function drawReady(run, checkpointId) {
 	return resultActions(run).export && Boolean(row?.exportable) && !renderState(run.render).live;
 }
 
-export function checkpointPanel(run, checkpointId) {
-	const { rows } = resultGrid(run);
-	const picked = rows.find((row) => row.id === checkpointId);
-	const row = picked ?? rows.find((entry) => entry.best) ?? rows.find((entry) => !entry.merged) ?? rows[0];
-	if (!row) return null;
+function rowActions(run, row) {
 	const allowed = resultActions(run).export;
 	const draw = allowed && row.drawable;
 	return {
-		id: row.id,
-		title: !picked && row.best ? `${row.label}${HIGHEST_SUFFIX}` : row.label,
-		count: imagesText(row.images),
-		cells: row.samples,
+		...row,
 		empty: row.samples.length ? '' : draw ? DRAW_THEM : NONE_DRAWN,
 		render: renderState(run.render?.checkpoint_id === row.id ? run.render : null),
 		draw,
 		refine: allowed && row.refinable,
 		ready: drawReady(run, row.id)
 	};
+}
+
+export function checkpointRows(run) {
+	return resultGrid(run).rows.map((row) => rowActions(run, row));
+}
+
+export function pickedCheckpoint(run, checkpointId) {
+	const { rows } = resultGrid(run);
+	const row =
+		rows.find((entry) => entry.id === checkpointId) ??
+		rows.find((entry) => entry.chosen) ??
+		rows.find((entry) => entry.best) ??
+		rows.find((entry) => !entry.merged) ??
+		rows[0];
+	return row?.id ?? null;
+}
+
+export function pickerOptions(run) {
+	return resultGrid(run).rows.map((row) => ({
+		id: row.id,
+		text: [row.label, row.score || NO_SCORE, row.best && HIGHEST, row.chosen && EXPORTED, !row.exportable && REMOVED].filter(Boolean).join(PART)
+	}));
 }

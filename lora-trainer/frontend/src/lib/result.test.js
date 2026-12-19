@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	anotherExportNote,
-	checkpointPanel,
+	checkpointRows,
+	mergeShown,
+	pickedCheckpoint,
+	pickerOptions,
+	testAction,
+	testImage,
+	testView,
 	exportTitle,
 	mergeLabel,
 	nameHint,
@@ -433,7 +439,7 @@ test('a checkpoint still on disk with samples can have its score refined, one wi
 	assert.deepEqual(resultGrid(run).rows.map((row) => [row.id, row.drawable, row.refinable]), [['c3', false, false], ['c2', true, false], ['c1', false, true]]);
 });
 
-test('the panel shows the picked checkpoint, else the highest score, else the newest step', () => {
+test('the picked checkpoint is the one clicked, else the exported one, else the highest score, else the newest step', () => {
 	const steps = [
 		checkpoint('c1', 100, { identity_score: 0.7, samples: [scored('samples/a.png', 0, 0.7)] }),
 		checkpoint('c2', 200, { identity_score: 0.3 }),
@@ -441,32 +447,44 @@ test('the panel shows the picked checkpoint, else the highest score, else the ne
 	];
 	const run = answer(steps);
 
-	assert.equal(checkpointPanel(run, null).id, 'c1');
-	assert.equal(checkpointPanel(run, null).title, 'Step 100 (highest score)');
-	assert.equal(checkpointPanel(run, 'gone').title, 'Step 100 (highest score)');
-	assert.equal(checkpointPanel(run, 'c1').title, 'Step 100');
-	assert.deepEqual([checkpointPanel(run, 'c2').id, checkpointPanel(run, 'c2').title], ['c2', 'Step 200']);
-	assert.deepEqual([checkpointPanel(run, 'm1').id, checkpointPanel(run, 'm1').title], ['m1', 'Merged']);
+	assert.equal(pickedCheckpoint(run, null), 'c1');
+	assert.equal(pickedCheckpoint(run, 'gone'), 'c1');
+	assert.equal(pickedCheckpoint(run, 'c2'), 'c2');
+	assert.equal(pickedCheckpoint(run, 'm1'), 'm1');
+	assert.equal(pickedCheckpoint(answer(steps, { state: 'done', chosen_checkpoint_id: 'c2' }), null), 'c2');
+	assert.equal(pickedCheckpoint(answer(steps, { state: 'done', chosen_checkpoint_id: 'c2' }), 'm1'), 'm1');
 	const unscored = answer([checkpoint('c1', 100), checkpoint('c2', 200), merged('m1', [100, 200])]);
-	assert.equal(checkpointPanel(unscored, null).title, 'Step 200');
-	assert.equal(checkpointPanel(answer([merged('m1', [100, 200])]), null).title, 'Merged');
-	assert.equal(checkpointPanel(answer([]), null), null);
+	assert.equal(pickedCheckpoint(unscored, null), 'c2');
+	assert.equal(pickedCheckpoint(answer([merged('m1', [100, 200])]), null), 'm1');
+	assert.equal(pickedCheckpoint(answer([]), null), null);
 });
 
-test('the panel gives the images of its checkpoint and how many there are', () => {
-	const samples = [scored('samples/a.png', 0, 0.7), scored('samples/b.png', 1, 0.6)];
-	const panel = checkpointPanel(answer([checkpoint('c1', 100, { samples }), checkpoint('c2', 200)]), 'c1');
+test('the checkpoint picker lists every row in the order of the list, with its score and what it is', () => {
+	const steps = [
+		checkpoint('c1', 100, { identity_score: 0.7 }),
+		checkpoint('c2', 200, { identity_score: 0.3, exportable: false }),
+		merged('m1', [100, 200])
+	];
 
-	assert.equal(panel.count, '2 images');
-	assert.deepEqual(panel.cells.map((cell) => cell.name), ['a.png', 'b.png']);
-	assert.equal(panel.empty, '');
-	assert.deepEqual(checkpointPanel(answer([checkpoint('c2', 200)]), 'c2').cells, []);
-	assert.equal(checkpointPanel(answer([checkpoint('c2', 200)]), 'c2').count, 'No samples');
+	assert.deepEqual(pickerOptions(answer(steps, { state: 'done', chosen_checkpoint_id: 'c1' })), [
+		{ id: 'm1', text: 'Merged · no score' },
+		{ id: 'c2', text: 'Step 200 · 0.30 · Removed by the cleanup' },
+		{ id: 'c1', text: 'Step 100 · 0.70 · Highest score · Exported' }
+	]);
+	assert.deepEqual(pickerOptions(answer([])), []);
 });
 
-test('a panel without images asks to draw them when it can, and says there are none otherwise', () => {
+test('every row of the list gives all the images of its checkpoint', () => {
+	const samples = [scored('samples/a.png', 0, 0.7), scored('samples/b.png', 1, 0.6), scored('samples/c.png', 0, 0.5)];
+	const rows = checkpointRows(answer([checkpoint('c1', 100, { samples }), checkpoint('c2', 200)]));
+
+	assert.deepEqual(rows.map((row) => [row.id, row.samples.map((cell) => cell.name)]), [['c2', []], ['c1', ['a.png', 'b.png', 'c.png']]]);
+	assert.equal(rows[1].empty, '');
+});
+
+test('a row without images asks to draw them when it can, and says there are none otherwise', () => {
 	const steps = [checkpoint('c1', 100), checkpoint('c2', 200, { exportable: false }), checkpoint('c3', 300, { samples: [{ path: '', prompt_index: 0 }] })];
-	const empty = (fields, id) => checkpointPanel(answer(steps, fields), id).empty;
+	const empty = (fields, id) => checkpointRows(answer(steps, fields)).find((row) => row.id === id).empty;
 	const drawThem = 'No samples yet. Draw them to see this checkpoint and give it a score.';
 	const none = 'No samples for this checkpoint.';
 
@@ -477,11 +495,11 @@ test('a panel without images asks to draw them when it can, and says there are n
 	assert.equal(empty({}, 'c3'), none);
 });
 
-test('the panel offers to draw samples without images, to refine the score with images, while the run can be exported', () => {
+test('a row offers to draw samples without images, to refine the score with images, while the run can be exported', () => {
 	const steps = [checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200), checkpoint('c3', 300, { exportable: false })];
 	const offers = (fields, id) => {
-		const panel = checkpointPanel(answer(steps, fields), id);
-		return [panel.draw, panel.refine, panel.ready];
+		const row = checkpointRows(answer(steps, fields)).find((entry) => entry.id === id);
+		return [row.draw, row.refine, row.ready];
 	};
 
 	assert.deepEqual(offers({}, 'c1'), [false, true, true]);
@@ -494,13 +512,101 @@ test('the panel offers to draw samples without images, to refine the score with 
 	assert.deepEqual(offers({ render: drawing({ checkpoint_id: 'c2', status: 'failed' }) }, 'c1'), [false, true, true]);
 });
 
-test('the panel follows only the drawing of its own checkpoint', () => {
+test('each row follows only the drawing of its own checkpoint', () => {
 	const steps = [checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200)];
 	const render = drawing({ checkpoint_id: 'c1', refine: true, done: 4, total: 8 });
+	const rendered = (fields) => Object.fromEntries(checkpointRows(answer(steps, fields)).map((row) => [row.id, row.render]));
 
-	assert.deepEqual(checkpointPanel(answer(steps, { render }), 'c1').render, { live: true, text: 'Refining the score · image 5 of 8', failed: false, refine: true, progress: 50 });
-	assert.deepEqual(checkpointPanel(answer(steps, { render }), 'c2').render, { live: false, text: '', failed: false, refine: false, progress: null });
-	assert.equal(checkpointPanel(answer(steps, { render: { ...render, status: 'failed', message: 'Stopped.' } }), 'c1').render.text, 'Stopped.');
+	assert.deepEqual(rendered({ render }).c1, { live: true, text: 'Refining the score · image 5 of 8', failed: false, refine: true, progress: 50 });
+	assert.deepEqual(rendered({ render }).c2, { live: false, text: '', failed: false, refine: false, progress: null });
+	assert.equal(rendered({ render: { ...render, status: 'failed', message: 'Stopped.' } }).c1.text, 'Stopped.');
+});
+
+const exportedRun = (fields) =>
+	answer([checkpoint('c1', 100), checkpoint('c2', 200, { exportable: false }), merged('m1', [100, 200])], {
+		state: 'done',
+		chosen_checkpoint_id: 'c1',
+		output_model_id: 'model-1',
+		...fields
+	});
+
+test('the exported checkpoint is tested as it is, without a name', () => {
+	assert.deepEqual(testAction(exportedRun(), 'c1', ''), { label: 'Test step 100', exportFirst: false, ready: true });
+	assert.deepEqual(testAction(exportedRun({ chosen_checkpoint_id: 'm1' }), 'm1', ''), { label: 'Test the merged checkpoint', exportFirst: false, ready: true });
+	for (const status of ['completed', 'failed', 'cancelled', 'unknown']) {
+		assert.equal(testAction(exportedRun({ load_test: { generation_id: 'g1', status } }), 'c1', '').ready, true, status);
+	}
+});
+
+test('another checkpoint is exported first under a valid name, then tested', () => {
+	assert.deepEqual(testAction(exportedRun(), 'm1', 'ann'), { label: 'Export and test the merged checkpoint', exportFirst: true, ready: true });
+	assert.deepEqual(testAction(exportedRun(), 'm1', ''), { label: 'Export and test the merged checkpoint', exportFirst: true, ready: false });
+	assert.equal(testAction(exportedRun(), 'm1', '!!').ready, false);
+	assert.equal(testAction(exportedRun(), 'c2', 'ann').ready, false);
+	assert.deepEqual(testAction(answer([checkpoint('c1', 100)]), 'c1', 'ann'), { label: 'Export and test step 100', exportFirst: true, ready: true });
+	assert.equal(testAction(exportedRun({ output_model_id: null }), 'c1', 'ann').exportFirst, true);
+});
+
+test('no test can start while one is followed, nor for a run that cannot be exported or a checkpoint that is not listed', () => {
+	for (const status of ['pending', 'running']) {
+		const run = exportedRun({ load_test: { generation_id: 'g1', status } });
+		assert.equal(testAction(run, 'c1', '').ready, false, status);
+		assert.equal(testAction(run, 'm1', 'ann').ready, false, status);
+	}
+	for (const state of ['exporting', 'cancelled', 'failed']) {
+		assert.equal(testAction(exportedRun({ state }), 'c1', 'ann').ready, false, state);
+		assert.equal(testAction(exportedRun({ state }), 'm1', 'ann').ready, false, state);
+	}
+	assert.deepEqual(testAction(exportedRun(), 'gone', 'ann'), { label: 'Test', exportFirst: false, ready: false });
+});
+
+test('the last test names the exported checkpoint, tells its status and asks for its image only once completed', () => {
+	assert.equal(testView(exportedRun()), null);
+	assert.deepEqual(testView(exportedRun({ load_test: { generation_id: 'g1', status: 'completed' } })), {
+		title: 'Test · Step 100',
+		text: 'The test generation finished.',
+		generationId: 'g1',
+		completed: true
+	});
+	assert.deepEqual(testView(exportedRun({ chosen_checkpoint_id: 'm1', load_test: { generation_id: 'g2', status: 'running' } })), {
+		title: 'Test · Merged',
+		text: 'The test generation is running.',
+		generationId: 'g2',
+		completed: false
+	});
+	assert.equal(testView(exportedRun({ load_test: { generation_id: 'g1', status: 'pending' } })).completed, false);
+	assert.equal(testView(exportedRun({ load_test: { generation_id: 'g1', status: 'failed' } })).text, 'The test generation failed.');
+	assert.equal(testView(exportedRun({ chosen_checkpoint_id: 'gone', load_test: { generation_id: 'g1', status: 'failed' } })).title, 'Test');
+});
+
+test('the test image is the first image file of the generation, medium on the page and full size when opened', () => {
+	const files = [
+		{ id: 'v1', file_type: 'VIDEO', mime_type: 'video/mp4' },
+		{ id: 'f/2', file_type: 'IMAGE', mime_type: 'image/png' },
+		{ id: 'f3', file_type: 'IMAGE', mime_type: 'image/png' }
+	];
+
+	assert.deepEqual(testImage({ files }), { src: '/api/media/files/f%2F2?size=medium', href: '/api/media/files/f%2F2' });
+	assert.deepEqual(testImage({ files: [{ id: 7, file_type: null, mime_type: 'image/webp' }] }), { src: '/api/media/files/7?size=medium', href: '/api/media/files/7' });
+	assert.deepEqual(testImage({ files: [{ id: 'a', file_type: 'image' }] }).href, '/api/media/files/a');
+});
+
+test('a generation without an image file gives no test image', () => {
+	for (const generation of [null, {}, { files: null }, { files: [] }, { files: [{ id: 'v1', file_type: 'VIDEO', mime_type: 'video/mp4' }] }, { files: [{ file_type: 'IMAGE' }] }, { files: [{ id: '', mime_type: 'image/png' }] }]) {
+		assert.equal(testImage(generation), null, JSON.stringify(generation));
+	}
+});
+
+test('the merge button shows once two steps that can be merged are ticked', () => {
+	const run = answer([checkpoint('c1', 100), checkpoint('c2', 200), checkpoint('c3', 300, { exportable: false }), merged('m1', [100, 200])]);
+
+	assert.equal(mergeShown(run, []), false);
+	assert.equal(mergeShown(run, ['c1']), false);
+	assert.equal(mergeShown(run, ['c1', 'c1']), false);
+	assert.equal(mergeShown(run, ['c1', 'c3', 'm1']), false);
+	assert.equal(mergeShown(run, ['c1', 'c2']), true);
+	assert.equal(mergeShown({ ...run, render: drawing() }, ['c1', 'c2']), true);
+	assert.equal(mergeShown(run, null), false);
 });
 
 test('the export section names the picked checkpoint, and keeps its heading while none is picked', () => {

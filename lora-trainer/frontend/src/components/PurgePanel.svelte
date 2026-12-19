@@ -7,7 +7,7 @@
 	import { confirm, toast } from '../lib/host.js';
 	import { freedNote, purgeConfirm, purgeEstimate } from '../lib/result.js';
 
-	let { api, run } = $props();
+	let { api, run, compact = false } = $props();
 
 	let estimate = $state.raw(null);
 	let loadError = $state('');
@@ -35,6 +35,16 @@
 	}
 </script>
 
+{#if compact}
+	<div class="flex flex-wrap items-center gap-2">
+		{#if loadError}
+			<LoadFailure text={loadError} onRetry={load} />
+		{:else if estimate}
+			<span class="text-xs text-fg-muted">{freed || estimate.text}</span>
+		{/if}
+		<ActionButton variant="danger" disabled={busy || !estimate?.ready} onclick={purge}>Clean up</ActionButton>
+	</div>
+{:else}
 <section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
 	<div class="flex flex-wrap items-center gap-2">
 		<h2 class="mr-auto text-md font-semibold text-fg">Clean up</h2>
@@ -49,3 +59,4 @@
 		<Notice tone="success" text={freed} />
 	{/if}
 </section>
+{/if}
