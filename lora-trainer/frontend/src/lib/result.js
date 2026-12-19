@@ -29,7 +29,7 @@ const FAILED = 'failed';
 const CANCELLED = 'cancelled';
 const UNKNOWN = 'unknown';
 const FOLLOWED = [PENDING, RUNNING];
-const RETRIED = [FAILED, CANCELLED, UNKNOWN];
+const RETRIED = [COMPLETED, FAILED, CANCELLED, UNKNOWN];
 const TEST_WORDS = {
 	[PENDING]: 'The test generation is waiting to start.',
 	[RUNNING]: 'The test generation is running.',

@@ -54,8 +54,8 @@ async def test_a_load_test_submits_the_recipe_of_the_family_with_the_base_models
     assert stored(exported) == "generation-1"
 
 
-@pytest.mark.parametrize("status", ["pending", "running", "completed"])
-async def test_a_second_start_gives_back_the_test_that_waits_runs_or_succeeded_and_submits_nothing(exported, generations, status):
+@pytest.mark.parametrize("status", ["pending", "running"])
+async def test_a_second_start_gives_back_the_test_that_waits_or_runs_and_submits_nothing(exported, generations, status):
     first = await start(exported)
     generations.states[first["generation_id"]] = (OWNER, status)
 
@@ -71,8 +71,8 @@ async def test_two_starts_that_cross_each_other_ask_for_one_generation(exported)
     assert load_test.request_for(run, None)[1] == load_test.request_for(run, None)[1]
 
 
-@pytest.mark.parametrize("status", ["failed", "cancelled", None])
-async def test_a_test_that_failed_was_cancelled_or_is_gone_is_started_again_under_another_key(exported, generations, status):
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled", None])
+async def test_a_test_that_ended_or_is_gone_is_started_again_under_another_key(exported, generations, status):
     first = await start(exported)
     if status is None:
         del generations.states[first["generation_id"]]

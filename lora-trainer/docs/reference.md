@@ -139,7 +139,7 @@ Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores
 
 After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
 
-**Test** starts a generation with the last exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. A new export starts a new test.
+**Test** starts a generation with the last exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
 
 ### Clean up
 

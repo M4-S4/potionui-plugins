@@ -182,7 +182,7 @@ test('the test generation is told in plain words, followed while it waits or run
 	assert.deepEqual(states, {
 		pending: { text: 'The test generation is waiting to start.', action: '', live: true },
 		running: { text: 'The test generation is running.', action: '', live: true },
-		completed: { text: 'The test generation finished.', action: '', live: false },
+		completed: { text: 'The test generation finished.', action: 'Test again', live: false },
 		failed: { text: 'The test generation failed.', action: 'Test again', live: false },
 		cancelled: { text: 'The test generation was cancelled.', action: 'Test again', live: false },
 		unknown: { text: 'The test generation can no longer be found.', action: 'Test again', live: false }
