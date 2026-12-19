@@ -5,6 +5,17 @@
 	max-width: 100%;
 }
 
+.lt-button > * {
+	min-width: 9.5rem;
+	justify-content: center;
+}
+
+.lt-test {
+	width: 20rem;
+	max-width: 100%;
+	min-height: 6rem;
+}
+
 .lt-samples > li {
 	width: 8rem;
 }

@@ -39,7 +39,7 @@ const TEST_WORDS = {
 	[UNKNOWN]: 'The test generation can no longer be found.'
 };
 const NOTHING_TO_PURGE = 'Nothing is left to clean up.';
-const EXPORT = 'Export';
+export const EXPORT = 'Export';
 const EXPORT_ANOTHER = 'Export another checkpoint';
 const ANOTHER_EXPORT = 'Another checkpoint, the merged one included, can still be exported from the full result.';
 const DONE = 'done';
@@ -261,8 +261,8 @@ export function testAction(run, checkpointId, name) {
 	const row = rowOf(run, checkpointId);
 	if (!row) return { label: TEST, exportFirst: false, ready: false };
 	const live = loadTestState(run.load_test).live;
-	if (exportedRow(run, row)) return { label: `${TEST} ${subjectOf(row)}`, exportFirst: false, ready: resultActions(run).export && !live };
-	return { label: `${EXPORT_AND_TEST} ${subjectOf(row)}`, exportFirst: true, ready: exportReady(run, checkpointId, name) && !live };
+	if (exportedRow(run, row)) return { label: TEST, exportFirst: false, ready: resultActions(run).export && !live };
+	return { label: EXPORT_AND_TEST, exportFirst: true, ready: exportReady(run, checkpointId, name) && !live };
 }
 
 export function testView(run) {

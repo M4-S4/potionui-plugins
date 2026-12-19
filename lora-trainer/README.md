@@ -38,7 +38,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 
    ![A run training at step 166 of 300 on a test server: the Control panel with Draw samples now, Save a checkpoint now and the periods, the stages with the time left, and the loss curve](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/run-dark.webp)
 
-5. **Choose and export.** When training ends, the Result screen lists the checkpoints with all their samples, a likeness score and its margin of error, plus a **Merged** row that averages the last three checkpoints. A bar at the top holds the likeness bars (click one to pick that checkpoint), Export, Test, the image of the last test and Clean up. **Refine +8** on a row draws 8 more images of that checkpoint to narrow the margin. Tick **merge** on two rows or more and click **Merge N steps** to average your own choice; **Draw samples** draws the samples of a merged checkpoint and scores it. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the exported file and shows its image in the bar (**Export and test** exports the picked checkpoint first); **Clean up** deletes the checkpoints that were not exported last and the caches.
+5. **Choose and export.** When training ends, the Result screen lists the checkpoints with all their samples, a likeness score and its margin of error, plus a **Merged** row that averages the last three checkpoints. An export card at the top holds the name, Export, Test, the image of the last test and Clean up; below it, the likeness bars show one bar per checkpoint (click one to pick that checkpoint). **Refine +8** on a row draws 8 more images of that checkpoint to narrow the margin. Tick **merge** on two rows or more and click **Merge N steps** to average your own choice; **Draw samples** draws the samples of a merged checkpoint and scores it. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the exported file and shows its image in the export card (**Export and test** exports the picked checkpoint first); **Clean up** deletes the checkpoints that were not exported last and the caches.
 
 The last finished trainings also sit at the top of the home page of LoRA Trainer, with the same choice, export, test and clean up.
 
@@ -57,7 +57,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
 - The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.
 - The exported LoRA has no base model tag: set it by hand in the model library, or the app warns at each generation.
-- A generation that starts while samples are being drawn can stop the run for a moment: it resumes from its last checkpoint.
+- A generation that starts while samples are being drawn pauses the run for a moment; the samples of that step can stay incomplete.
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes

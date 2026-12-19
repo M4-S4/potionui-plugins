@@ -533,19 +533,19 @@ const exportedRun = (fields) =>
 	});
 
 test('the exported checkpoint is tested as it is, without a name', () => {
-	assert.deepEqual(testAction(exportedRun(), 'c1', ''), { label: 'Test step 100', exportFirst: false, ready: true });
-	assert.deepEqual(testAction(exportedRun({ chosen_checkpoint_id: 'm1' }), 'm1', ''), { label: 'Test the merged checkpoint', exportFirst: false, ready: true });
+	assert.deepEqual(testAction(exportedRun(), 'c1', ''), { label: 'Test', exportFirst: false, ready: true });
+	assert.deepEqual(testAction(exportedRun({ chosen_checkpoint_id: 'm1' }), 'm1', ''), { label: 'Test', exportFirst: false, ready: true });
 	for (const status of ['completed', 'failed', 'cancelled', 'unknown']) {
 		assert.equal(testAction(exportedRun({ load_test: { generation_id: 'g1', status } }), 'c1', '').ready, true, status);
 	}
 });
 
 test('another checkpoint is exported first under a valid name, then tested', () => {
-	assert.deepEqual(testAction(exportedRun(), 'm1', 'ann'), { label: 'Export and test the merged checkpoint', exportFirst: true, ready: true });
-	assert.deepEqual(testAction(exportedRun(), 'm1', ''), { label: 'Export and test the merged checkpoint', exportFirst: true, ready: false });
+	assert.deepEqual(testAction(exportedRun(), 'm1', 'ann'), { label: 'Export and test', exportFirst: true, ready: true });
+	assert.deepEqual(testAction(exportedRun(), 'm1', ''), { label: 'Export and test', exportFirst: true, ready: false });
 	assert.equal(testAction(exportedRun(), 'm1', '!!').ready, false);
 	assert.equal(testAction(exportedRun(), 'c2', 'ann').ready, false);
-	assert.deepEqual(testAction(answer([checkpoint('c1', 100)]), 'c1', 'ann'), { label: 'Export and test step 100', exportFirst: true, ready: true });
+	assert.deepEqual(testAction(answer([checkpoint('c1', 100)]), 'c1', 'ann'), { label: 'Export and test', exportFirst: true, ready: true });
 	assert.equal(testAction(exportedRun({ output_model_id: null }), 'c1', 'ann').exportFirst, true);
 });
 

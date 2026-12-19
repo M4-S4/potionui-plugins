@@ -19,6 +19,7 @@
 		checkpointRows,
 		exportNotes,
 		exportReady,
+		EXPORT,
 		exportTitle,
 		loadTestState,
 		mergeLabel,
@@ -177,17 +178,21 @@
 
 		{#if rows.length}
 			<div class="lt-sticky flex flex-col gap-2 rounded-lg border border-line-strong bg-surface-1 p-3">
-				<div class="flex flex-wrap items-end gap-3">
-					<ScoreBars {data} {picked} onpick={(id) => (chosen = id)} />
-					{#if actions.export}
-						<label class="{LABEL} lt-name">
-							Name
-							<input class={FIELD} bind:value={name} autocomplete="off" spellcheck="false" />
-						</label>
-						<ActionButton variant="primary" disabled={busy || scoring || !exportReady(data, picked, name)} onclick={exportChoice}>{exportTitle(data, picked)}</ActionButton>
-						<ActionButton disabled={busy || scoring || !trial.ready} onclick={tryLoRA}>{trial.label}</ActionButton>
-					{/if}
-					<div class="ml-auto min-w-0">
+				<div class="flex flex-wrap items-start gap-3">
+					<div class="flex min-w-0 flex-1 flex-col gap-2">
+						<h2 class="truncate text-sm font-medium text-fg">{exportTitle(data, picked)}</h2>
+						{#if actions.export}
+							<div class="flex flex-wrap items-end gap-3">
+								<label class="{LABEL} lt-name">
+									Name
+									<input class={FIELD} bind:value={name} autocomplete="off" spellcheck="false" />
+								</label>
+								<span class="lt-button"><ActionButton variant="primary" disabled={busy || scoring || !exportReady(data, picked, name)} onclick={exportChoice}>{EXPORT}</ActionButton></span>
+								<span class="lt-button"><ActionButton disabled={busy || scoring || !trial.ready} onclick={tryLoRA}>{trial.label}</ActionButton></span>
+							</div>
+						{/if}
+					</div>
+					<div class="lt-test">
 						<TestPreview {api} run={data} />
 					</div>
 				</div>
@@ -206,6 +211,9 @@
 				{#if refusal}
 					<Notice tone="danger" text={refusal} />
 				{/if}
+			</div>
+			<div class="rounded-lg border border-line bg-surface-1 p-3">
+				<ScoreBars {data} {picked} onpick={(id) => (chosen = id)} />
 			</div>
 		{/if}
 
