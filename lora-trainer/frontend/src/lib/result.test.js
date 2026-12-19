@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	anotherExportNote,
 	LOAD_TEST_POLL_MS,
 	exportName,
 	exportNotes,
+	exportHeading,
 	exportReady,
 	freedNote,
 	loadTestState,
@@ -104,13 +106,35 @@ test('a name that is empty or too long once cleaned is refused with the sentence
 	for (const text of ['', '   ', '---', 'éé', '😀']) assert.equal(exportName(text).error, refusal, text);
 });
 
-test('export is ready only while the run waits for a choice, with a checkpoint chosen and a valid name', () => {
-	const run = { state: 'selecting' };
+test('export is ready while the run waits for a choice or was exported, with a checkpoint chosen and a valid name', () => {
+	for (const state of ['selecting', 'done']) {
+		const run = { state };
+		assert.equal(exportReady(run, 'c1', 'ann'), true, state);
+		assert.equal(exportReady(run, null, 'ann'), false, state);
+		assert.equal(exportReady(run, 'c1', '!!'), false, state);
+	}
+	for (const state of ['exporting', 'cancelled', 'failed']) assert.equal(exportReady({ state }, 'c1', 'ann'), false, state);
+});
 
-	assert.equal(exportReady(run, 'c1', 'ann'), true);
-	assert.equal(exportReady(run, null, 'ann'), false);
-	assert.equal(exportReady(run, 'c1', '!!'), false);
-	for (const state of ['exporting', 'done']) assert.equal(exportReady({ state }, 'c1', 'ann'), false, state);
+test('a checkpoint whose file the cleanup removed cannot be exported nor chosen in the grid', () => {
+	const run = answer([checkpoint('c1', 100, { exportable: false }), checkpoint('c2', 200, { exportable: true }), checkpoint('c3', 300)], { state: 'done' });
+
+	assert.equal(exportReady(run, 'c1', 'ann'), false);
+	assert.equal(exportReady(run, 'c2', 'ann'), true);
+	assert.equal(exportReady(run, 'c3', 'ann'), true);
+	assert.deepEqual(resultGrid(run).rows.map((row) => [row.id, row.exportable]), [['c3', true], ['c2', true], ['c1', false]]);
+});
+
+test('after an export the export panel offers another checkpoint and the home card says where to export it', () => {
+	const kept = answer([checkpoint('c1', 100, { exportable: true }), checkpoint('c2', 200, { exportable: true })], { state: 'done', chosen_checkpoint_id: 'c2' });
+	const cleaned = answer([checkpoint('c1', 100, { exportable: false }), checkpoint('c2', 200, { exportable: true })], { state: 'done', chosen_checkpoint_id: 'c2' });
+	const another = 'Another checkpoint, the merged one included, can still be exported from the full result.';
+
+	assert.equal(exportHeading(answer([])), 'Export');
+	assert.equal(exportHeading(kept), 'Export another checkpoint');
+	assert.equal(anotherExportNote(kept), another);
+	assert.equal(anotherExportNote(cleaned), '');
+	assert.equal(anotherExportNote(answer([checkpoint('c1', 100, { exportable: true })])), '');
 });
 
 test('after the export the file is named, the library is told, and the base model is to be tagged by hand', () => {

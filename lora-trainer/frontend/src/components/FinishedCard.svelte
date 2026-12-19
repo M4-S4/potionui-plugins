@@ -12,7 +12,7 @@
 	import { toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { LOAD_TEST_POLL_MS, exportName, exportNotes, exportReady, loadTestState } from '../lib/result.js';
+	import { LOAD_TEST_POLL_MS, anotherExportNote, exportName, exportNotes, exportReady, loadTestState } from '../lib/result.js';
 	import { resultView } from '../lib/view.js';
 
 	let { api, card, thumbnails, onOpen, onChanged } = $props();
@@ -162,6 +162,7 @@
 				{#each exportNotes(result) as line (line)}
 					<p class="text-sm text-fg">{line}</p>
 				{/each}
+				{#if anotherExportNote(result)}<p class="text-xs text-fg-subtle">{anotherExportNote(result)}</p>{/if}
 			</section>
 			<section class="flex flex-col items-start gap-2 rounded-md bg-surface-2 p-3">
 				<h3 class="text-xs text-fg-subtle">Test</h3>

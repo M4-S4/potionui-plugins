@@ -104,5 +104,5 @@ export function resultLabel(run) {
 
 export function resultActions(run) {
 	const done = run.state === DONE;
-	return { export: run.state === SELECTING, exported: done, loadTest: done, purge: done };
+	return { export: run.state === SELECTING || done, exported: done, loadTest: done, purge: done };
 }

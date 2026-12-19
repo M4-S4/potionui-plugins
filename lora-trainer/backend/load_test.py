@@ -31,7 +31,7 @@ def request_for(run, previous=None):
         "mode": recipe.mode,
         "prompt": f"{dataset['trigger']} {dataset['class_word']}, {PHRASE}",
         "form_data": recipe.form_data(**models, lora=run["output_model_id"]),
-        "idempotency_key": f"{KEY_PREFIX}{run['id']}" + (f"-{previous}" if previous else ""),
+        "idempotency_key": f"{KEY_PREFIX}{run['id']}-{run['output_model_id']}" + (f"-{previous}" if previous else ""),
     }
 
 

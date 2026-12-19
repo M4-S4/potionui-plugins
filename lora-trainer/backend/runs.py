@@ -22,6 +22,7 @@ STATES = (QUEUED, PREPARING, CACHING, TRAINING, YIELDED, INTERRUPTED, SELECTING,
 RUNNING = (PREPARING, CACHING, TRAINING)
 ACTIVE = RUNNING + (YIELDED,)
 FINAL = (DONE, FAILED, CANCELLED)
+EXPORTABLE = (SELECTING, DONE)
 TRANSITIONS = {
     QUEUED: (PREPARING, CANCELLED),
     PREPARING: (CACHING, YIELDED, INTERRUPTED, SELECTING, FAILED, CANCELLED),
@@ -31,7 +32,7 @@ TRANSITIONS = {
     INTERRUPTED: (QUEUED, CANCELLED),
     SELECTING: (EXPORTING, CANCELLED),
     EXPORTING: (DONE, SELECTING, FAILED),
-    DONE: (),
+    DONE: (EXPORTING,),
     FAILED: (),
     CANCELLED: (),
 }
@@ -101,7 +102,7 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
         changes["intent"] = None
     if target == PREPARING and row["started_at"] is None:
         changes["started_at"] = now
-    if target in FINAL:
+    if target in FINAL and row["finished_at"] is None:
         changes["finished_at"] = now
     if target == QUEUED and row["interrupted_by"] not in KEEP_PLACE:
         changes["queued_at"] = now
@@ -231,7 +232,7 @@ def exported(run_id, checkpoint_id, model_id):
 
     with LOCK, db.get_cursor() as cursor:
         _move(cursor, _row(cursor, run_id), DONE)
-        return _write(cursor, run_id, {"chosen_checkpoint_id": checkpoint_id, "output_model_id": model_id})
+        return _write(cursor, run_id, {"chosen_checkpoint_id": checkpoint_id, "output_model_id": model_id, LOAD_TEST: None})
 
 
 def load_tested(run_id, generation_id):

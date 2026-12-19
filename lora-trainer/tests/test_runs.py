@@ -71,7 +71,7 @@ ALLOWED = {
     "interrupted": {"queued", "cancelled"},
     "selecting": {"exporting", "cancelled"},
     "exporting": {"done", "selecting", "failed"},
-    "done": set(),
+    "done": {"exporting"},
     "failed": set(),
     "cancelled": set(),
 }
@@ -585,6 +585,20 @@ def test_an_exported_run_is_done_with_its_chosen_checkpoint_and_output_model(tra
     assert (done["state"], done["chosen_checkpoint_id"], done["output_model_id"]) == (runs.DONE, "checkpoint-1", "model-9")
     assert (done["finished_at"], done["updated_at"]) == (LATER, LATER)
     assert runs.find(run["id"]) == done
+
+
+def test_a_second_export_keeps_the_first_finish_and_forgets_the_test_of_the_first_file(trainers, clock):
+    run = at(runs.EXPORTING)
+    first = runs.exported(run["id"], "checkpoint-1", "model-9")
+    runs.load_tested(run["id"], "generation-1")
+    clock.value = LATER
+
+    runs.transition(run["id"], runs.EXPORTING)
+    second = runs.exported(run["id"], "checkpoint-2", "model-10")
+
+    assert (second["state"], second["chosen_checkpoint_id"], second["output_model_id"]) == (runs.DONE, "checkpoint-2", "model-10")
+    assert (second["finished_at"], second["updated_at"]) == (first["finished_at"], LATER)
+    assert second["load_test_generation_id"] is None
 
 
 @pytest.mark.parametrize("state", [state for state in runs.STATES if state != runs.EXPORTING])

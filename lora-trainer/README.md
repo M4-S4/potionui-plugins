@@ -38,7 +38,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 
    ![A run training at step 166 of 300 on a test server: the Control panel with Draw samples now, Save a checkpoint now and the periods, the stages with the time left, and the loss curve](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/run-dark.webp)
 
-5. **Choose and export.** When training ends, the Result screen shows one row per checkpoint with its samples, a likeness score and a likeness curve, plus a **Merged** row that averages the last three checkpoints. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. **Test** starts a generation with it; **Clean up** deletes the other checkpoints and the caches.
+5. **Choose and export.** When training ends, the Result screen shows one row per checkpoint with its samples, a likeness score and a likeness curve, plus a **Merged** row that averages the last three checkpoints. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the last exported file; **Clean up** deletes the checkpoints that were not exported last and the caches.
 
 The last finished trainings also sit at the top of the home page of LoRA Trainer, with the same choice, export, test and clean up.
 

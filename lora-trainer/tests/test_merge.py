@@ -67,13 +67,37 @@ def test_a_run_with_fewer_than_two_checkpoints_is_not_merged(finished, steps):
 
 
 @pytest.mark.parametrize("target", [runs.EXPORTING, runs.CANCELLED])
-def test_a_run_that_is_no_longer_selecting_is_not_merged(finished, target):
+def test_a_run_that_is_exporting_or_cancelled_is_not_merged(finished, target):
     world = finished(steps=STEPS)
     runs.transition(world.run["id"], target)
 
     merge.ensure(world.run["id"])
 
     assert merged_rows(world) == []
+
+
+def test_a_run_exported_before_the_merge_existed_gets_its_merged_checkpoint(finished):
+    world = finished(steps=STEPS)
+    runs.transition(world.run["id"], runs.EXPORTING)
+    runs.exported(world.run["id"], world.checkpoints[1500]["id"], "lora-model-1")
+
+    merge.ensure(world.run["id"])
+
+    [row] = merged_rows(world)
+    assert merged_steps(world.folder / row["path"]) == MERGED_FROM
+
+
+def test_a_cleaned_up_run_is_not_merged_and_logs_nothing(finished, caplog):
+    world = finished(steps=STEPS)
+    runs.transition(world.run["id"], runs.EXPORTING)
+    runs.exported(world.run["id"], world.checkpoints[1500]["id"], "lora-model-1")
+    purge.purge(make_user(OWNER), world.run["id"])
+
+    with caplog.at_level(logging.ERROR, logger=monitor.LOGGER.name):
+        merge.ensure(world.run["id"])
+
+    assert merged_rows(world) == []
+    assert caplog.records == []
 
 
 def test_a_run_still_training_is_not_merged(finished):

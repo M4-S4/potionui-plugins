@@ -22,7 +22,7 @@ MERGED_KEY = "lora_trainer.merged_steps"
 NAMING = threading.Lock()
 ROOT_ERROR = "ModelRootError"
 NOT_WRITABLE = "model_folder_not_writable"
-NOT_SELECTING = ("run_not_selecting", "Only a run that finished training and was not exported yet can be exported.")
+NOT_SELECTING = ("run_not_selecting", "Only a run that finished training and is not being exported can be exported.")
 NOT_INDEXED = ("model_not_indexed", "The server could not add the exported file to its models. Nothing was exported.")
 
 
@@ -75,9 +75,11 @@ def _metadata(run, row):
 
 def _claim(run_id):
     with runs.LOCK:
-        if runs.find(run_id)["state"] != runs.SELECTING:
+        previous = runs.find(run_id)["state"]
+        if previous not in runs.EXPORTABLE:
             raise Conflict(*NOT_SELECTING)
         runs.transition(run_id, runs.EXPORTING)
+    return previous
 
 
 def _target(folder, name, family):
@@ -151,11 +153,11 @@ def _publish(run, row, state, name, metadata):
 def export(user, run_id, checkpoint_id, name):
     name = clean_name(name)
     run = runs.get(user, run_id)
-    _claim(run_id)
+    previous = _claim(run_id)
     try:
         row, source = _checkpoint(run_id, checkpoint_id)
         done, file_name = _publish(run, row, _read(source), name, _metadata(run, row))
     except BaseException:
-        runs.transition(run_id, runs.SELECTING)
+        runs.transition(run_id, previous)
         raise
     return {**done, FILE: file_name, TAGGED: False}

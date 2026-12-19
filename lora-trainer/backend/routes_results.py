@@ -13,6 +13,7 @@ from .routes_runs import GENERATE, Strict, run_view
 router = APIRouter()
 RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
 CHECKPOINT_FIELDS = ("id", "step", "identity_score")
+EXPORTABLE = "exportable"
 FACE_MODELS = ("face_detector", "face_embedder")
 PNG = "image/png"
 MERGED_STEPS = "merged_steps"
@@ -26,9 +27,10 @@ class Choice(Strict):
 
 
 def checkpoint_view(run, row):
+    fields = {**{name: row[name] for name in CHECKPOINT_FIELDS}, EXPORTABLE: merge.exportable(monitor.folder(run["id"]), row)}
     if merge.is_merged(row):
-        return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": [], MERGED_STEPS: merge.steps_of(run["id"], row) or []}
-    return {**{name: row[name] for name in CHECKPOINT_FIELDS}, "samples": identity.samples(run, row["step"]), MERGED_STEPS: None}
+        return {**fields, "samples": [], MERGED_STEPS: merge.steps_of(run["id"], row) or []}
+    return {**fields, "samples": identity.samples(run, row["step"]), MERGED_STEPS: None}
 
 
 def result(user, run_id):

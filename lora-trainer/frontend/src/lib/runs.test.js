@@ -149,6 +149,6 @@ test('the result of a run is exported while it waits for a choice, then tried an
 	assert.deepEqual(offered, {
 		selecting: { export: true, exported: false, loadTest: false, purge: false },
 		exporting: { export: false, exported: false, loadTest: false, purge: false },
-		done: { export: false, exported: true, loadTest: true, purge: true }
+		done: { export: true, exported: true, loadTest: true, purge: true }
 	});
 });

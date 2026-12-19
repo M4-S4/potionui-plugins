@@ -8,7 +8,7 @@ from engine.families import get
 
 from .dataset_support import ADMIN, OTHER, OWNER, make_user
 from .result_support import PENDING, finished, generations  # noqa: F401
-from .test_export import MODEL_ID, NAME, STEP, TRIGGER, models  # noqa: F401
+from .test_export import MODEL_ID, NAME, OTHER_STEP, SECOND_MODEL_ID, STEP, TRIGGER, models  # noqa: F401
 from .test_run_config import DATASET, FOUND
 from .weight_support import catalogue  # noqa: F401
 
@@ -85,6 +85,22 @@ async def test_a_test_that_failed_was_cancelled_or_is_gone_is_started_again_unde
     assert second["generation_id"] != first["generation_id"] and third == second
     assert len({request["idempotency_key"] for _, request in generations.submitted}) == 2
     assert stored(exported) == second["generation_id"]
+
+
+async def test_a_new_export_starts_a_new_test_of_the_new_file_under_another_key(exported, generations, models):
+    first = await start(exported)
+    generations.states[first["generation_id"]] = (OWNER, "completed")
+    models.outcome = {"model_id": SECOND_MODEL_ID}
+    export.export(make_user(OWNER), exported.run["id"], exported.checkpoints[OTHER_STEP]["id"], NAME)
+
+    second = await start(exported)
+
+    assert second["generation_id"] != first["generation_id"]
+    [_, (_, request)] = generations.submitted
+    assert request["form_data"] == get("moss_image").load_test.form_data(
+        **{role: entry["model_id"] for role, entry in FOUND.items()}, lora=SECOND_MODEL_ID,
+    )
+    assert len({request["idempotency_key"] for _, request in generations.submitted}) == 2
 
 
 async def test_two_runs_are_load_tested_under_different_keys(finished, models, generations):

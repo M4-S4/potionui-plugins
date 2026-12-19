@@ -6,12 +6,12 @@ from backend.errors import NotFound
 from .dataset_support import ADMIN, OTHER, OWNER, make_user
 from .result_support import PENDING, faces, finished, generations, sample_name, sample_path  # noqa: F401
 from .run_support import at
-from .test_export import FIRST_FILE, MODEL_ID, NAME, STEP, TRIGGER, models  # noqa: F401
+from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_ID, SECOND_NAME, STEP, TRIGGER, models  # noqa: F401
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
 RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file"}
-CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "merged_steps"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
 
@@ -115,6 +115,32 @@ def test_a_user_scores_then_exports_the_best_checkpoint_and_the_run_is_done(site
     assert models.updated == [(MODEL_ID, {"triggers": [TRIGGER]})]
     assert [call[0]["state"] for call in published.calls] == [runs.DONE]
     assert data(site().get(url(world, "result")))["state"] == runs.DONE
+
+
+def test_a_user_exports_a_second_checkpoint_after_the_first_export_and_the_result_follows_it(site, world, models, published):
+    data(site().post(url(world, "export"), json={"checkpoint_id": world.checkpoints[STEP]["id"], "name": NAME}))
+    models.outcome = {"model_id": SECOND_MODEL_ID}
+
+    answer = data(site().post(url(world, "export"), json={"checkpoint_id": world.checkpoints[100]["id"], "name": SECOND_NAME}))
+
+    assert (answer["state"], answer["chosen_checkpoint_id"], answer["output_model_id"], answer["file"]) == (
+        runs.DONE, world.checkpoints[100]["id"], SECOND_MODEL_ID, SECOND_FILE,
+    )
+    assert [call[0]["state"] for call in published.calls] == [runs.DONE, runs.DONE]
+    assert data(site().get(url(world, "result")))["chosen_checkpoint_id"] == world.checkpoints[100]["id"]
+
+
+def test_only_the_checkpoints_whose_files_are_still_there_are_exportable(site, world):
+    data(site().post(url(world, "scores")))
+    before = data(site().get(url(world, "result")))
+    data(site().post(url(world, "export"), json={"checkpoint_id": world.checkpoints[STEP]["id"], "name": NAME}))
+    data(site().post(url(world, "purge")))
+
+    after = data(site().get(url(world, "result")))
+
+    assert [checkpoint["exportable"] for checkpoint in before["checkpoints"]] == [True, True, True]
+    assert {checkpoint["step"]: checkpoint["exportable"] for checkpoint in steps_of(after)} == {100: False, STEP: True}
+    assert [checkpoint["exportable"] for checkpoint in merged_of(after)] == [False]
 
 
 def test_the_result_of_an_exported_run_names_the_file_the_server_holds_for_its_model(site, world, models, catalogue):

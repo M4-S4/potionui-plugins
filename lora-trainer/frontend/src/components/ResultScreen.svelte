@@ -12,7 +12,7 @@
 	import { toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { LOAD_TEST_POLL_MS, exportName, exportNotes, exportReady, loadTestState, resultGrid, scoreNote } from '../lib/result.js';
+	import { LOAD_TEST_POLL_MS, exportHeading, exportName, exportNotes, exportReady, loadTestState, resultGrid, scoreNote } from '../lib/result.js';
 	import { resultActions, runSummary } from '../lib/runs.js';
 
 	let { api, runId, onBack, onRun, onOpenDataset } = $props();
@@ -79,6 +79,7 @@
 			return;
 		}
 		data = { ...data, ...result.data };
+		chosen = null;
 		poller.poll();
 	}
 
@@ -136,7 +137,7 @@
 								<tr>
 									<th scope="row" class="w-40 text-left align-top font-normal">
 										<label class="flex items-start gap-2">
-											{#if actions.export}
+											{#if actions.export && row.exportable}
 												<input type="radio" class="mt-1" name="checkpoint" value={row.id} bind:group={chosen} />
 											{/if}
 											<span class="flex flex-col">
@@ -150,6 +151,7 @@
 												{#if row.score}<span class="font-mono text-xs text-fg-muted">Identity {row.score}</span>{/if}
 												{#if row.best}<span class="text-xs font-medium text-success">Highest score</span>{/if}
 												{#if row.chosen}<span class="text-xs font-medium text-accent">Exported</span>{/if}
+												{#if !row.exportable}<span class="text-xs text-fg-subtle">Removed by the cleanup</span>{/if}
 											</span>
 										</label>
 									</th>
@@ -188,11 +190,13 @@
 				{#if test.text}
 					<p class="text-sm text-fg">{test.text}</p>
 				{/if}
-				<p class="text-xs text-fg-subtle">The test generation appears in the history of the app, not on this page.</p>
+				<p class="text-xs text-fg-subtle">The test generation appears in the history of the app, not on this page. It tries the last exported file.</p>
 			</section>
-		{:else}
+		{/if}
+
+		{#if actions.export}
 			<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-				<h2 class="text-md font-semibold text-fg">Export</h2>
+				<h2 class="text-md font-semibold text-fg">{exportHeading(data)}</h2>
 				<p class="text-sm text-fg-muted">Choose a checkpoint in the grid, then name the LoRA.</p>
 				<label class="{LABEL} max-w-sm">
 					Name

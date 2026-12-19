@@ -22,6 +22,10 @@ NAME = "My-Portrait"
 FAMILY = "moss_image"
 FIRST_FILE = f"{NAME}-{FAMILY}-v1.safetensors"
 STEP = 200
+OTHER_STEP = 100
+SECOND_NAME = "Second"
+SECOND_MODEL_ID = "lora-model-2"
+SECOND_FILE = f"{SECOND_NAME}-{FAMILY}-v1.safetensors"
 TRIGGER = "zxq"
 WAIT = 5
 ADDED_KEYS = {"dataset.version_id", "dataset.fingerprint", "lora_trainer.version", "lora_trainer.config_sha256", "lora_trainer.step"}
@@ -190,10 +194,47 @@ def test_a_run_that_is_not_selecting_cannot_be_exported(world, models, target):
     assert os.listdir(models.folder) == []
 
 
-def test_a_finished_export_cannot_be_exported_again(world):
+def test_an_exported_run_exports_another_checkpoint_and_points_the_run_at_the_new_file(world, models):
+    first = run_export(world)
+    runs.load_tested(world.run["id"], "generation-1")
+    models.outcome = {"model_id": SECOND_MODEL_ID}
+
+    second = run_export(world, name=SECOND_NAME, step=OTHER_STEP)
+
+    assert (second["state"], second["chosen_checkpoint_id"], second["output_model_id"], second["file"]) == (
+        runs.DONE, world.checkpoints[OTHER_STEP]["id"], SECOND_MODEL_ID, SECOND_FILE,
+    )
+    assert second["load_test_generation_id"] is None
+    assert second["finished_at"] == first["finished_at"]
+    assert sorted(os.listdir(models.folder)) == sorted([FIRST_FILE, SECOND_FILE])
+    assert [indexed[0].name for indexed in models.indexed] == [FIRST_FILE, SECOND_FILE]
+
+
+def test_a_second_export_under_the_same_name_takes_the_next_version(world, models):
     run_export(world)
 
-    assert refusal(Conflict, world).code == "run_not_selecting"
+    assert run_export(world, step=OTHER_STEP)["file"] == f"{NAME}-{FAMILY}-v2.safetensors"
+
+
+def test_a_failed_second_export_leaves_the_run_on_its_first_export(world, models):
+    first = run_export(world)
+    runs.load_tested(world.run["id"], "generation-1")
+    models.index_error = RuntimeError("database is locked")
+
+    assert refusal(Conflict, world, name=SECOND_NAME, step=OTHER_STEP).code == "model_not_indexed"
+
+    kept = runs.find(world.run["id"])
+    assert (kept["state"], kept["chosen_checkpoint_id"], kept["output_model_id"]) == (runs.DONE, first["chosen_checkpoint_id"], MODEL_ID)
+    assert kept["load_test_generation_id"] == "generation-1"
+    assert sorted(os.listdir(models.folder)) == [FIRST_FILE]
+
+
+def test_a_checkpoint_removed_by_the_cleanup_cannot_be_exported_after_the_first_export(world, models):
+    run_export(world)
+    (world.folder / checkpoint_path(OTHER_STEP) / LORA_FILE).unlink()
+
+    assert refusal(Conflict, world, step=OTHER_STEP).code == "checkpoint_file_missing"
+    assert state(world) == runs.DONE
 
 
 def test_another_user_cannot_export_a_run_and_an_admin_exports_it_for_its_owner(world, models):

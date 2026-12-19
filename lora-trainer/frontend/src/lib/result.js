@@ -30,6 +30,10 @@ const TEST_WORDS = {
 	[UNKNOWN]: 'The test generation can no longer be found.'
 };
 const NOTHING_TO_PURGE = 'Nothing is left to clean up.';
+const EXPORT = 'Export';
+const EXPORT_ANOTHER = 'Export another checkpoint';
+const ANOTHER_EXPORT = 'Another checkpoint, the merged one included, can still be exported from the full result.';
+const DONE = 'done';
 const GOES = 'the optimizer states and the caches';
 const STAYS = 'the samples and the journal';
 
@@ -47,6 +51,10 @@ function finite(value) {
 
 function cellOf(checkpoint, index) {
 	return sampleName(list(checkpoint.samples).find((sample) => sample.prompt_index === index)?.path) || null;
+}
+
+function exportable(checkpoint) {
+	return checkpoint?.exportable !== false;
 }
 
 function isMerged(checkpoint) {
@@ -77,6 +85,7 @@ export function resultGrid(data) {
 				score: scoreText(score),
 				best: score === best,
 				chosen: checkpoint.id === data.chosen_checkpoint_id,
+				exportable: exportable(checkpoint),
 				cells: prompts.map((_, index) => cellOf(checkpoint, index))
 			};
 		})
@@ -114,7 +123,17 @@ export function exportName(text) {
 }
 
 export function exportReady(run, checkpointId, name) {
-	return resultActions(run).export && Boolean(checkpointId) && !exportName(name).error;
+	const listed = list(run.checkpoints).find((checkpoint) => checkpoint.id === checkpointId);
+	return resultActions(run).export && Boolean(checkpointId) && exportable(listed) && !exportName(name).error;
+}
+
+export function exportHeading(run) {
+	return run.state === DONE ? EXPORT_ANOTHER : EXPORT;
+}
+
+export function anotherExportNote(run) {
+	const others = list(run.checkpoints).filter((checkpoint) => checkpoint.id !== run.chosen_checkpoint_id && exportable(checkpoint));
+	return run.state === DONE && others.length ? ANOTHER_EXPORT : '';
 }
 
 export function exportNotes(exported) {

@@ -107,7 +107,7 @@ The optimizer is AdamW. The optimizer state is kept with the last checkpoint onl
 | Interrupted | You stopped the run, the server stopped, a generation needed the graphics card, or the graphics card had too little free memory to start. The page says which. A run stopped by the server or by a generation goes back to its place in the queue by itself; one you stopped waits for **Resume**. |
 | Training finished | The run waits for you to choose a checkpoint. |
 | Exporting | The chosen checkpoint is being written to the models of the server. |
-| Done | Exported. |
+| Done | Exported. Another checkpoint can still be exported until Clean up. |
 | Failed | The engine stopped on an error. The page shows it; the engine log of the run has the detail. |
 | Cancelled | You cancelled the run. |
 
@@ -131,11 +131,13 @@ When training ends, the Result screen shows one row per checkpoint with its samp
 
 Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word and the base model it was trained on; the other training settings stay in the run.
 
-**Test** starts a generation with the exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. The page follows the generation and says when it has finished; its image is in your History.
+After an export the panel becomes **Export another checkpoint**: any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
+
+**Test** starts a generation with the last exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. The page follows the generation and says when it has finished; its image is in your History. A new export starts a new test.
 
 ### Clean up
 
-**Clean up** deletes every checkpoint but the exported one, the optimizer state, and the text and image caches of the run, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too.
+**Clean up** deletes every checkpoint but the last exported one, the optimizer state, and the text and image caches of the run, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the grid and can no longer be exported.
 
 ## Files on the server
 
