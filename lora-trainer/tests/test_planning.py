@@ -25,7 +25,7 @@ SHAS = {"denoiser": "1" * 64, "text_encoder": "2" * 64, "vae": "3" * 64}
 REQUEST = {"models": MODELS}
 FREE_MIB = 10369
 MOSS_PRESET = "01M52YQH5XRAH60J82RY5NTM2V"
-INT8_NEEDS = {"vram_mib": 11000, "ram_gb": 24, "text_encoder_on_cpu": True, "card_gb": 12, "steps_per_second": 0.2005, "pixels": 1048576}
+INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "card_gb": 12, "steps_per_second": 0.1995, "pixels": 1048576}
 SHIPPED = SimpleNamespace(modes={"txt2img": SimpleNamespace(forms=[SimpleNamespace(fields=[
     SimpleNamespace(name="text_encoder", children=None, configuration={"recommendations": [{"name": "encoder.safetensors", "sha256": SHAS["text_encoder"]}]}),
     SimpleNamespace(name="vae", children=None, configuration={"recommendations": [{"name": "ae.safetensors", "sha256": SHAS["vae"]}]}),
@@ -370,11 +370,11 @@ def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_
     found = base_models(world, [MODELS["denoiser"]])
 
     assert found["models"][0]["needs"] == {
-        "vram_mib": 11483 - 862 + gpu_guard.HEADROOM_MIB,
+        "vram_mib": 9854 - 740 + gpu_guard.HEADROOM_MIB,
         "ram_gb": 24,
         "text_encoder_on_cpu": True,
         "card_gb": 12,
-        "steps_per_second": 0.2005,
+        "steps_per_second": 0.1995,
         "pixels": 1048576,
     }
     assert found["free_vram_mib"] == FREE_MIB

@@ -15,7 +15,7 @@ Version 0.1.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
 
 ## What it needs on the server
 
-- **A graphics card with 12 GB or more**, of which 11 000 MiB must be free when a run starts, and 24 GB of memory on the server. On a server without such a card, the page says that training is not available and the Check refuses to launch. When less memory is free as a run starts, the run stops at once with a message and waits for you to resume it; nothing is trained on the processor.
+- **A graphics card with 12 GB or more**, of which about 10 000 MiB must be free when a run starts, and 24 GB of memory on the server. On a server without such a card, the page says that training is not available and the Check refuses to launch. When less memory is free as a run starts, the run stops at once with a message and waits for you to resume it; nothing is trained on the processor.
 - **The MOSS-Image Base model in int8**, its text encoder and its VAE, the files the MOSS-Image preset of PotionUI recommends. The New run screen lists them under **What this run needs** and marks the ones the server already has.
 - **A language model with vision** that PotionUI lends you, to write the captions for you. Without one, you write them yourself.
 - **Disk space**: a run of the default length writes about 3 GB (checkpoints, samples and caches). **Clean up** frees most of it once you have exported.

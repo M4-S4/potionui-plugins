@@ -102,8 +102,8 @@ class MossImageAdapter(FamilyAdapter):
             "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,
             "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True,
             "measured": {
-                "date": "2026-12-17", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8227, "reserved_mib": 10370,
-                "driver_peak_mib": 11483, "idle_mib": 862, "steps_per_second": [0.196, 0.205],
+                "date": "2026-12-19", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8209, "reserved_mib": 8760,
+                "driver_peak_mib": 9854, "render_peak_mib": 9307, "idle_mib": 740, "steps_per_second": [0.194, 0.205],
             },
         },
     )

@@ -73,7 +73,7 @@ def _admit(run, now):
         raise Conflict(*TRAINING)
     if not gpu_guard.clear(now):
         raise Conflict(*CARD_BUSY)
-    refusal = gpu_guard.admit(run)
+    refusal = gpu_guard.admit(run, render=True)
     if refusal is not None:
         raise Conflict(*refusal)
 

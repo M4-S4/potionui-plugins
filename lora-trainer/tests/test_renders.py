@@ -150,6 +150,17 @@ def test_too_little_free_memory_refuses_a_render(world, card):  # noqa: F811
     assert renders.JOBS == {}
 
 
+def test_a_render_is_admitted_against_the_free_memory_measured_for_drawing(world, monkeypatch):
+    from backend import gpu_guard
+
+    asked = []
+    monkeypatch.setattr(gpu_guard, "admit", lambda run, render=False: asked.append(render))
+    start(world, merged_row(world)["id"])
+
+    assert asked == [True]
+    assert settled(world)["status"] == renders.DONE
+
+
 def test_a_local_generation_stops_the_render_before_it_starts(world, monkeypatch):
     outcome(world, "hang")
     start(world, merged_row(world)["id"])

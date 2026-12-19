@@ -32,7 +32,7 @@ FAMILY = "moss_image"
 SOCKET_PATH = f"/ws/plugins/{PLUGIN_ID}"
 BEFORE_START = "generation.before_start"
 LOCAL_BACKEND = {"id": "native-1", "execution_device": "this_host_gpu", "vram_free_gb": 11.0, "vram_total_gb": 12.0}
-MEASURED_RUN = {"config": {"memory_preset": {"measured": {"driver_peak_mib": 11483, "idle_mib": 862}}}}
+MEASURED_RUN = {"config": {"memory_preset": {"measured": {"driver_peak_mib": 9854, "idle_mib": 740}}}}
 UNVALIDATED = "9.9.9"
 TABLES = {
     "lora_trainer_datasets",

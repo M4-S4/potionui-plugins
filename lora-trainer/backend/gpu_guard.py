@@ -7,7 +7,9 @@ from . import preflight, settings
 LOGGER = logging.getLogger("plugins.lora-trainer")
 THIS_HOST = "this_host_gpu"
 MIB_PER_GB = 1024
-HEADROOM_MIB = 379
+HEADROOM_MIB = 879
+RUN_PEAK = "driver_peak_mib"
+RENDER_PEAK = "render_peak_mib"
 STATE = threading.Lock()
 HOLDS = 0
 LAST_BUSY = None
@@ -61,13 +63,31 @@ def clear(now) -> bool:
     return LAST_BUSY is None or now - LAST_BUSY >= timedelta(seconds=settings.resume_delay_s())
 
 
-def preset_need_mib(preset) -> int:
+def _families():
+    if __name__.count(".") >= 2:
+        from ..engine import families
+    else:
+        from engine import families
+    return families
+
+
+def current_preset(config):
+    stored = config["memory_preset"]
+    families = _families()
+    try:
+        presets = families.get(config.get("family")).memory_presets
+    except families.EngineError:
+        return stored
+    return next((preset for preset in presets if preset["id"] == stored.get("id")), stored)
+
+
+def preset_need_mib(preset, peak=RUN_PEAK) -> int:
     measured = preset["measured"]
-    return measured["driver_peak_mib"] - measured["idle_mib"] + HEADROOM_MIB
+    return measured.get(peak, measured[RUN_PEAK]) - measured["idle_mib"] + HEADROOM_MIB
 
 
-def needed_mib(run) -> int:
-    return preset_need_mib(run["config"]["memory_preset"])
+def needed_mib(run, peak=RUN_PEAK) -> int:
+    return preset_need_mib(current_preset(run["config"]), peak)
 
 
 def free_mib():
@@ -83,7 +103,8 @@ def has_card() -> bool:
         return True
 
 
-def admit(run):
+def admit(run, render=False):
+    peak, task = (RENDER_PEAK, preflight.DRAWING) if render else (RUN_PEAK, preflight.TRAINING)
     _models().invalidate()
-    findings = preflight.check_vram(free_mib(), needed_mib(run))
+    findings = preflight.check_vram(free_mib(), needed_mib(run, peak), task)
     return (findings[0].code, findings[0].message) if findings else None

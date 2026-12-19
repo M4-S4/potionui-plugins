@@ -65,7 +65,7 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 
 Each finding on an image shows the image, with **Exclude** and **Remove**.
 
-The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than 11 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
+The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than about 10 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
 
 On a server without a graphics card that training can use, the page says "This server has no graphics card that training can use" instead of "Training is available on this server", and the Check blocks with the same words.
 
@@ -129,7 +129,7 @@ When training ends, the Result screen shows one row per checkpoint with its samp
 
 To merge other checkpoints, tick **Merge** on two steps or more and click **Merge the selected checkpoints**: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and the steps removed by **Clean up** can no longer be ticked. A merge is possible until the run is cleaned up, also after an export.
 
-A merged checkpoint starts with no samples and no score. **Draw samples**, on any checkpoint without samples, draws them with the prompts and seeds of the run, then scores it like the steps. Drawing uses the graphics card: it is refused while a training run waits or runs, while a generation holds the card, or with less free memory than a run needs. One checkpoint is drawn at a time. A generation that starts on the same card stops the drawing, which then says so; click **Draw samples** again once the card is free.
+A merged checkpoint starts with no samples and no score. **Draw samples**, on any checkpoint without samples, draws them with the prompts and seeds of the run, then scores it like the steps. Drawing uses the graphics card: it is refused while a training run waits or runs, while a generation holds the card, or with less than about 9 500 MiB free. One checkpoint is drawn at a time. A generation that starts on the same card stops the drawing, which then says so; click **Draw samples** again once the card is free.
 
 ### Export
 

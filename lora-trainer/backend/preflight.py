@@ -13,6 +13,8 @@ WARNING = "warning"
 SHARPNESS_AREA = 512 * 512
 GIGABYTE = 10**9
 LOW_AREA_SHARE = Fraction(9, 10)
+TRAINING = "Training"
+DRAWING = "Drawing the samples"
 NO_GPU = "This server has no graphics card that training can use."
 
 
@@ -246,14 +248,14 @@ def check_gpu(free_mib: Optional[int]) -> List[Finding]:
     return [Finding("no_gpu", BLOCKING, NO_GPU)] if free_mib is None else []
 
 
-def check_vram(free_mib: Optional[int], needed_mib: int) -> List[Finding]:
+def check_vram(free_mib: Optional[int], needed_mib: int, task: str = TRAINING) -> List[Finding]:
     if free_mib is None:
         return check_gpu(free_mib)
     if free_mib >= needed_mib:
         return []
     return [Finding(
         "not_enough_vram", BLOCKING,
-        f"Training needs {needed_mib} MiB of free graphics memory and {free_mib} MiB are free. Close what uses the graphics card and try again.",
+        f"{task} needs {needed_mib} MiB of free graphics memory and {free_mib} MiB are free. Close what uses the graphics card and try again.",
         detail={"free_mib": free_mib, "needed_mib": needed_mib},
     )]
 
