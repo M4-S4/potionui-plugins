@@ -452,7 +452,7 @@ def test_the_admin_switch_lets_h265_through_the_real_settings(library, source_di
     need_encoders("libx265", "aac")
     repository = PluginRepository()
     repository.create_plugin(Plugin(
-        id="media-convert", name="Media Converter", version="0.2.0", type="backend-only", enabled=True,
+        id="media-convert", name="Media Converter", version="0.3.0", type="backend-only", enabled=True,
         manifest_path=str(PLUGIN_ROOT / "manifest.yml"),
     ))
     repository.set_plugin_setting("media-convert", "allow_h265", "true")

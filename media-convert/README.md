@@ -5,7 +5,7 @@ Media Converter adds six tools to the **Edit** menu of the items of the Library 
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.2.0. It needs PotionUI 0.2.0 or later.
+Version 0.3.0. It needs PotionUI 0.3.0 or later.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **Media Converter**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -91,6 +91,11 @@ Every setting, the encoder behind each quality step, what each conversion keeps 
 - Not in this version: an animation made back into a video, Lighten for images, AV1, AVIF, HEIC, JPEG XL, copying a stream without encoding it again outside Lighten for sending, cover art of a sound file, and the tool in the media field of a generation form. The [reference](docs/reference.md#not-in-this-version) has the full list.
 
 ## Changes
+
+### What changed in 0.3.0
+
+- **Replace original.** Convert image, Convert video, Convert sound and Lighten for sending offer **Replace original** next to **Save as new** in the tool window, for one item of the Library. **Save as new** stays selected each time the window opens. The replaced item takes the extension of the new format, which is why this version needs PotionUI 0.3.0 or later.
+- **SVG drawings.** The README and the reference say how PotionUI 0.4.0 and later refuse an SVG drawing before Convert image runs.
 
 ### What changed in 0.2.0
 
