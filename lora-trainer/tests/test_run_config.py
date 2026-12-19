@@ -164,7 +164,7 @@ def test_the_composed_config_carries_the_options_the_family_and_the_measured_pre
     assert config["weights"] == FOUND
     assert config["lora"]["rank"] == 8
     assert config["buckets"] == {"area": 512 * 512, "step": 64, "upscale": False}
-    assert config["checkpoints"] == {"every_steps": 300, "keep_optimizer": True}
+    assert config["checkpoints"] == {"every_steps": 300, "keep_optimizer": False}
     assert config["noise"] == adapter.noise
     assert config["training"]["max_hours"] == MAX_HOURS
     assert config["samples"]["prompts"] == [PROMPT] * 3
