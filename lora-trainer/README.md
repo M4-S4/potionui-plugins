@@ -56,6 +56,8 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Only the int8 base model can be trained on 12 GB. The bf16 base model is refused.
 - A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
 - The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.
+- The exported LoRA has no base model tag: set it by hand in the model library, or the app warns at each generation.
+- A generation that starts while samples are being drawn can stop the run for a moment: it resumes from its last checkpoint.
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes

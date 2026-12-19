@@ -153,4 +153,11 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - Played on a server in Docker on Windows with a 12 GB graphics card. Windows without Docker, Linux without Docker and macOS were not tried; macOS has no graphics card that training can use.
 - The text encoder runs on the processor during training to keep the graphics memory for the model: preparing the captions takes about 25 seconds a caption the first time, then the training cache serves them.
 - Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
+- The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
+- **Test** proves that a generation with the LoRA finished, not that every key of the file was applied: the count of applied and rejected keys is written only to the log of the server.
+- The engine reads commands between two steps and between two captions, not between two samples. A generation that starts while samples are being drawn waits up to 60 seconds; then the engine is stopped and the run resumes from its last checkpoint once the server is free.
+- With **Protected run**, the generation request stays open until the run ends. How long the app keeps waiting for it was not measured.
+- Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
+- The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
+- Container restarts during a run were played with a test engine only. Re-creating the container during a run was not played.
 - Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.
