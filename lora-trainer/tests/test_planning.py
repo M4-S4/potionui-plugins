@@ -333,6 +333,18 @@ def test_a_bad_option_or_model_is_a_request_error_and_not_a_finding(world):
     assert refused(Invalid, preflight, world, request={"models": {**MODELS, "vae": "nothing"}}).code == "model_not_available"
 
 
+def test_the_image_models_of_the_check_count_as_the_plugin_own_use_of_the_card(world, monkeypatch):
+    from src.plugin_api import media
+
+    seen = []
+    monkeypatch.setattr(media, "embed_images", lambda paths: seen.append(gpu_guard.OWN) or distinct_vectors(paths))
+    world.fill()
+    preflight(world)
+
+    assert seen == [1]
+    assert gpu_guard.OWN == 0
+
+
 def test_the_temporary_copies_are_gone_after_a_preflight_and_after_a_failure(world, monkeypatch):
     from src.plugin_api import media
 

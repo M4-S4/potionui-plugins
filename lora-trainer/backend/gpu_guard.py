@@ -1,5 +1,6 @@
 import logging
 import threading
+from contextlib import contextmanager
 from datetime import timedelta
 
 from . import preflight, settings
@@ -12,6 +13,7 @@ RUN_PEAK = "driver_peak_mib"
 RENDER_PEAK = "render_peak_mib"
 STATE = threading.Lock()
 HOLDS = 0
+OWN = 0
 LAST_BUSY = None
 
 
@@ -57,8 +59,12 @@ def _models():
 def clear(now) -> bool:
     from src.plugin_api import generation
 
-    if HOLDS or generation.generation_active() or _models().stats()["active_leases"]:
+    if HOLDS or generation.generation_active():
         note(now)
+        return False
+    if _models().stats()["active_leases"]:
+        if not OWN:
+            note(now)
         return False
     return LAST_BUSY is None or now - LAST_BUSY >= timedelta(seconds=settings.resume_delay_s())
 
@@ -79,6 +85,18 @@ def current_preset(config):
     except families.EngineError:
         return stored
     return next((preset for preset in presets if preset["id"] == stored.get("id")), stored)
+
+
+@contextmanager
+def own():
+    global OWN
+    with STATE:
+        OWN += 1
+    try:
+        yield
+    finally:
+        with STATE:
+            OWN -= 1
 
 
 def preset_need_mib(preset, peak=RUN_PEAK) -> int:

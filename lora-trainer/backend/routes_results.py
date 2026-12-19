@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, dataset_versions, datasets, export, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
+from . import cache, dataset_versions, datasets, export, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -60,7 +60,8 @@ def scored(user, run_id):
     merge.ensure(run_id)
     available = all(getattr(media, name)()["available"] for name in FACE_MODELS)
     if available:
-        identity.score(run_id, media.detect_faces, media.embed_faces)
+        with gpu_guard.own():
+            identity.score(run_id, media.detect_faces, media.embed_faces)
     return {**result(user, run_id), "identity_available": available}
 
 

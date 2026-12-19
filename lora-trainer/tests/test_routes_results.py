@@ -76,6 +76,20 @@ def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(sit
     assert data(site().get(url(world, "result")))["checkpoints"] == result["checkpoints"]
 
 
+def test_the_face_models_of_the_scoring_count_as_the_plugin_own_use_of_the_card(site, world, faces, monkeypatch):
+    from src.plugin_api import media
+
+    from backend import gpu_guard
+
+    seen = []
+    real_embed = media.embed_faces
+    monkeypatch.setattr(media, "embed_faces", lambda *arguments: seen.append(gpu_guard.OWN) or real_embed(*arguments))
+    site().post(url(world, "scores"))
+
+    assert seen and set(seen) == {1}
+    assert gpu_guard.OWN == 0
+
+
 def test_scoring_a_selecting_run_also_adds_the_merged_checkpoint_of_its_last_steps_with_no_sample_and_no_score(site, world, faces):
     before = data(site().get(url(world, "result")))
 

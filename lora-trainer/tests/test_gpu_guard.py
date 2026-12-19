@@ -157,3 +157,22 @@ def test_a_run_stored_with_an_older_measure_of_a_shipped_preset_needs_what_the_p
 ])
 def test_a_run_whose_preset_is_no_longer_shipped_keeps_the_measure_it_was_stored_with(config):
     assert gpu_guard.needed_mib({"config": config}) == STALE_MEASURE[gpu_guard.RUN_PEAK] + gpu_guard.HEADROOM_MIB
+
+
+def test_a_model_the_plugin_itself_holds_keeps_the_card_busy_but_starts_no_delay(trainers, card):
+    card.leases = 1
+    with gpu_guard.own():
+        during = gpu_guard.clear(NOW)
+    card.leases = 0
+
+    assert (during, gpu_guard.clear(later(1))) == (False, True)
+
+
+def test_a_model_held_by_another_feature_while_the_plugin_holds_none_still_starts_the_delay(trainers, card):
+    with gpu_guard.own():
+        pass
+    card.leases = 1
+    during = gpu_guard.clear(NOW)
+    card.leases = 0
+
+    assert (during, gpu_guard.clear(later(1))) == (False, False)

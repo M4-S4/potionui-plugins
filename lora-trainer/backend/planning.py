@@ -70,7 +70,8 @@ def _image_findings(user, dataset, recipe, buckets):
     items = [item for item in dataset_items.list_for(user, dataset["id"]) if item["state"] == dataset_items.ACTIVE]
     with _scratch() as folder:
         images = _copies(user, items, folder)
-        return checks.check_images(images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces)
+        with gpu_guard.own():
+            return checks.check_images(images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces)
 
 
 def _plan(user, app, dataset_id, request):
