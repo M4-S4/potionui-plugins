@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import monitor, planning, queue, run_config, runs
+from . import dataset_versions, datasets, monitor, planning, queue, run_config, runs
 from .errors import Conflict
 from .routes_common import answer
 
@@ -31,6 +31,7 @@ RUN_FIELDS = (
     "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
     "chosen_checkpoint_id", "output_model_id",
 )
+DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
 CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created_at")
 EVENT_FIELDS = {
     STARTED: ("resumed_step", "device"),
@@ -91,6 +92,17 @@ class Candidates(Strict):
 def run_view(run):
     position = queue.position(run["id"]) if run["state"] == runs.QUEUED else None
     return {**{name: run[name] for name in RUN_FIELDS}, "queue_position": position}
+
+
+def dataset_of(owned, run):
+    version = dataset_versions.find(run["dataset_version_id"])
+    dataset = owned.get(version["dataset_id"]) if version else None
+    return {name: dataset[name] for name in DATASET_FIELDS} if dataset else None
+
+
+def listed(user):
+    owned = {dataset["id"]: dataset for dataset in datasets.list_for(user)}
+    return [{**run_view(run), "dataset": dataset_of(owned, run)} for run in runs.list_for(user)]
 
 
 def event_view(event):
@@ -198,7 +210,7 @@ def create_run(body: NewRun, request: Request, user: User = Depends(get_current_
 
 @router.get("/runs")
 def list_runs(user: User = Depends(get_current_active_user)):
-    return answer(lambda: [run_view(run) for run in runs.list_for(user)])
+    return answer(lambda: listed(user))
 
 
 @router.get("/runs/{run_id}")

@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, dataset_versions, datasets, export, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
+from . import cache, datasets, export, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
-from .routes_runs import GENERATE, Strict, run_view
+from .routes_runs import GENERATE, Strict, dataset_of, run_view
 
 router = APIRouter()
 RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
@@ -19,7 +19,6 @@ FACE_MODELS = ("face_detector", "face_embedder")
 PNG = "image/png"
 MERGED_STEPS = "merged_steps"
 FINISHED_SHOWN = 5
-DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
 
 
 class Choice(Strict):
@@ -92,12 +91,6 @@ def sample_file(user, run_id, name):
     if Path(name).name != name or not path.is_file():
         raise NotFound("sample_not_found", "This sample does not exist.")
     return path
-
-
-def dataset_of(owned, run):
-    version = dataset_versions.find(run["dataset_version_id"])
-    dataset = owned.get(version["dataset_id"]) if version else None
-    return {name: dataset[name] for name in DATASET_FIELDS} if dataset else None
 
 
 def finished(user, everything):

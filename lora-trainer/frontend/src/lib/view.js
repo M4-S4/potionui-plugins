@@ -33,3 +33,20 @@ export function resultView(runId) {
 export function openRun(run) {
 	return hasResult(run) ? resultView(run.id) : runView(run.id);
 }
+
+const HASH = '#';
+const SEPARATOR = '/';
+const ID = /^[0-9A-Za-z]{1,64}$/;
+const BY_DATASET = { [DATASET]: datasetView, [NEW_RUN]: newRunView };
+const BY_RUN = { [RUN]: runView, [RESULT]: resultView };
+
+export function viewHash(shown) {
+	const id = shown.runId ?? shown.datasetId;
+	return id ? `${HASH}${shown.screen}${SEPARATOR}${id}` : '';
+}
+
+export function viewOfHash(hash) {
+	const [screen, id, ...rest] = String(hash ?? '').replace(HASH, '').split(SEPARATOR);
+	const make = BY_DATASET[screen] ?? BY_RUN[screen];
+	return make && ID.test(id ?? '') && !rest.length ? make(id) : listView();
+}

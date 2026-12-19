@@ -9,15 +9,20 @@
 	import RunScreen from './components/RunScreen.svelte';
 	import { getStatus } from './lib/client.js';
 	import { isAdmin, readStatus, statusNotice } from './lib/status.js';
-	import { DATASET, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, resultView, runView } from './lib/view.js';
+	import { DATASET, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, resultView, runView, viewHash, viewOfHash } from './lib/view.js';
 
 	let { api, user } = $props();
 
 	let status = $state.raw(null);
 	let statusError = $state('');
-	let view = $state.raw(listView());
+	let view = $state.raw(viewOfHash(window.location.hash));
 
 	const notice = $derived(status ? statusNotice(status) : null);
+
+	$effect(() => {
+		const { pathname, search } = window.location;
+		window.history.replaceState(window.history.state, '', `${pathname}${search}${viewHash(view)}`);
+	});
 
 	onMount(async () => {
 		const result = await getStatus(api);

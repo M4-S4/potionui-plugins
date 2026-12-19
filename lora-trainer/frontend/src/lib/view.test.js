@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DATASET, DATASETS, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, openRun, resultView, runView } from './view.js';
+import { DATASET, DATASETS, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, openRun, resultView, runView, viewHash, viewOfHash } from './view.js';
 
 test('the page opens on the list of datasets', () => {
 	assert.deepEqual(listView(), { screen: DATASETS, datasetId: null, runId: null });
@@ -38,4 +38,19 @@ test('a run opened from the list shows its result once training finished, else t
 		failed: runView('r1'),
 		cancelled: runView('r1')
 	});
+});
+
+test('a screen is written in the address after a hash and read back from it', () => {
+	for (const shown of [datasetView('D1'), newRunView('D1'), runView('01MA7PT2TM12JVJ3RAXM2004MB'), resultView('R1')]) {
+		assert.deepEqual(viewOfHash(viewHash(shown)), shown);
+	}
+	assert.equal(viewHash(resultView('R1')), '#result/R1');
+	assert.equal(viewHash(newRunView('D1')), '#new_run/D1');
+	assert.equal(viewHash(listView()), '');
+});
+
+test('an empty, unknown or malformed hash opens the list', () => {
+	for (const hash of ['', '#', null, undefined, '#datasets', '#result', '#result/', '#nope/R1', '#result/R1/x', '#run/../x', '#run/a b']) {
+		assert.deepEqual(viewOfHash(hash), listView(), String(hash));
+	}
 });

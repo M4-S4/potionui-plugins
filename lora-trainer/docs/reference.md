@@ -17,6 +17,8 @@ In **Admin › Plugins › LoRA Trainer › Settings**:
 
 An admin also sees a **Training cache** block on the home page of LoRA Trainer, with the size of the cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
 
+The home page lists the runs with the name of their dataset. The address of the page names the screen you are on, such as a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
+
 ## Who can train
 
 Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not train gets "You are not allowed to train on this server" on the page. A user who may train sees only their own datasets and runs; an admin sees those of every user. An API key needs the `content` scope to change datasets and runs, and the `generate` scope to act on a running run or start a test generation.

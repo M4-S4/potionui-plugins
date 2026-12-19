@@ -65,6 +65,7 @@ export function runSummary(run) {
 	const state = text(run.state);
 	return {
 		state: STATES[state] ?? state,
+		dataset: text(run.dataset?.name),
 		step: stepLine(run),
 		queue: queueLine(run.queue_position),
 		cause: state === INTERRUPTED ? (CAUSES[run.interrupted_by] ?? '') : '',

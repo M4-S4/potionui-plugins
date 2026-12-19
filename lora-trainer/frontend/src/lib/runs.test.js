@@ -152,3 +152,9 @@ test('the result of a run is exported while it waits for a choice, then tried an
 		done: { export: true, exported: true, loadTest: true, purge: true }
 	});
 });
+
+test('a run summary names the dataset of the run, or nothing once the dataset is gone', () => {
+	assert.equal(runSummary(run({ dataset: { id: 'd1', name: 'Portraits' } })).dataset, 'Portraits');
+	assert.equal(runSummary(run({ dataset: null })).dataset, '');
+	assert.equal(runSummary(run({})).dataset, '');
+});

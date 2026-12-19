@@ -32,7 +32,8 @@
 			{#each runs as { id, view, summary } (id)}
 				<li>
 					<button type="button" class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left hover:bg-surface-2" onclick={() => onOpen(view)}>
-						<span class="font-medium text-fg">{summary.state}</span>
+						{#if summary.dataset}<span class="font-medium text-fg">{summary.dataset}</span>{/if}
+						<span class="{summary.dataset ? 'text-sm text-fg-muted' : 'font-medium text-fg'}">{summary.state}</span>
 						<span class="text-sm text-fg-muted">{summary.step}</span>
 						{#if summary.queue}<span class="text-sm text-fg-muted">{summary.queue}</span>{/if}
 						{#if summary.created}<span class="ml-auto text-xs text-fg-subtle">Created {summary.created.toLocaleString()}</span>{/if}

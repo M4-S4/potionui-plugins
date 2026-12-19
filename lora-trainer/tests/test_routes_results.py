@@ -374,3 +374,13 @@ def test_the_margin_of_a_checkpoint_comes_from_the_scores_of_its_images(site, wo
     ]
     assert all(checkpoint["identity_margin"] > 0 for checkpoint in steps_of(result))
     assert [checkpoint["identity_margin"] for checkpoint in merged_of(result)] == [None]
+
+
+def test_the_list_of_runs_names_the_dataset_of_each_run_or_none_once_the_dataset_is_gone(site, world):
+    gone = at(runs.DONE)
+
+    listed = {run["id"]: run["dataset"] for run in data(site().get(RUNS))}
+
+    assert set(listed[world.run["id"]]) == DATASET_KEYS
+    assert listed[world.run["id"]]["name"] == "Portraits"
+    assert listed[gone["id"]] is None
