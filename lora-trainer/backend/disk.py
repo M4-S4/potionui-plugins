@@ -77,7 +77,7 @@ def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
     steps = config.training.max_steps
     if not steps:
         raise ValueError("the disk estimate needs a step limit: training.max_steps is 0")
-    texts = dict.fromkeys([item.caption for item in items] + [_engine().loop.UNCONDITIONAL] + list(config.samples.prompts))
+    texts = dict.fromkeys([text for item in items for text in (item.caption, *item.variants)] + [_engine().loop.UNCONDITIONAL] + list(config.samples.prompts))
     text_cache = sum(
         CACHE_FILE_BYTES + (footprint.template_tokens + len(text.encode("utf-8"))) * footprint.text_width * footprint.text_bytes
         for text in texts

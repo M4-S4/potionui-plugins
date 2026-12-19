@@ -59,7 +59,7 @@ def edited(config, **sections):
 
 
 def items(count=17):
-    return [SimpleNamespace(caption=f"zxq woman, picture {index}", bucket=(1024, 1024)) for index in range(count)]
+    return [SimpleNamespace(caption=f"zxq woman, picture {index}", bucket=(1024, 1024), variants=()) for index in range(count)]
 
 
 def written_checkpoint(tmp_path, shape, rank, optimizer_name, config):
@@ -121,6 +121,20 @@ def test_flipped_images_double_the_latent_cache(config):
         return disk.estimate_run_bytes(changed, items(), targets(SMALL), get("moss_image").footprint).latent_cache
 
     assert latents(True) == 2 * latents(False)
+
+
+def test_each_caption_variant_adds_one_cached_text_and_a_repeated_one_adds_none(config):
+    def text_cache(listed):
+        return disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), listed, targets(SMALL), get("moss_image").footprint).text_cache
+
+    plain = items(2)
+    varied = [SimpleNamespace(caption=item.caption, bucket=item.bucket, variants=(f"{item.caption}, smiling",)) for item in plain]
+    repeated = [SimpleNamespace(caption=item.caption, bucket=item.bucket, variants=(item.caption,)) for item in plain]
+    one_more = text_cache(plain[:1] + varied[1:]) - text_cache(plain)
+
+    assert one_more > 0
+    assert text_cache(varied) - text_cache(plain) == pytest.approx(2 * one_more, rel=0.05)
+    assert text_cache(repeated) == text_cache(plain)
 
 
 def test_the_total_adds_every_part(config):
