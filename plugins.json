@@ -35,8 +35,8 @@
         "plugin_api": null
       },
       "release": {
-        "archive": null,
-        "sha256": null
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/preset-editor-v0.2.7/preset-editor-0.2.7.zip",
+        "sha256": "1f9a58c113b60055e2f84831be169b20cd270d5341a42650d26263ccc5fbec1c"
       }
     },
     {
