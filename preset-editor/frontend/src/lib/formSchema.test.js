@@ -22,6 +22,13 @@ test('fieldProblems applies the FieldSpec rules the core enforces at load time',
 	assert.equal(defaultProblem('seed', -1), null);
 });
 
+test('display_only is a field key of PotionUI 0.4.0, true or false', () => {
+	assert.deepEqual(fieldProblems({ name: 'note', type: 'string', display_only: true }), []);
+	assert.deepEqual(fieldProblems({ name: 'note', type: 'string', display_only: false }), []);
+	assert.deepEqual(keys(fieldProblems({ name: 'note', type: 'string', display_only: 'yes' })), ['display_only']);
+	assert.deepEqual(keys(fieldProblems({ name: 'note', type: 'string', display_only: null })), ['display_only']);
+});
+
 test('treeProblems adds the per-tree rules and counts errors apart from warnings', () => {
 	const doc = parseFormDocument('fields:\n  - type: header\n    label: Loose\n  - type: tabs\n    children:\n      - type: tab\n        label: Main\n        children:\n          - name: steps\n            type: slider\n            configuration: { min: 1, nope: 2 }\n          - name: steps\n            type: string\n          - type: row\n            children: []\n');
 	const report = treeProblems(doc.fields, { kind: 'form', configKeys: { slider: ['min', 'max', 'step', 'tooltip'] } });

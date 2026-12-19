@@ -273,6 +273,18 @@ def test_an_svg_drawing_is_refused_by_the_core_before_the_tool_runs(library, sou
     assert (result.status, result.error.code, result.error.message) == ("failed", "unsupported_media", "This image cannot be read")
 
 
+def test_a_vector_item_is_refused_by_the_core_before_the_tool_runs(library, source_dir):
+    path = source_dir / "drawing.svg"
+    path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>', encoding="utf-8")
+    item = library.add(path, "Drawing.svg", "vector")
+
+    with pytest.raises(InvalidInputError) as refused:
+        library.run("media-convert.image", {"format": "png"}, item)
+
+    assert (refused.value.code, refused.value.message) == ("unsupported_media", "A vector file cannot be edited with media tools")
+    assert len(library.rows()) == 1
+
+
 def test_one_refused_item_fails_the_whole_selection(library, source_dir):
     frames = [Image.new("RGB", (16, 16), color) for color in ("red", "blue")]
     loop = source_dir / "loop.gif"
@@ -296,22 +308,63 @@ def test_an_image_above_the_pixel_cap_shows_the_plugin_message(library, source_d
     assert result.error.message.startswith("This image is 8193 × 8192 pixels; Media Converter takes images of up to 67 million")
 
 
-def core_renames_on_replace():
-    return "original_filename" in inspect.signature(UploadRepository.replace_file).parameters
+def replace(library, tool, params, item):
+    return library.service.run_blocking(
+        USER, [{"tool": tool, "params": params}], [{"item_id": item.id}], {"mode": "replace"}, timeout=WAIT_SECONDS,
+    )
 
 
-def test_a_replace_asked_outside_the_window_puts_the_new_content_in_the_same_item(library, source_dir):
+def test_the_window_offers_replace_on_the_four_tools_that_keep_the_kind(library):
+    listed = {tool.id: tool.produces for tool in library.service.catalog(USER, scope="library") if tool.source == "media-convert"}
+    assert {tool_id for tool_id, produces in listed.items() if produces == "same"} == {
+        "media-convert.image", "media-convert.video", "media-convert.audio", "media-convert.lighten",
+    }
+
+
+def test_a_replace_puts_the_new_content_in_the_same_item_with_the_new_extension(library, source_dir):
     item = library.add(make_image(source_dir / "a.png", size=(32, 24)), "Chat.png", "image")
 
-    result = library.service.run_blocking(
-        USER, [{"tool": "media-convert.image", "params": {"format": "webp"}}], [{"item_id": item.id}],
-        {"mode": "replace"}, timeout=WAIT_SECONDS,
-    )
+    result = replace(library, "media-convert.image", {"format": "webp"}, item)
 
     assert result.ok and result.replaced
     row = library.repo.get_by_id(item.id, USER)
-    assert row.original_filename == ("Chat.webp" if core_renames_on_replace() else "Chat.png")
+    assert row.original_filename == "Chat.webp"
     assert row.filename.endswith(".webp") and row.mime_type == "image/webp"
+    assert len(library.rows()) == 1
+
+
+def test_a_sound_replaced_by_its_mp3_takes_the_mp3_name(library, source_dir):
+    need_encoders("libmp3lame")
+    item = library.add(make_audio(source_dir / "a.wav"), "Voice.wav", "audio")
+
+    result = replace(library, "media-convert.audio", {"format": "mp3"}, item)
+
+    assert result.ok and result.replaced
+    row = library.repo.get_by_id(item.id, USER)
+    assert row.original_filename == "Voice.mp3" and row.mime_type == "audio/mpeg"
+    assert len(library.rows()) == 1
+
+
+def test_a_lightened_video_can_replace_its_original(library, source_dir):
+    need_encoders("libx264", "aac")
+    item = library.add(make_video(source_dir / "a.mkv", seconds=2.0, size=(64, 48)), "Holiday.mkv", "video")
+
+    result = replace(library, "media-convert.lighten", {"target": 8}, item)
+
+    assert result.ok and result.replaced, result.error
+    row = library.repo.get_by_id(item.id, USER)
+    assert row.original_filename == "Holiday.mp4" and row.mime_type == "video/mp4"
+    assert len(library.rows()) == 1
+
+
+@pytest.mark.parametrize("tool", ["media-convert.extract-audio", "media-convert.animation"])
+def test_a_tool_that_changes_the_kind_cannot_replace(library, source_dir, tool):
+    item = library.add(make_video(source_dir / "a.mp4", seconds=1.0), "Clip.mp4", "video")
+
+    with pytest.raises(InvalidInputError) as refused:
+        replace(library, tool, {}, item)
+
+    assert refused.value.code == "replace_not_allowed"
     assert len(library.rows()) == 1
 
 
@@ -399,7 +452,7 @@ def test_the_admin_switch_lets_h265_through_the_real_settings(library, source_di
     need_encoders("libx265", "aac")
     repository = PluginRepository()
     repository.create_plugin(Plugin(
-        id="media-convert", name="Media Converter", version="0.2.0", type="backend-only", enabled=True,
+        id="media-convert", name="Media Converter", version="0.3.0", type="backend-only", enabled=True,
         manifest_path=str(PLUGIN_ROOT / "manifest.yml"),
     ))
     repository.set_plugin_setting("media-convert", "allow_h265", "true")

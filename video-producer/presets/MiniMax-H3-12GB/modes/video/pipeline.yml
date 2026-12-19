@@ -60,6 +60,7 @@ pipeline:
       pairs: "{{ generation.prompts.pairs }}"
       quantity: "{{ form.quantity }}"
       guidance_scale: 1.0
+      negative_applied: "{{ generation.negative_applied }}"
       image_pixel_budget: "{{ form.keyframe_pixel_budget }}"
       output_resolution: "{{ form.resolution }}"
 
@@ -80,6 +81,7 @@ pipeline:
             negative: ""
       quantity: "{{ (form.video_director.segments | length) if form.video_director is defined else 1 }}"
       guidance_scale: 1.0
+      negative_applied: "{{ generation.negative_applied }}"
       output_resolution: "{{ form.resolution }}"
 
   - name: "seed_generator"
@@ -130,7 +132,7 @@ pipeline:
         - "@loop":
             items: "{{ form.refine_loras | default([]) | active_loras }}"
             template: ["model", "{{ item.model }}"]
-        - ["frames", "{{ ((form.video_director.settings.duration * preset.vars.fps) | round(0, 'floor') | int) if (form.video_director is defined and form.video_director.settings is defined and form.video_director.settings.duration is not none) else (form.frames | default(preset.vars.default_frames)) }}"]
+        - ["frames", "{{ ((form.video_director.settings.duration * preset.vars.fps) | round(0, 'floor') | int) if (form.video_director is defined and form.video_director.settings is defined and form.video_director.settings.duration is not none) else preset.vars.default_frames }}"]
         - ["fps", "{{ preset.vars.fps }}"]
 
   - name: "generator/video_minimax_h3"
@@ -149,7 +151,7 @@ pipeline:
       drift_correction: "{{ form.drift_correction | default(0.0) }}"
       steps: "{{ form.steps | default(generation.profile.steps) }}"
       resolution: "{{ form.resolution }}"
-      frames: "{{ ((form.video_director.settings.duration * preset.vars.fps) | round(0, 'floor') | int) if (form.video_director is defined and form.video_director.settings is defined and form.video_director.settings.duration is not none) else (form.frames | default(preset.vars.default_frames)) }}"
+      frames: "{{ ((form.video_director.settings.duration * preset.vars.fps) | round(0, 'floor') | int) if (form.video_director is defined and form.video_director.settings is defined and form.video_director.settings.duration is not none) else preset.vars.default_frames }}"
       quantity: "{{ form.quantity }}"
       preview: "{{ form.preview }}"
       keyframe_anchors: "{{ (form.video_director.media | selectattr('role', 'in', ['first', 'last']) | sort(attribute='role') | map(attribute='role') | list) if (form.video_director is defined and form.video_director.mode != 'director') else [] }}"

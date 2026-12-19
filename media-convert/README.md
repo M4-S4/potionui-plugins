@@ -5,7 +5,7 @@ Media Converter adds six tools to the **Edit** menu of the items of the Library 
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.2.0. It needs PotionUI 0.2.0 or later.
+Version 0.3.0. It needs PotionUI 0.3.0 or later.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **Media Converter**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -36,9 +36,9 @@ The tools sit under **Edit**: right-click an item, or open it and click **Edit**
 
 The plugin has no page of its own: each tool opens the usual tool window of PotionUI, filled with the values you used last. The conversion tools have three quality steps (High, Balanced, Small), hidden for the lossless PNG, WAV and FLAC, and a **Keep metadata** switch; Convert image and Convert video can also shrink the result to a largest side from 3840 down to 640 px.
 
-The result is a new item in the Library, next to the original, which stays as it was. It keeps the name of the original with the extension of the new format: `Cat.png` converted to WebP becomes `Cat.webp`. A file of a generation keeps the name it has in the History. Select several items and run a tool once to convert them all in one run; if one of them is refused, the whole run fails and none of them is saved. Two sources with the same name, such as `Cat.png` and `Cat.webp` converted to JPEG, give two items both named `Cat.jpg`.
+By default the result is a new item in the Library, next to the original, which stays as it was. It keeps the name of the original with the extension of the new format: `Cat.png` converted to WebP becomes `Cat.webp`. A file of a generation keeps the name it has in the History. Select several items and run a tool once to convert them all in one run; if one of them is refused, the whole run fails and none of them is saved. Two sources with the same name, such as `Cat.png` and `Cat.webp` converted to JPEG, give two items both named `Cat.jpg`.
 
-The tool window always saves a new item and never offers to replace the original. A request from the chat, the automation or the API can still ask to replace an image, a video or a sound by its conversion. On PotionUI 0.2.0, the replaced item keeps its old name and extension over the new content, such as `Cat.png` holding a WebP picture, and a download or a zip export of the Library carries that name along. From PotionUI 0.3.0, it takes the extension of the new format: `Cat.png` becomes `Cat.webp`.
+Convert image, Convert video, Convert sound and Lighten for sending also offer **Replace original** in the tool window, for one item of the Library; **Save as new** stays selected each time the window opens. The replaced item keeps its place in the Library and takes the extension of the new format: `Cat.png` becomes `Cat.webp`. Extract sound and Make an animation always save a new item, since their result is of another kind. A file of the History is never replaced: its result is always a new item of the Library.
 
 ![The Convert video window on a 1920 × 1080 clip of 20 seconds: format MP4 (H.264) among MP4 (H.264), MOV (H.264), WebM (VP9) and MP4 (H.265), with the note that MP4 (H.265) works only when an admin allows it; quality Balanced, original size, Keep metadata on](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/media-convert/docs/screenshots/convert-video-dark.webp)
 
@@ -83,14 +83,19 @@ Every setting, the encoder behind each quality step, what each conversion keeps 
 
 ## Limits worth knowing
 
-- Convert image takes still images only: animated GIF and WebP are refused, and an SVG cannot be read.
+- Convert image takes still images only: animated GIF and WebP are refused. An SVG drawing is refused too: PotionUI 0.4.0 and later keep a new SVG as a vector item, which PotionUI refuses before the tool runs, and an SVG kept as an image by an older PotionUI cannot be read.
 - Images up to 67 million pixels (8192 × 8192), videos up to about 9.4 million pixels (4096 × 2304, which covers 4K): larger ones are refused.
 - A video comes out in 8-bit colour. An HDR video, such as one filmed by a recent phone, keeps its HDR colour labels over 8-bit pictures, without tone mapping: depending on the player it can show colour bands, or look washed out in a player that ignores the labels. In our tests on an iPhone, a test video labelled HLG, made from standard-range pictures and shown with the HDR badge, looked the same to the eye after Lighten for sending at 8 MB; footage filmed in HDR was not tried.
 - A result that would be too large for one conversion (4 GB at most), one run (8 GB), the user's storage or the disk is refused. Media Converter keeps 2 GB free on the disk where PotionUI keeps its working files: a safeguard, not a guarantee that the disk never fills.
 - Start long video conversions from the Library: the chat and the automation may stop waiting for a long conversion before it ends.
-- Not in this version: an animation made back into a video, Lighten for images, replacing the original from the tool window, AV1, AVIF, HEIC, JPEG XL, copying a stream without encoding it again outside Lighten for sending, cover art of a sound file, and the tool in the media field of a generation form. The [reference](docs/reference.md#not-in-this-version) has the full list.
+- Not in this version: an animation made back into a video, Lighten for images, AV1, AVIF, HEIC, JPEG XL, copying a stream without encoding it again outside Lighten for sending, cover art of a sound file, and the tool in the media field of a generation form. The [reference](docs/reference.md#not-in-this-version) has the full list.
 
 ## Changes
+
+### What changed in 0.3.0
+
+- **Replace original.** Convert image, Convert video, Convert sound and Lighten for sending offer **Replace original** next to **Save as new** in the tool window, for one item of the Library. **Save as new** stays selected each time the window opens. The replaced item takes the extension of the new format, which is why this version needs PotionUI 0.3.0 or later.
+- **SVG drawings.** The README and the reference say how PotionUI 0.4.0 and later refuse an SVG drawing before Convert image runs.
 
 ### What changed in 0.2.0
 

@@ -4,26 +4,26 @@
     {
       "id": "video-producer",
       "name": "Video Producer",
-      "version": "0.8.0",
-      "description": "Storyboard, draft and final takes, editing, sound and delivery for AI video, driven by Video Director documents.",
+      "version": "0.8.1",
+      "description": "Storyboard, draft and final takes, editing, sound and delivery for AI video, driven by Video Director documents. Needs PotionUI 0.4.0 or later.",
       "license": "GPL-3.0",
       "source": {
         "repository": "M4-S4/potionui-plugins",
         "path": "video-producer"
       },
       "requires": {
-        "core": ">=0.2.0",
+        "core": ">=0.4.0",
         "plugin_api": null
       },
       "release": {
-        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/video-producer-v0.8.0/video-producer-0.8.0.zip",
-        "sha256": "8f048087c8864177accbb8c6edb9195a9de47a17ac6ba74005333a26d2ea4f69"
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/video-producer-v0.8.1/video-producer-0.8.1.zip",
+        "sha256": "10c27c57739618a7e83e10d580e8058bad4d162c49c05bbd779d0187ecea88c9"
       }
     },
     {
       "id": "preset-editor",
       "name": "Preset Editor",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "description": "Create, edit, validate and publish presets without leaving PotionUI",
       "license": "GPL-3.0",
       "source": {
@@ -35,14 +35,14 @@
         "plugin_api": null
       },
       "release": {
-        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/preset-editor-v0.2.6/preset-editor-0.2.6.zip",
-        "sha256": "d80db24b199084af41a961085fdabb1773d7009aeb0faa5cc08bf843d3e41788"
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/preset-editor-v0.2.7/preset-editor-0.2.7.zip",
+        "sha256": "1f9a58c113b60055e2f84831be169b20cd270d5341a42650d26263ccc5fbec1c"
       }
     },
     {
       "id": "media-convert",
       "name": "Media Converter",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "description": "Convert images, videos and sounds of the Library to another format, extract the sound of a video, make an animation from a video and lighten a video for sending",
       "license": "GPL-3.0",
       "source": {
@@ -50,12 +50,12 @@
         "path": "media-convert"
       },
       "requires": {
-        "core": ">=0.2.0",
+        "core": ">=0.3.0",
         "plugin_api": null
       },
       "release": {
-        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/media-convert-v0.2.0/media-convert-0.2.0.zip",
-        "sha256": "7c2d257b78d61d41d94c61e0c82bc810c84758e2371ca986abcf53d9c045fdab"
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/media-convert-v0.3.0/media-convert-0.3.0.zip",
+        "sha256": "ed52d24cbc4da2f9b516b21f3b0f7a5d3a7e7c9b6309d96b652acf666c328aab"
       }
     }
   ]

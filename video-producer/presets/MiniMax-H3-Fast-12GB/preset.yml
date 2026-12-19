@@ -40,6 +40,7 @@ speed_profiles:
     steps: 8
 
 vars:
+  supports_prompt_weights: false
   fps: 24
   default_frames: 124
 
@@ -183,6 +184,9 @@ formulas:
     cache:   { label: "Step cache" }
     sparse:  { label: "Sparse attention" }
     models:  { label: "Models", preselect: false }
+
+negative_prompt:
+  applies_when: false
 
 modes:
   - video

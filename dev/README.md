@@ -31,7 +31,7 @@ Every text file is stored with LF line endings (`.gitattributes`), whatever `cor
 
 ## The pinned core
 
-`dev/core.ref` holds the PotionUI commit that the CI and the releases check out from the official repository, PotionUI/PotionUI. Every core change that Video Producer needs is merged there, so it is a commit of its `master` branch: today the commit that the tag `v0.3.0` of release 0.3.0 names. Each catalogue entry states the PotionUI version it needs in `requires.core` (see [Catalogue](#catalogue)).
+`dev/core.ref` holds the PotionUI commit that the CI and the releases check out from the official repository, PotionUI/PotionUI. Every core change that Video Producer needs is merged there, so it is a commit of its `master` branch: today the merge of release 0.4.0 into `master`. Each catalogue entry states the PotionUI version it needs in `requires.core` (see [Catalogue](#catalogue)).
 
 A plugin can have its own core commit in `dev/core-refs/<plugin id>`: its CI job and its releases then check out that one instead, through `dev/scripts/core-ref.sh`. LoRA Trainer needs PotionUI 0.4.0, so `dev/core-refs/lora-trainer` names the commit of that release; the other plugins stay on `dev/core.ref`.
 
