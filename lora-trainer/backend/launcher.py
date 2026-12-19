@@ -18,6 +18,8 @@ ENGINE_MODULE = "engine"
 OUTPUT_FILE = "engine.out"
 RUN_DIR_OPTION = "--run-dir"
 PYTHONPATH = "PYTHONPATH"
+ALLOCATOR_VARIABLES = ("PYTORCH_CUDA_ALLOC_CONF", "PYTORCH_HIP_ALLOC_CONF", "PYTORCH_ALLOC_CONF")
+EXPANDABLE_SEGMENTS = "expandable_segments:True"
 KILL_TIMEOUT = 10.0
 POLL_SECONDS = 0.02
 WINDOWS = sys.platform == "win32"
@@ -55,6 +57,8 @@ def start(run_dir, *, module=ENGINE_MODULE, python_path=None, cwd=None, options=
     if inherited:
         entries.append(inherited)
     environment = {**os.environ, PYTHONPATH: os.pathsep.join(entries)}
+    if not WINDOWS and not any(name in environment for name in ALLOCATOR_VARIABLES):
+        environment[ALLOCATOR_VARIABLES[0]] = EXPANDABLE_SEGMENTS
     command = [sys.executable, "-m", module, RUN_DIR_OPTION, str(run_dir), *options]
     with open(output_dir / OUTPUT_FILE, "ab") as output:
         process = subprocess.Popen(

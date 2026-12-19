@@ -33,6 +33,7 @@ ORIGIN_MODULES = ("which", "later", "served")
 SHORT_GRACE = 0.3
 CLOCK_STEP_SECONDS = 3.0
 REAL_MODULE = "engine"
+ALLOCATOR_VARIABLES = ("PYTORCH_CUDA_ALLOC_CONF", "PYTORCH_HIP_ALLOC_CONF", "PYTORCH_ALLOC_CONF")
 
 
 @pytest.fixture
@@ -125,6 +126,31 @@ def test_extra_options_follow_the_run_folder_and_the_output_lands_in_the_given_f
     assert json.loads((run_dir / REPORT_FILE).read_text(encoding=ENCODING)) == ["--run-dir", str(run_dir), "--render", "checkpoints/merged"]
     assert "engine says hello" in (output_dir / launcher.OUTPUT_FILE).read_text(encoding=ENCODING)
     assert not (run_dir / launcher.OUTPUT_FILE).exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="expandable segments are not offered on Windows")
+@pytest.mark.parametrize(("given", "expected"), [
+    ({}, {"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"}),
+    ({"PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:64"}, {"PYTORCH_CUDA_ALLOC_CONF": "max_split_size_mb:64"}),
+    ({"PYTORCH_ALLOC_CONF": "expandable_segments:False"}, {"PYTORCH_ALLOC_CONF": "expandable_segments:False"}),
+])
+def test_the_engine_grows_its_graphics_memory_in_expandable_segments_unless_the_server_chose_an_allocator(tmp_path, reaper, monkeypatch, given, expected):
+    for name in ALLOCATOR_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    stub = tmp_path / "stub"
+    write_module(stub / REAL_MODULE, "__main__", (
+        "import json, os, sys\n"
+        f"seen = {{name: os.environ[name] for name in {ALLOCATOR_VARIABLES!r} if name in os.environ}}\n"
+        f"open(sys.argv[2] + '/{REPORT_FILE}', 'w').write(json.dumps(seen))\n"
+    ))
+    run_dir = tmp_path / "runs" / "01RUN"
+    engine = launcher.start(run_dir, python_path=(stub,))
+    reaper.track(engine.process)
+    finished(engine)
+
+    assert json.loads((run_dir / REPORT_FILE).read_text(encoding=ENCODING)) == expected
 
 
 def test_a_start_that_cannot_launch_raises_os_error(tmp_path):
