@@ -1,10 +1,10 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
-	import LikenessCurve from './LikenessCurve.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
+	import ScoreBars from './ScoreBars.svelte';
 	import SlowImages from './SlowImages.svelte';
 	import SampleImage from './SampleImage.svelte';
 	import TestPreview from './TestPreview.svelte';
@@ -26,7 +26,6 @@
 		mergeShown,
 		nameHint,
 		pickedCheckpoint,
-		pickerOptions,
 		renderFinished,
 		renderState,
 		scoreNote,
@@ -62,7 +61,6 @@
 	const summary = $derived(data ? runSummary(data) : null);
 	const actions = $derived(data ? resultActions(data) : null);
 	const rows = $derived(data ? checkpointRows(data) : []);
-	const options = $derived(data ? pickerOptions(data) : []);
 	const picked = $derived(data ? pickedCheckpoint(data, chosen) : null);
 	const trial = $derived(data ? testAction(data, picked, name) : null);
 	const hint = $derived(nameHint(name));
@@ -180,14 +178,7 @@
 		{#if rows.length}
 			<div class="lt-sticky flex flex-col gap-2 rounded-lg border border-line-strong bg-surface-1 p-3">
 				<div class="flex flex-wrap items-end gap-3">
-					<label class="{LABEL} w-80 max-w-full">
-						Checkpoint
-						<select class={FIELD} value={picked} onchange={(event) => (chosen = event.currentTarget.value)}>
-							{#each options as option (option.id)}
-								<option value={option.id}>{option.text}</option>
-							{/each}
-						</select>
-					</label>
+					<ScoreBars {data} {picked} onpick={(id) => (chosen = id)} />
 					{#if actions.export}
 						<label class="{LABEL} lt-name">
 							Name
@@ -312,7 +303,6 @@
 					Score = likeness of the samples to the faces of the dataset. The light band is its margin of error: two rows whose bands overlap cannot be told apart. Refine the
 					score to narrow it.
 				</p>
-				<LikenessCurve {data} />
 			{:else}
 				<p class="text-sm text-fg-muted">This run saved no checkpoint, so there is nothing to export.</p>
 			{/if}

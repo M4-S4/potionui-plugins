@@ -54,6 +54,8 @@ export const HIGHEST_SUFFIX = ' (highest score)';
 const EXPORTED = 'Exported';
 const REMOVED = 'Removed by the cleanup';
 const MERGED = 'Merged';
+const MERGED_SHORT = 'M';
+const BAR_BASE = 0.25;
 const MERGED_EXPORT = 'the merged checkpoint';
 const MERGE = 'Merge steps';
 const NO_SAMPLES = 'No samples';
@@ -187,29 +189,34 @@ export function resultGrid(data) {
 	};
 }
 
-export function likenessCurve(data, width, height) {
-	const scored = list(data.checkpoints)
-		.filter((checkpoint) => !isMerged(checkpoint) && finite(checkpoint.identity_score))
-		.sort((left, right) => left.step - right.step);
-	if (!scored.length) return { points: [], path: '', best: null };
-	const scores = scored.map((checkpoint) => checkpoint.identity_score);
-	const [low, high] = [Math.min(...scores), Math.max(...scores)];
-	const [first, last] = [scored[0].step, scored.at(-1).step];
-	const x = (step) => (last === first ? width / 2 : rounded(((step - first) / (last - first)) * width));
-	const y = (score) => (high === low ? height / 2 : rounded(((high - score) / (high - low)) * height));
-	const points = scored.map((checkpoint) => ({
-		step: checkpoint.step,
-		score: scoreText(checkpoint.identity_score),
-		x: x(checkpoint.step),
-		y: y(checkpoint.identity_score),
-		best: checkpoint.identity_score === high
-	}));
-	const top = points.findLast((point) => point.best);
-	return {
-		points,
-		path: points.map((point, index) => `${index ? 'L' : 'M'}${point.x},${point.y}`).join(''),
-		best: { step: top.step, score: top.score }
-	};
+function spreadOf(checkpoint) {
+	return finite(checkpoint.identity_margin) && checkpoint.identity_margin > 0 ? checkpoint.identity_margin : 0;
+}
+
+export function scoreBars(data, height) {
+	const byId = new Map(list(data.checkpoints).map((checkpoint) => [checkpoint.id, checkpoint]));
+	const rows = [...resultGrid(data).rows].sort((left, right) => Boolean(left.merged) - Boolean(right.merged) || left.step - right.step);
+	const scored = rows.map((row) => byId.get(row.id)).filter((checkpoint) => finite(checkpoint.identity_score));
+	if (!scored.length) return [];
+	const high = Math.max(...scored.map((checkpoint) => checkpoint.identity_score + spreadOf(checkpoint)));
+	const low = Math.min(...scored.map((checkpoint) => checkpoint.identity_score - spreadOf(checkpoint)));
+	const base = Math.max(0, low - (high - low || high) * BAR_BASE);
+	const px = (value) => Math.round((Math.min(Math.max(value, base), high) - base) / (high - base || 1) * height);
+	return rows.map((row) => {
+		const checkpoint = byId.get(row.id);
+		const score = checkpoint.identity_score;
+		const spread = spreadOf(checkpoint);
+		const shown = finite(score);
+		return {
+			id: row.id,
+			label: row.merged ? MERGED_SHORT : String(row.step),
+			title: [row.label, shown ? [row.score, row.margin].filter(Boolean).join(' ') : NO_SCORE].join(PART),
+			fill: shown ? px(score) : 0,
+			band: shown && spread ? { bottom: px(score - spread), height: px(score + spread) - px(score - spread) } : null,
+			best: row.best,
+			merged: Boolean(row.merged)
+		};
+	});
 }
 
 export function exportName(text) {
