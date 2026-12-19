@@ -31,7 +31,7 @@ def options(tool_id, name):
 
 def test_the_manifest_names_the_plugin_and_its_version():
     assert MANIFEST["id"] == tools.PLUGIN_ID == "media-convert"
-    assert MANIFEST["version"] == tools.PLUGIN_VERSION == "0.2.0"
+    assert MANIFEST["version"] == tools.PLUGIN_VERSION == "0.3.0"
     assert MANIFEST["type"] == "backend-only"
     assert MANIFEST["license"] == "GPL-3.0"
     assert "pages" not in MANIFEST and "api" not in MANIFEST
@@ -44,11 +44,11 @@ def test_there_are_six_python_tools_without_a_component():
         assert entry["cardinality"] == "one_to_one"
 
 
-def test_no_tool_offers_replace_so_the_library_name_follows_the_new_format():
-    for tool_id, (kind, _) in SUFFIXES.items():
-        assert TOOLS[tool_id]["produces"] == kind
-    assert TOOLS["media-convert.lighten"]["produces"] == "video"
-    assert all(entry["produces"] != "same" for entry in TOOLS.values())
+def test_the_tools_that_keep_the_kind_offer_replace_and_the_others_save_a_new_item():
+    keep = {"media-convert.image", "media-convert.video", "media-convert.audio", "media-convert.lighten"}
+    assert {tool_id for tool_id, entry in TOOLS.items() if entry["produces"] == "same"} == keep
+    assert TOOLS["media-convert.extract-audio"]["produces"] == "audio"
+    assert TOOLS["media-convert.animation"]["produces"] == "image"
 
 
 def test_tools_show_in_the_library_and_the_history_only():

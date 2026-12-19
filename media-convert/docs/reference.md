@@ -127,7 +127,7 @@ The tool window shows the reason, and nothing is added to the Library.
 | Case | What happens |
 |---|---|
 | An animated GIF or WebP | Refused: "This image is animated (N frames); Media Converter converts still images only". |
-| An SVG drawing | Refused, since Convert image reads pictures made of pixels only: the run ends with "This image cannot be read". |
+| An SVG drawing | Refused, since Convert image reads pictures made of pixels only. PotionUI 0.4.0 and later keep a new SVG as a vector item, which PotionUI refuses before the tool runs: "A vector file cannot be edited with media tools". An SVG kept as an image by an older PotionUI reaches the tool, and the run ends with "This image cannot be read". |
 | An image larger than 67 million pixels | Refused with its size and the limit. Media Converter reads only the size written in the file and does not decode the picture. |
 | A PNG converted to PNG with the same size | Refused, since nothing would change. With a largest side smaller than the picture, it is shrunk. |
 | A WAV converted to WAV, a FLAC to FLAC | Refused, since nothing would change. A JPEG, WebP, MP3, M4A or OGG file can be converted to its own format to make it lighter. |
@@ -195,7 +195,6 @@ The six tools can also be run from the chat, MCP and the automation. Start long 
 
 - An animated GIF or WebP made back into a video, and the conversion of animated images.
 - A target file size for images.
-- Replacing the original from the tool window.
 - AV1, AVIF, HEIC, JPEG XL and Opus in `.opus` files, since such a result may not open or play well in the Library.
 - Copying the sound or the picture without encoding it again, such as a MOV to MP4 change of container, except for a video already under the size chosen in Lighten for sending.
 - Keeping the cover art of a sound file.
