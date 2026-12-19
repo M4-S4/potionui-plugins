@@ -54,8 +54,8 @@
         "plugin_api": null
       },
       "release": {
-        "archive": null,
-        "sha256": null
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/media-convert-v0.3.0/media-convert-0.3.0.zip",
+        "sha256": "ed52d24cbc4da2f9b516b21f3b0f7a5d3a7e7c9b6309d96b652acf666c328aab"
       }
     }
   ]
