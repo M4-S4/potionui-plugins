@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -15,17 +15,21 @@ const SETTLED = {
 	seed: 4242,
 	checkpoint_every: 250,
 	sample_every: 250,
+	sample_quality: 'faithful',
 	sample_prompts: ['ann woman, portrait', 'ann woman, full body']
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
-test('the advanced options are the twelve options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts']);
+test('the advanced options are the thirteen options of the server, in a fixed order', () => {
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'sample_prompts']);
 });
 
+const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
+const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
+const FAST_NOTE = 'With 25 steps instead of 50, expect each image in about half the time, with less detail. This comes from the step count, not from a measured run.';
 const NEEDS = { vram_mib: 11000, ram_gb: 24, text_encoder_on_cpu: true, card_gb: 12, steps_per_second: 0.2, pixels: 1048576 };
-const NOTHING = { models: [], choices: { resolution: [], scheduler: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
+const NOTHING = { models: [], choices: { resolution: [], scheduler: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
 
 test('base models keep the order and names of the core, only those the server offers, with their memory profile and needs', () => {
 	const core = [
@@ -39,7 +43,8 @@ test('base models keep the order and names of the core, only those the server of
 			{ model_id: 'm3', format: 'bf16', memory_preset: null, needs: null },
 			{ model_id: 'm1', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
 		],
-		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'] },
+		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_quality: ['faithful', 'fast'] },
+		sample_profiles: PROFILES,
 		companions: { text_encoder: { files: ['encoder.safetensors'], recommended_ids: ['t2'] }, vae: { files: ['ae.safetensors'], recommended_ids: [] } },
 		free_vram_mib: 10369
 	};
@@ -49,10 +54,59 @@ test('base models keep the order and names of the core, only those the server of
 			{ id: 'm1', label: 'moss-int8.safetensors', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
 			{ id: 'm3', label: 'moss-bf16.safetensors', preset: null, needs: null, reason: NO_PRESET }
 		],
-		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'] },
+		choices: {
+			resolution: [512, 768, 1024],
+			scheduler: ['constant', 'cosine'],
+			sample_quality: [
+				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP },
+				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}` }
+			]
+		},
 		companions: { text_encoder: { files: ['encoder.safetensors'], recommended: ['t2'] }, vae: { files: ['ae.safetensors'], recommended: [] } },
 		freeVramMib: 10369
 	});
+});
+
+function qualities(names, profiles) {
+	return readBaseModels([], { choices: { sample_quality: names }, sample_profiles: profiles }).choices.sample_quality;
+}
+
+test('a sample quality is named after its profile with its steps, in the order of the server, and compared to the first one only', () => {
+	const found = qualities(['very_fast', 'faithful'], { faithful: { steps: 50 }, very_fast: { steps: 8 } });
+
+	assert.deepEqual(found.map(({ value, label }) => [value, label]), [['very_fast', 'Very fast (8 steps)'], ['faithful', 'Faithful (50 steps)']]);
+	assert.deepEqual(found.map(({ note }) => note), [QUALITY_HELP, QUALITY_HELP]);
+});
+
+test('a quality with fewer steps than the first one says which share of the time to expect, and that it is not a measurement', () => {
+	const [first, half, fifth, same, more] = qualities(['faithful', 'fast', 'draft', 'twin', 'fine'], {
+		faithful: { steps: 50 },
+		fast: { steps: 25 },
+		draft: { steps: 10 },
+		twin: { steps: 50 },
+		fine: { steps: 80 }
+	});
+
+	assert.equal(first.note, QUALITY_HELP);
+	assert.equal(half.note, `${QUALITY_HELP} ${FAST_NOTE}`);
+	assert.equal(fifth.note, `${QUALITY_HELP} With 10 steps instead of 50, expect each image in about 20% of the time, with less detail. This comes from the step count, not from a measured run.`);
+	assert.equal(same.note, QUALITY_HELP);
+	assert.equal(more.note, QUALITY_HELP);
+});
+
+test('a quality whose steps cannot be read is not offered', () => {
+	assert.deepEqual(qualities(['faithful', 'fast', 'lost', 7], { faithful: { steps: 50 }, fast: { steps: '25' }, lost: null }).map(({ value }) => value), ['faithful']);
+	assert.deepEqual(qualities(['faithful'], null), []);
+	assert.deepEqual(qualities('faithful', PROFILES), []);
+});
+
+test('the note under the sample quality is that of the chosen one, nothing while none is chosen', () => {
+	const found = qualities(['faithful', 'fast'], PROFILES);
+
+	assert.equal(qualityNote(found, 'fast'), `${QUALITY_HELP} ${FAST_NOTE}`);
+	assert.equal(qualityNote(found, 'faithful'), QUALITY_HELP);
+	assert.equal(qualityNote(found, undefined), '');
+	assert.equal(qualityNote(found, 'turbo'), '');
 });
 
 test('a base model answer that cannot be read offers nothing', () => {
@@ -172,6 +226,7 @@ test('changing a model or an option after a check makes it stale', () => {
 	for (const [plan, form] of [
 		[otherVae, check.form],
 		[PLAN, { ...check.form, seed: 1 }],
+		[PLAN, { ...check.form, sample_quality: 'fast' }],
 		[PLAN, { ...check.form, sample_prompts: 'ann woman, portrait' }],
 		[null, check.form]
 	]) {

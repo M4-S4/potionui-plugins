@@ -86,9 +86,12 @@ The New run screen fills every option from the recipe; **Advanced options** show
 | Seed | drawn at random | 0 to 2 147 483 647 |
 | Checkpoint every | 300 steps | 1 to Steps |
 | Samples every | 300 steps | 0 (no samples) to Steps |
+| Sample quality | Faithful, 50 steps | Faithful, 50 steps, or Fast, 25 steps |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
+
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet.
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 
@@ -143,4 +146,4 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Windows without Docker, Linux without Docker and macOS were not tried; macOS has no graphics card that training can use.
 - The text encoder runs on the processor during training to keep the graphics memory for the model: preparing the captions takes about 25 seconds a caption the first time, then the training cache serves them.
-- Samples take about 150 seconds each on a 12 GB card; fewer samples make a run shorter.
+- Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.

@@ -8,7 +8,7 @@ from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
 REQUIRED_ATTRIBUTES = (
-    "family", "adapter_version", "validated_core_versions", "footprint", "noise", "sampling", "bucket_step",
+    "family", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "memory_presets", "load_test",
 )
 REQUIRED_METHODS = (
@@ -57,7 +57,7 @@ class FamilyAdapter:
     validated_core_versions: tuple
     footprint: Footprint
     noise: dict
-    sampling: dict
+    sample_profiles: dict
     bucket_step: int
     resolutions: tuple
     precision: str
@@ -130,6 +130,8 @@ def register(adapter_class):
     for name in REQUIRED_METHODS:
         if getattr(adapter_class, name, None) is getattr(FamilyAdapter, name):
             raise TypeError(f"adapter {adapter_class.__name__} does not define the method {name}")
+    if not adapter_class.sample_profiles:
+        raise TypeError(f"adapter {adapter_class.__name__} defines no profile in sample_profiles")
     _ADAPTERS[adapter_class.family] = adapter_class
     return adapter_class
 

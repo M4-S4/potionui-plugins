@@ -90,7 +90,10 @@ class MossImageAdapter(FamilyAdapter):
         "sampler": NOISE_SAMPLER, "logit_mean": -1.09, "logit_std": 0.95, "cutoff": 0.95, "uniform_ratio": 0.01,
         "grid_steps": 1000,
     }
-    sampling = {"steps": 50, "cfg": 3.0, "shift": 5.0}
+    sample_profiles = {
+        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+    }
     bucket_step = 64
     resolutions = (512, 768, 1024)
     precision = BF16

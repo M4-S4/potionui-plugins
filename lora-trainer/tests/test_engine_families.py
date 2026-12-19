@@ -29,7 +29,7 @@ def leave_nothing(*args):
 
 ATTRIBUTES = {
     "family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
-    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sampling": {}, "bucket_step": 64, "resolutions": (512,),
+    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sample_profiles": {"only": {}}, "bucket_step": 64, "resolutions": (512,),
     "precision": "bf16", "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
 }
 
@@ -51,6 +51,13 @@ def test_every_method_of_the_base_adapter_raises_not_implemented(method):
 def test_register_refuses_an_adapter_class_that_leaves_a_member_undefined_and_names_it(member):
     with pytest.raises(TypeError, match=member):
         register(adapter_class_without(member))
+
+
+def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_the_attribute():
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "sample_profiles": {}}
+
+    with pytest.raises(TypeError, match="sample_profiles"):
+        register(type("ProfilelessAdapter", (FamilyAdapter,), namespace))
 
 
 def test_an_unknown_family_is_a_config_error_that_names_it_and_lists_the_known_ones():
@@ -196,8 +203,20 @@ def test_layout_refuses_a_projection_whose_weight_is_not_a_matrix(tmp_path, shap
     assert "layers.1.proj.o" in refusal(get("moss_image").layout, path).message
 
 
-def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_accepts(tmp_path):
+def test_the_sample_profiles_of_moss_image_are_faithful_first_then_fast_with_half_the_steps():
+    profiles = get("moss_image").sample_profiles
+
+    assert profiles == {
+        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+    }
+    assert list(profiles) == ["faithful", "fast"]
+
+
+@pytest.mark.parametrize("profile", ["faithful", "fast"])
+def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_accepts(tmp_path, profile):
     adapter = get("moss_image")
+    sampling = adapter.sample_profiles[profile]
     preset = next(entry for entry in adapter.memory_presets if entry["format"] == INT8_CONVROT)
     document = {
         **EXAMPLE,
@@ -205,7 +224,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
         "buckets": {"area": max(adapter.resolutions) ** 2, "step": adapter.bucket_step, "upscale": False},
         "training": {**EXAMPLE["training"], "precision": adapter.precision},
         "memory_preset": {key: value for key, value in preset.items() if key != "format"},
-        "samples": {**EXAMPLE["samples"], **adapter.sampling},
+        "samples": {**EXAMPLE["samples"], **sampling},
     }
 
     config = load_config(write(tmp_path, document))
@@ -214,7 +233,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
     assert config.memory_preset.id == preset["id"]
     assert config.memory_preset.measured == preset["measured"]
     assert config.memory_preset.text_encoder_on_cpu is True
-    assert config.samples.steps == adapter.sampling["steps"]
+    assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sampling
     assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
 
 

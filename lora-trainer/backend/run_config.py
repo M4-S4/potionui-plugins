@@ -32,6 +32,7 @@ RESOLUTION = "resolution"
 SCHEDULER = "scheduler"
 CHECKPOINT_EVERY = "checkpoint_every"
 SAMPLE_EVERY = "sample_every"
+SAMPLE_QUALITY = "sample_quality"
 LEARNING_RATE = "learning_rate"
 PROMPT = "prompt"
 NO_PRESET = (
@@ -87,7 +88,7 @@ def _flag(name, value):
 
 
 def choices(adapter) -> dict:
-    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS)}
+    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(adapter.sample_profiles)}
 
 
 def settle(recipe, adapter, dataset, raw) -> dict:
@@ -110,6 +111,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         CHECKPOINT_EVERY: (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
         SAMPLE_EVERY: (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
         UPSCALE: (False, _flag),
+        SAMPLE_QUALITY: (offered[SAMPLE_QUALITY][0], partial(_choice, options=offered[SAMPLE_QUALITY])),
         "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
     }
     unknown = sorted(set(raw) - set(rules))
@@ -195,7 +197,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
         "samples": {
             "every_steps": options[SAMPLE_EVERY],
-            **deepcopy(adapter.sampling),
+            **deepcopy(adapter.sample_profiles[options[SAMPLE_QUALITY]]),
             "prompts": prompts,
             "seeds": list(range(1, len(prompts) + 1)),
         },

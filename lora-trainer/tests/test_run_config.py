@@ -70,6 +70,7 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
         "checkpoint_every": 300,
         "sample_every": 300,
         "upscale": False,
+        "sample_quality": "faithful",
         "sample_prompts": [
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
@@ -98,6 +99,7 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("sample_every", 0), ("sample_every", MAX_STEPS),
     ("sample_prompts", [PROMPT]), ("sample_prompts", [PROMPT] * 4), ("sample_prompts", ["x" * 500]),
     ("upscale", True), ("upscale", False),
+    ("sample_quality", "faithful"), ("sample_quality", "fast"),
 ])
 def test_a_value_inside_the_bounds_is_kept(name, value):
     raw = {"max_steps": MAX_STEPS, name: value} if name != "max_steps" else {name: value}
@@ -120,6 +122,8 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("sample_prompts", [""]), ("sample_prompts", ["   "]), ("sample_prompts", ["x" * 501]), ("sample_prompts", PROMPT),
     ("sample_prompts", [3]),
     ("upscale", 1), ("upscale", "yes"), ("upscale", None),
+    ("sample_quality", "turbo"), ("sample_quality", "Fast"), ("sample_quality", 25), ("sample_quality", None),
+    ("sample_quality", ["fast"]),
     ("learning_rates", 1e-4),
 ])
 def test_a_value_outside_the_bounds_or_of_another_type_is_refused_and_named(name, value):
@@ -130,6 +134,10 @@ def test_a_value_outside_the_bounds_or_of_another_type_is_refused_and_named(name
     assert error.code == "invalid_option"
     assert error.items == (name,)
     assert error.message.startswith(f"{name}: ")
+
+
+def test_an_unknown_sample_quality_is_refused_with_the_profiles_of_the_family():
+    assert refusal({"sample_quality": "turbo"}).message == "sample_quality: one of faithful, fast"
 
 
 def test_options_that_are_not_a_mapping_are_refused():
@@ -163,6 +171,13 @@ def test_the_composed_config_carries_the_options_the_family_and_the_measured_pre
     assert config["samples"]["seeds"] == [1, 2, 3]
     assert config["memory_preset"] == {key: value for key, value in preset.items() if key != "format"}
     assert config["dataset"] == {"trigger": "zxq", "class_word": "woman", "caption_dropout": 0.0, "flip": False}
+
+
+@pytest.mark.parametrize("options, steps", [({}, 50), ({"sample_quality": "faithful"}, 50), ({"sample_quality": "fast"}, 25)])
+def test_the_composed_samples_are_drawn_with_the_steps_of_the_chosen_profile_the_faithful_one_when_none_is_asked(options, steps):
+    config = compose({"sample_prompts": [PROMPT], **options})
+
+    assert config["samples"] == {"every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1]}
 
 
 def test_a_denoiser_format_without_a_measured_preset_is_refused():
@@ -245,6 +260,16 @@ def test_write_gives_the_stored_config_with_the_run_id_and_the_present_paths(sto
     assert document.pop("cache_dir") == str(paths.roots().runs.parent / "cache")
     assert document == run["config"]
     assert sorted(os.listdir(run_dir)) == [run_config.CONFIG_FILE]
+
+
+@pytest.mark.parametrize("steps", [50, 25, 40])
+def test_write_keeps_the_sample_steps_stored_with_the_run_whatever_the_profiles_of_the_family_are(stored_run, steps):
+    run, run_dir, _ = stored_run
+    stored = {**run, "config": {**run["config"], "samples": {**run["config"]["samples"], "steps": steps}}}
+
+    run_config.write(stored, run_dir)
+
+    assert load_config(run_dir / run_config.CONFIG_FILE).samples.steps == steps
 
 
 def test_a_weight_file_moved_since_the_last_write_is_found_again(stored_run, catalogue):

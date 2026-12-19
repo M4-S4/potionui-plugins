@@ -212,6 +212,16 @@ def test_a_launchable_request_creates_a_queued_run_on_the_frozen_version(world):
     assert runs.find(run["id"]) == run
 
 
+@pytest.mark.parametrize("options, steps", [({}, 50), ({"sample_quality": "fast"}, 25)])
+def test_a_created_run_stores_the_sample_steps_of_the_quality_asked_the_faithful_ones_when_none_is(world, options, steps):
+    world.fill()
+
+    run = create(world, request={**REQUEST, "options": options})
+
+    assert run["config"]["samples"]["steps"] == steps
+    assert preflight(world, request={**REQUEST, "options": options})["options"]["sample_quality"] == options.get("sample_quality", "faithful")
+
+
 def test_an_excluded_image_is_neither_checked_nor_trained_on(world):
     refs, items = world.fill(COUNT + 1)
     world.library.delete(refs[0])
@@ -393,10 +403,17 @@ def test_without_text_encoders_or_vaes_asked_about_the_recommended_files_are_sti
 def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_that_are_choices(world):
     choices = base_models(world, [])["choices"]
 
-    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS)}
+    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS), "sample_quality": ["faithful", "fast"]}
     for name, values in choices.items():
         for value in values:
             assert preflight(world, request={**REQUEST, "options": {name: value}})["options"][name] == value
+
+
+def test_the_base_models_come_with_the_sample_profiles_of_the_family(world):
+    assert base_models(world, [])["sample_profiles"] == {
+        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+    }
 
 
 def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unknown_family(world):

@@ -1,8 +1,10 @@
 import { formatBytes, formatDuration } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_prompts'];
+const QUALITY = 'sample_quality';
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'sample_prompts'];
 const PROMPTS = 'sample_prompts';
+const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
 const CHOICES = ['resolution', 'scheduler'];
 const PREFLIGHT_FAILED = 'preflight_failed';
@@ -37,6 +39,29 @@ function companionOf(value) {
 	return { files: names(value?.files), recommended: names(value?.recommended_ids) };
 }
 
+function titled(name) {
+	const words = name.replaceAll('_', ' ');
+	return words[0].toUpperCase() + words.slice(1);
+}
+
+function share(steps, most) {
+	return steps * 2 === most ? 'half' : `${Math.round((steps / most) * 100)}% of`;
+}
+
+function qualities(data) {
+	const steps = (name) => data?.sample_profiles?.[name]?.steps;
+	const offered = names(data?.choices?.[QUALITY]).filter((name) => count(steps(name)));
+	const most = steps(offered[0]);
+	return offered.map((name) => {
+		const quicker = steps(name) < most ? ` With ${steps(name)} steps instead of ${most}, expect each image in about ${share(steps(name), most)} the time, with less detail. This comes from the step count, not from a measured run.` : '';
+		return { value: name, label: `${titled(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}` };
+	});
+}
+
+export function qualityNote(offered, chosen) {
+	return offered.find((quality) => quality.value === chosen)?.note ?? '';
+}
+
 export function readBaseModels(choices, data) {
 	const offered = new Map(list(data?.models).filter(isObject).map((model) => [model.model_id, model]));
 	const models = choices
@@ -48,7 +73,7 @@ export function readBaseModels(choices, data) {
 		});
 	return {
 		models,
-		choices: Object.fromEntries(CHOICES.map((name) => [name, list(data?.choices?.[name])])),
+		choices: { ...Object.fromEntries(CHOICES.map((name) => [name, list(data?.choices?.[name])])), [QUALITY]: qualities(data) },
 		companions: Object.fromEntries(COMPANIONS.map((role) => [role, companionOf(data?.companions?.[role])])),
 		freeVramMib: count(data?.free_vram_mib) ? data.free_vram_mib : null
 	};

@@ -1,5 +1,5 @@
 <script>
-	import { fitToSteps, loweredNotes } from '../lib/newRun.js';
+	import { fitToSteps, loweredNotes, qualityNote } from '../lib/newRun.js';
 	import { FIELD, LABEL } from './field.js';
 
 	let { form = $bindable(), choices } = $props();
@@ -52,6 +52,17 @@
 			</select>
 		</label>
 	{/each}
+	<div class="flex flex-col gap-1 sm:col-span-2">
+		<label class={LABEL}>
+			Sample quality
+			<select class={FIELD} bind:value={form.sample_quality}>
+				{#each choices.sample_quality as quality (quality.value)}
+					<option value={quality.value}>{quality.label}</option>
+				{/each}
+			</select>
+		</label>
+		<span class="text-xs text-fg-muted">{qualityNote(choices.sample_quality, form.sample_quality)}</span>
+	</div>
 	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
 		<input class="mt-1" type="checkbox" bind:checked={form.upscale} />
 		<span class="flex flex-col gap-0.5">
