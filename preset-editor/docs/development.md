@@ -7,7 +7,8 @@ What is left to do, how to run the tests, and the changes of each version in det
 - **Workarounds the core still calls for** (none of the matching suggestions has landed): `admin.presets.header-actions` is mounted by the Presets tab but not declared in the core's list of extension slots, and there is no `admin.presets.card.actions` slot, so the Edit… menu stays in the tab header; the linter does not check field types, so a preset that lints clean can still be refused by the loader at publish time and is then rolled back; `src.plugin_api.presets` has no `reload_presets()`, so the plugin reloads through `get_container().preset_template_loader.reload()`, the way the module's docstring names, while the core's own reload route still clears the catalogue before it loads it again; `content/presets/local` is still not a volume of the official Docker setup; Generate has no `?preset=<id>` parameter; the pipeline preview still needs every value the pipeline reads.
 - **Host tooltips.** The plugin's own buttons still show their hints with a native `title`, where the host now uses its `Tooltip` and `IconButton` tooltips.
 - **Page bundle.** The page is one bundle; the core's build can now split it on dynamic imports, which the workbench could use.
-- **Not seen on screen yet.** The light theme beyond the preset list and its Edit… menu, and widths under 1024 px; drag and drop in the form builder, a zip import, Restore, the pipeline builder and the form preview of a published preset; the rollback of a preset whose field `type:` the loader refuses; the 0.2.2 description preview.
+- **PotionUI 0.4.0.** The CI still runs on the core of `dev/core.ref` (0.3.0); 0.2.7 was checked against 0.4.0 with the Node suite, `tests/test_files.py` and the page build only. The `preset.yml` form has no field for `modes_unvalidated`, and the preset list shows no "Not validated" badge.
+- **Not seen on screen yet.** The `display_only` select of the field inspector; the light theme beyond the preset list and its Edit… menu, and widths under 1024 px; drag and drop in the form builder, a zip import, Restore, the pipeline builder and the form preview of a published preset; the rollback of a preset whose field `type:` the loader refuses; the 0.2.2 description preview.
 
 ## Tests
 
@@ -24,6 +25,11 @@ cd content/plugins/local/preset-editor && node --test "frontend/src/lib/*.test.j
 The Node tests include a check of every form, fragment and pipeline of the core's `content/presets/` against the builders; it is skipped when the plugin is not inside a core checkout.
 
 ## Changes in detail
+
+### What changed in 0.2.7
+
+- **`display_only`.** PotionUI 0.4.0 adds `display_only: true` to a form field that no pipeline reads, and its lint asks for it on such a field. The form builder of 0.2.6 reported it as an unknown attribute and kept Save off. It is now a field key like `full_width`, `true` or `false`, with its own select in the field inspector.
+- **`modes_unvalidated`.** PotionUI 0.4.0 lists in `preset.yml` the modes not yet run on real weights, and its lint refuses an id there that `modes:` does not list. Removing a mode left its id in that list, so the draft could no longer be published. The removal now takes the id out of both lists, and drops `modes_unvalidated` when it becomes empty.
 
 ### What changed in 0.2.6
 

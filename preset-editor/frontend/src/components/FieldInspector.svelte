@@ -7,7 +7,7 @@
 	let { node, types = [], formulaGroups = null, allowVars = false, problems = [], sharedFiles = [], onChange, onOpenFile } = $props();
 
 	const PLAIN_KEYS = ['name', 'label', 'description', 'ai_hint', 'formula'];
-	const FLAG_KEYS = ['required', 'visible', 'interactive', 'full_width'];
+	const FLAG_KEYS = ['required', 'visible', 'interactive', 'full_width', 'display_only'];
 
 	let rawText = $state('');
 	let rawError = $state('');

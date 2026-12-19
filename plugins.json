@@ -23,7 +23,7 @@
     {
       "id": "preset-editor",
       "name": "Preset Editor",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "description": "Create, edit, validate and publish presets without leaving PotionUI",
       "license": "GPL-3.0",
       "source": {
@@ -35,8 +35,8 @@
         "plugin_api": null
       },
       "release": {
-        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/preset-editor-v0.2.6/preset-editor-0.2.6.zip",
-        "sha256": "d80db24b199084af41a961085fdabb1773d7009aeb0faa5cc08bf843d3e41788"
+        "archive": null,
+        "sha256": null
       }
     },
     {
