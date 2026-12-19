@@ -16,8 +16,8 @@
         "plugin_api": null
       },
       "release": {
-        "archive": null,
-        "sha256": null
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/video-producer-v0.8.1/video-producer-0.8.1.zip",
+        "sha256": "10c27c57739618a7e83e10d580e8058bad4d162c49c05bbd779d0187ecea88c9"
       }
     },
     {
