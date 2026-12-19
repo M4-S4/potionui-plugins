@@ -181,6 +181,17 @@ def test_remove_mode_drops_the_item_and_leaves_the_rest():
     assert files.remove_mode_from_manifest(BLOCK, "nope") == BLOCK
 
 
+def test_remove_mode_also_drops_it_from_modes_unvalidated():
+    block = 'modes:\n  - txt2img\n  - img2img\n  - upscale\nmodes_unvalidated:\n  - img2img\n  - upscale\ntags: []\n'
+    assert files.remove_mode_from_manifest(block, "img2img") == 'modes:\n  - txt2img\n  - upscale\nmodes_unvalidated:\n  - upscale\ntags: []\n'
+    once = files.remove_mode_from_manifest(block, "img2img")
+    assert files.remove_mode_from_manifest(once, "upscale") == 'modes:\n  - txt2img\ntags: []\n'
+    flow = "modes: [txt2img, img2img]\nmodes_unvalidated: [img2img]\ntags: []\n"
+    assert files.remove_mode_from_manifest(flow, "img2img") == "modes: [txt2img]\ntags: []\n"
+    assert files.remove_mode_from_manifest(flow, "txt2img") == "modes: [img2img]\nmodes_unvalidated: [img2img]\ntags: []\n"
+    assert files.remove_mode_from_manifest("modes:\n  - a\n  - b\nmodes_unvalidated:\n  - b", "b") == "modes:\n  - a\n"
+
+
 def test_the_refusal_names_each_citing_file_in_one_sentence():
     loads = ("loads one of its files", "load its files")
 
