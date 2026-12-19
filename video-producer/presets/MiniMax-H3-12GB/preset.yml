@@ -68,6 +68,7 @@ formulas:
     models:  { label: "Models", preselect: false }
 
 vars:
+  supports_prompt_weights: false
   fps: 24
   default_frames: 124
 
@@ -352,6 +353,9 @@ prompt_syntax:
       insert: "<Audio {n=1}>"
       help: "References an audio reference by its 1-based position"
       color: "cadetblue"
+
+negative_prompt:
+  applies_when: false
 
 modes:
   - video
