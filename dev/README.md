@@ -20,6 +20,8 @@ At the root of the repository there are only the plugin folders, `dev/`, `.githu
 | `dev/core-tests/<id>/` | The tests of a plugin that need the internals of the core. They run from `tests/plugins/marketplace/` of a core checkout. |
 | `dev/scripts/` | PowerShell tools (`common.ps1` and the scripts below), `catalogue.py` and the public hygiene check. |
 | `dev/core.ref` | The core commit the CI and the releases build and test against. |
+| `dev/core-refs/<plugin id>` | Another core commit for one plugin, used instead of `dev/core.ref` by its CI job and its releases. |
+| `dev/scripts/core-ref.sh` | Prints the core commit of a plugin: its file in `dev/core-refs/`, else `dev/core.ref`. |
 | `dev/githooks/` | The `pre-commit` hook that runs the public hygiene check (see [Day-to-day work](#day-to-day-work)). |
 | `dev/archive/` | Plugins that moved upstream, kept for reference. |
 | `dev/audit/` | `potion-audit`, an external API client that audits the default presets of an instance (see [its README](audit/README.md)). Not a plugin: outside the catalogue and the plugin jobs of the CI. The `audit` job of `ci.yml` runs its tests on Ubuntu and Windows, without the core. |
@@ -31,7 +33,7 @@ Every text file is stored with LF line endings (`.gitattributes`), whatever `cor
 
 `dev/core.ref` holds the PotionUI commit that the CI and the releases check out from the official repository, PotionUI/PotionUI. Every core change that Video Producer needs is merged there, so it is a commit of its `master` branch: today the commit that the tag `v0.3.0` of release 0.3.0 names. Each catalogue entry states the PotionUI version it needs in `requires.core` (see [Catalogue](#catalogue)).
 
-An entry of the CI matrix can name another core commit in `core-ref`, and its job checks out that one instead. LoRA Trainer needs PotionUI 0.4.0, so its entry names the commit of that release; the other plugins and the releases stay on `dev/core.ref`.
+A plugin can have its own core commit in `dev/core-refs/<plugin id>`: its CI job and its releases then check out that one instead, through `dev/scripts/core-ref.sh`. LoRA Trainer needs PotionUI 0.4.0, so `dev/core-refs/lora-trainer` names the commit of that release; the other plugins stay on `dev/core.ref`.
 
 ## Day-to-day work
 
@@ -90,7 +92,7 @@ The sheet does not reach content that a plugin renders outside its page element,
 Push a tag `<id>-v<version>`, where `<version>` is the one of the plugin's `manifest.yml` (for example `video-producer-v0.1.0`). `.github/workflows/release.yml` then:
 
 1. checks the tag against the manifest (`dev/scripts/catalogue.py --tag`);
-2. builds the dist against the core of `dev/core.ref`, after `npm ci` in its `content/plugins/` and `frontend/`, so that the zip carries the page stylesheet of a plugin that ships one;
+2. builds the dist against the core of the plugin (`dev/core-refs/<plugin id>`, else `dev/core.ref`), after `npm ci` in its `content/plugins/` and `frontend/`, so that the zip carries the page stylesheet of a plugin that ships one;
 3. packages `<id>-<version>.zip`, the plugin folder with its dist, when it has a frontend, without `tests/` and without `docs/screenshots/`, which the READMEs cite by their GitHub address, and writes its sha256 in `<id>-<version>.sha256`;
 4. creates the GitHub release with both files.
 
@@ -104,10 +106,10 @@ and commit `plugins.json`. The command checks the zip (name, manifest version, d
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest`. Its `hygiene` job needs no core: it runs `dev/scripts/check-public-hygiene.py` on every tracked file, then the check's self-tests. Its `audit` job runs the tests of `dev/audit/` on Ubuntu and Windows. Next to them runs one job per plugin of its matrix (`video-producer`, `preset-editor`, `media-convert`, `lora-trainer`; each entry names the plugin's core-side test files and Node test globs, both empty for Media Converter, and says whether the plugin builds a dist; an entry may also name its own core commit in `core-ref`, see [The pinned core](#the-pinned-core)). Each of these jobs:
+`.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest`. Its `hygiene` job needs no core: it runs `dev/scripts/check-public-hygiene.py` on every tracked file, then the check's self-tests. Its `audit` job runs the tests of `dev/audit/` on Ubuntu and Windows. Next to them runs one job per plugin of its matrix (`video-producer`, `preset-editor`, `media-convert`, `lora-trainer`; each entry names the plugin's core-side test files and Node test globs, both empty for Media Converter, and says whether the plugin builds a dist; a plugin may also have its own core commit in `dev/core-refs/`, see [The pinned core](#the-pinned-core)). Each of these jobs:
 
 1. checks the catalogue;
-2. checks out PotionUI/PotionUI at `dev/core.ref`, or at the `core-ref` of its matrix entry, installs Python 3.12 with the core's `requirements-ci.txt` (CPU-only torch) as the core's own `backend-tests.yml` does, and Node 24 with `npm ci` in `content/plugins/` and in `frontend/`, whose packages compile the stylesheet a plugin page ships;
+2. checks out PotionUI/PotionUI at the core commit of the plugin (`dev/core-refs/<plugin id>`, else `dev/core.ref`), installs Python 3.12 with the core's `requirements-ci.txt` (CPU-only torch) as the core's own `backend-tests.yml` does, and Node 24 with `npm ci` in `content/plugins/` and in `frontend/`, whose packages compile the stylesheet a plugin page ships;
 3. copies its plugin into `content/plugins/local/` of the core with `dev/scripts/sync-plugins.ps1`, puts this repository's copy in place of the core's own `content/plugins/marketplace/<id>/` when the core has one (the fork's core has Video Producer there; PotionUI/PotionUI has none of the three plugins), and puts the plugin's core-side tests from `dev/core-tests/<id>/` in place of the core's copies in `tests/plugins/marketplace/`;
 4. builds the dist and publishes it as the `<id>-dist` artifact of the run; Media Converter has no frontend, so its job builds nothing and publishes no dist;
 5. runs the plugin's pytest suite and its core-side tests with the markers of the core's CI (`not requires_gpu and not requires_models and not gc_sensitive`), and its Node tests (`frontend/src/i18n/*.test.js` and `frontend/src/lib/*.test.js` for Video Producer, `frontend/src/lib/*.test.js` for Preset Editor; Media Converter has neither core-side tests nor Node tests).
