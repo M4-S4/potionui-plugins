@@ -165,5 +165,5 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - With **Protected run**, the generation request stays open until the run ends. How long the app keeps waiting for it was not measured.
 - Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
 - The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
-- Container restarts during a run were played with a test engine only. Re-creating the container during a run was not played.
+- A restart of the server container during a run was played on a real run: the run resumed on its own from its last checkpoint and redid the steps after it. Re-creating the container during a run was not played.
 - Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.
