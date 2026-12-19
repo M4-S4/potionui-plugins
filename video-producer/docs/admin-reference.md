@@ -37,7 +37,7 @@ This page holds the details behind the administration page of Video Producer: th
 
 ## Requirements
 
-- PotionUI 0.2.0 or later, which holds the plugin API for image vectors and faces (`detect_faces`, `embed_faces`: PotionUI/PotionUI#58), with plugins enabled, and an admin account to enable this one.
+- PotionUI 0.4.0 or later, whose MiniMax-H3 and Wan pipelines the shipped presets follow; 0.2.0 already holds the plugin API for image vectors and faces (`detect_faces`, `embed_faces`: PotionUI/PotionUI#58). Plugins enabled, and an admin account to enable this one.
 - At least one video engine: the native engine on this machine, a Remote Native worker, or a cloud provider with a video model. See Engines below.
 - At least one Video Director preset, installed and assigned to the users who will generate: Wan, LTX, MiniMax-H3 or a cloud video preset. See Models and presets below.
 - The model files that these presets need, downloaded. Video Producer picks them itself from the recommendations of each preset (see Generation › Required models); a preset with a missing file is blocked for generation.
