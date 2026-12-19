@@ -236,16 +236,19 @@ class Run:
             self.wanted = commands[SAMPLE] or {}
         if CHECKPOINT in commands and (self.module is None or not self.save()):
             self.events.emit("warning", message=NOTHING_TO_SAVE)
-        for command, status in ENDINGS.items():
-            if command in commands:
-                if self.module is not None:
-                    self.save()
-                raise Ending(status)
+        self.end_on(commands)
         if self.wanted is not None and self.module is not None:
             prompt = self.wanted.get(PROMPT)
             self.wanted = None
             self.render_samples(prompt if isinstance(prompt, str) and prompt.strip() else None)
             self.enter("training")
+
+    def end_on(self, commands):
+        for command, status in ENDINGS.items():
+            if command in commands:
+                if self.module is not None:
+                    self.save()
+                raise Ending(status)
 
     def change_periods(self, periods):
         checkpoints, samples = self.config.checkpoints, self.config.samples
@@ -527,6 +530,20 @@ class Run:
         release(self.device)
         uncond = self.conditioning([UNCONDITIONAL])
         self.count(0, len(jobs))
+        listening = self.module.register_forward_pre_hook(self.end_if_asked)
+        try:
+            self.draw(jobs, directory, uncond, side)
+        finally:
+            listening.remove()
+        empty_cache(self.device)
+        self.sampled_step = self.step
+        logger.info("samples rendered at step %d", self.step)
+
+    def end_if_asked(self, *_):
+        self.end_on(self.control.poll(tuple(ENDINGS)))
+
+    def draw(self, jobs, directory, uncond, side):
+        samples = self.config.samples
         for done, (label, text, seed, fields) in enumerate(jobs, 1):
             latents = denoise(self.adapter, self.module, self.conditioning([text]), uncond, side, samples, seed)
             release(self.device)
@@ -537,9 +554,6 @@ class Run:
             write_png(pixels, directory / name)
             self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", seed=seed, **fields)
             self.count(done, len(jobs))
-        empty_cache(self.device)
-        self.sampled_step = self.step
-        logger.info("samples rendered at step %d", self.step)
 
     def sample_stem(self):
         return checkpoint.step_name(self.step)
@@ -572,6 +586,9 @@ class Render(Run):
 
     def sample_stem(self):
         return self.checkpoint_dir.name
+
+    def save(self):
+        return False
 
     def execute(self):
         config = self.config = load_config(self.run_dir / CONFIG_FILE)

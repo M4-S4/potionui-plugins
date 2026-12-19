@@ -153,9 +153,9 @@ class Control:
         else:
             write_atomically(target, json.dumps(payload))
 
-    def poll(self):
+    def poll(self, commands=COMMANDS):
         pending = {}
-        for command in COMMANDS:
+        for command in commands:
             claimed = self.directory / f"{CLAIMED_PREFIX}{command}"
             try:
                 os.replace(self.directory / command, claimed)

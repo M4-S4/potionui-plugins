@@ -104,3 +104,77 @@ def test_the_state_file_shows_the_last_step_once_the_run_has_ended(make_run):
     assert run(run_dir) == 0
     state = importlib.import_module("engine.protocol").read_state(run_dir)
     assert (state["phase"], state["step"]) == ("training", 6)
+
+
+def on_sample(monkeypatch, step, action):
+    writer = importlib.import_module("engine.protocol").EventWriter
+    emit = writer.emit
+
+    def hooked(self, event_type, **fields):
+        event = emit(self, event_type, **fields)
+        if event_type == "sample" and fields["step"] == step and fields.get("prompt_index") == 0:
+            action()
+        return event
+
+    monkeypatch.setattr(writer, "emit", hooked)
+
+
+def test_a_yield_between_two_samples_ends_the_pass_at_once_checkpoints_the_step_and_finishes_yielded(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=6, samples__every_steps=3)
+    on_sample(monkeypatch, 3, request(run_dir, "yield"))
+    assert run(run_dir) == 0
+    found = events(run_dir)
+    assert [(event["step"], event["prompt_index"]) for event in of_type(found, "sample")] == [(0, 0), (0, 1), (3, 0)]
+    assert [event["type"] for event in found][-5:] == ["sample", "count", "checkpoint", "released", "finished"]
+    assert (finished(run_dir)["status"], finished(run_dir)["step"]) == ("yielded", 3)
+    assert checkpoint_steps(run_dir) == [3]
+
+
+def test_a_stop_between_two_samples_of_the_first_pass_ends_stopped_with_no_checkpoint(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=6, samples__every_steps=3)
+    on_sample(monkeypatch, 0, request(run_dir, "stop"))
+    assert run(run_dir) == 0
+    assert [event["step"] for event in of_type(events(run_dir), "sample")] == [0]
+    assert (finished(run_dir)["status"], finished(run_dir)["step"]) == ("stopped", 0)
+    assert not (run_dir / "checkpoints").exists()
+
+
+def test_a_checkpoint_command_sent_during_a_sample_pass_waits_for_the_pass_and_is_not_lost(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=6, samples__every_steps=3)
+    on_sample(monkeypatch, 3, request(run_dir, "checkpoint"))
+    assert run(run_dir) == 0
+    assert [event["step"] for event in of_type(events(run_dir), "sample")] == [0, 0, 3, 3, 6, 6]
+    assert checkpoint_steps(run_dir) == [3, 5, 6]
+    assert finished(run_dir)["status"] == "done"
+
+
+def test_a_yield_asked_before_a_sample_pass_ends_it_inside_the_first_image_with_no_image_written(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=6, samples__every_steps=3)
+    on_progress(monkeypatch, 3, request(run_dir, "yield"))
+    assert run(run_dir) == 0
+    assert [event["step"] for event in of_type(events(run_dir), "sample")] == [0, 0]
+    assert not list((run_dir / "samples").glob("step-00000003-*"))
+    assert (finished(run_dir)["status"], finished(run_dir)["step"]) == ("yielded", 3)
+    assert checkpoint_steps(run_dir) == [3]
+
+
+def test_only_the_sample_passes_read_the_commands_from_inside_the_denoiser(make_run, monkeypatch):
+    run_dir = make_run(training__max_steps=6, samples__every_steps=3)
+    protocol = importlib.import_module("engine.protocol")
+    phase, inside = ["none"], []
+    emit, poll = protocol.EventWriter.emit, protocol.Control.poll
+
+    def track(self, event_type, **fields):
+        if event_type == "phase":
+            phase[0] = fields["phase"]
+        return emit(self, event_type, **fields)
+
+    def spy(self, *args):
+        if args:
+            inside.append(phase[0])
+        return poll(self, *args)
+
+    monkeypatch.setattr(protocol.EventWriter, "emit", track)
+    monkeypatch.setattr(protocol.Control, "poll", spy)
+    assert run(run_dir) == 0
+    assert inside and set(inside) == {"sampling"}
