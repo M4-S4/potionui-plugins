@@ -306,14 +306,22 @@ def add_mode_to_manifest(text: str, mode: str) -> str:
     return text + f"modes:\n  - {mode}\n"
 
 
-def remove_mode_from_manifest(text: str, mode: str) -> str:
-    block = re.search(r"^modes:[ \t]*$((?:\n[ \t]+-[^\n]*)+)", text, re.MULTILINE)
+def _drop_list_item(text: str, key: str, item: str, drop_empty: bool) -> str:
+    block = re.search(rf"^{key}:[ \t]*$((?:\n[ \t]+-[^\n]*)+)", text, re.MULTILINE)
     if block:
-        kept = [line for line in block.group(1).strip("\n").splitlines() if re.sub(r"^[ \t]+-[ \t]*", "", line).strip().strip("\"'") != mode]
+        kept = [line for line in block.group(1).strip("\n").splitlines() if re.sub(r"^[ \t]+-[ \t]*", "", line).strip().strip("\"'") != item]
+        if not kept and drop_empty:
+            return text[: block.start()] + text[block.end() + 1:]
         replacement = ("\n" + "\n".join(kept)) if kept else ""
         return text[: block.start(1)] + replacement + text[block.end(1):]
-    flow = re.search(r"^modes:[ \t]*\[([^\]]*)\][ \t]*$", text, re.MULTILINE)
+    flow = re.search(rf"^{key}:[ \t]*\[([^\]]*)\][ \t]*$", text, re.MULTILINE)
     if flow:
-        items = [item.strip() for item in flow.group(1).split(",") if item.strip() and item.strip().strip("\"'") != mode]
-        return text[: flow.start()] + f"modes: [{', '.join(items)}]" + text[flow.end():]
+        items = [entry.strip() for entry in flow.group(1).split(",") if entry.strip() and entry.strip().strip("\"'") != item]
+        if not items and drop_empty:
+            return text[: flow.start()] + text[flow.end() + 1:]
+        return text[: flow.start()] + f"{key}: [{', '.join(items)}]" + text[flow.end():]
     return text
+
+
+def remove_mode_from_manifest(text: str, mode: str) -> str:
+    return _drop_list_item(_drop_list_item(text, "modes", mode, False), "modes_unvalidated", mode, True)

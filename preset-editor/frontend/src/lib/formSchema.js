@@ -47,6 +47,7 @@ export const fieldSchema = z.strictObject({
 	input: maybe(z.array(z.array(z.unknown()))),
 	container: optionalBoolean,
 	hidden_when_video_director: optionalBoolean,
+	display_only: z.optional(z.boolean()),
 	children: maybe(z.union([z.array(z.unknown()), z.string(), z.strictObject({ file: z.string().check(z.minLength(1)), vars: z.optional(z.nullable(z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])))) })]))
 });
 
