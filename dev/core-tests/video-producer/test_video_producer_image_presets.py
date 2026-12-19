@@ -72,20 +72,22 @@ def shipped(templates, monkeypatch):
     return SimpleNamespace(id="admin-1", account_type=AccountType.ADMIN)
 
 
-def test_the_shipped_image_presets_with_the_weights_of_the_test_machine_offer_three_models_and_say_why_the_others_cannot(shipped):
+def test_the_shipped_image_presets_with_the_weights_of_the_test_machine_offer_five_models_and_say_why_the_others_cannot(shipped):
     listed = keyframes.image_presets(shipped)
 
     assert [(preset.name, preset.mode, preset.max_images, preset.reason) for preset in listed if preset.usable] == [
-        ("Flux2", "img2img", 1, None),
+        ("Anima", "img2img", 1, None),
+        ("Flux2", "edit", 4, None),
         ("Qwen-Image", "img2img", 1, None),
         ("Qwen-Image-2.1", "combine", 10, None),
+        ("Z-Image", "img2img", 1, None),
     ]
     unusable = {preset.name: (preset.mode, preset.reason) for preset in listed if not preset.usable}
     assert unusable["FLUX 3 Klein (experimental)"] == ("edit", "missing_models")
     assert unusable["Flux1"] == ("img2img", "missing_models")
     assert unusable["Krea-2"] == ("edit", "missing_models")
-    for name in ("Anima", "MOSS-Image", "SDXL", "Z-Image"):
-        assert unusable[name] == (None, "no_image_mode"), name
+    assert unusable["MOSS-Image"] == ("img2img", "missing_models")
+    assert unusable["SDXL"] == (None, "no_image_mode")
     assert len(listed) == len(IMAGE_PRESETS)
 
 
@@ -93,6 +95,7 @@ def test_a_shipped_edit_preset_takes_several_pictures_and_an_image_to_image_one_
     by_name = {preset.name: preset for preset in keyframes.image_presets(shipped)}
 
     assert (by_name["Qwen-Image-2.1"].field, by_name["Qwen-Image-2.1"].max_images) == ("images", 10)
-    assert (by_name["Flux2"].field, by_name["Flux2"].max_images) == ("source_image", 1)
+    assert (by_name["Flux2"].field, by_name["Flux2"].max_images) == ("source_image", 4)
+    assert (by_name["Anima"].field, by_name["Anima"].max_images) == ("source_image", 1)
     assert by_name["FLUX 3 Klein (experimental)"].max_images == 10 and "diffusion_model" in by_name["FLUX 3 Klein (experimental)"].missing
     assert by_name["FLUX 3 Klein (experimental)"].output_sizes[:2] == ("1024x1024", "1152x896")

@@ -1705,7 +1705,7 @@ def test_the_shipped_wan_presets_keep_the_prompt_help_of_the_core_preset_and_off
         limits = {"default_duration": 5, "default_fps": shipped.fps, "max_duration": 5}
         assert director == {**source.vars["video_director"], "modes": {mode: {} for mode in shipped.wan_modes}, "limits": limits}, preset_id
         assert {key for key, value in director.items() if value != source.vars["video_director"].get(key)} == {"modes", "limits"}, preset_id
-        assert set(preset.vars) == set(own_vars), preset_id
+        assert set(preset.vars) == set(own_vars) | set(source.vars), preset_id
         assert {key: value for key, value in preset.vars.items() if key not in own_vars} == {
             key: value for key, value in source.vars.items() if key not in own_vars
         }
