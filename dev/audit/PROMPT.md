@@ -81,6 +81,8 @@ It only reads. It writes `preflight.json` and `preflight.html` and exits with 2 
 
 The operator installs the missing models through the instance's recipes, or decides to leave those cells out. Do not download models yourself. Run `check --pack` again after an installation.
 
+From pack 1.4.0 (core 0.4.0), every `refine_faces` cell names the MediaPipe face detector, and those of the video presets the hand detector too: a few MB each, but without them the cells are `model_missing`, since core 0.4.0 fails these modes when it finds no detector. Say so to the operator when they are missing.
+
 ### 5. Dry run
 
 ```bash

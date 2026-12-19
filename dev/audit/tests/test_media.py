@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from potion_audit.media import preview_encoder, probe_image, probe_video, video_encoders, write_preview
+from potion_audit.media import preview_encoder, probe_image, probe_vector, probe_video, video_encoders, write_preview
 
 
 def make_video(path, frames=12, fps=8, size=(96, 64), value=120):
@@ -81,3 +81,17 @@ def test_probe_image_reads_size_and_black(tmp_path):
     info = probe_image(tmp_path / "potion.png")
     assert (info["width"], info["height"], info["format"]) == (40, 30, "PNG")
     assert info["not_black"] is True
+
+
+def test_probe_vector_counts_the_shapes_of_an_svg(tmp_path):
+    path = tmp_path / "bottle.svg"
+    path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48" viewBox="0 0 64 48"><g><path d="M0 0L10 10"/><circle cx="5" cy="5" r="2"/></g><text>label</text></svg>', encoding="utf-8")
+    info = probe_vector(path)
+    assert (info["svg_valid"], info["shapes"], info["width"], info["height"], info["view_box"]) == (True, 2, "64", "48", "0 0 64 48")
+
+
+@pytest.mark.parametrize("content", ["<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0'>", "<html><path d='M0 0'/></html>"])
+def test_probe_vector_flags_a_file_that_is_not_an_svg(tmp_path, content):
+    path = tmp_path / "broken.svg"
+    path.write_text(content, encoding="utf-8")
+    assert probe_vector(path)["svg_valid"] is False
