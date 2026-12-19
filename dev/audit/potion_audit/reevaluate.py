@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
-from .media import probe_image, probe_video
+from .media import probe_image, probe_vector, probe_video
 from .pack import Pack, cell_checks
 from .plan import cell_folder
-from .run import CHECKS_VERSION, IMAGE_SUFFIXES, VIDEO_SUFFIXES, derive_run_stats, evaluate, evaluate_run_report
+from .run import CHECKS_VERSION, IMAGE_SUFFIXES, VECTOR_SUFFIXES, VIDEO_SUFFIXES, derive_run_stats, evaluate, evaluate_run_report
 
 REEVALUATED = "result.reevaluated.json"
 CHECKED_VERDICTS = {"PASS", "FAIL"}
@@ -37,6 +37,8 @@ def _reprobe(folder: Path, stored: list[dict]) -> tuple[list[dict], list[str]]:
             outputs.append({"file": output["file"], "kind": "video", **probe_video(path)})
         elif suffix in IMAGE_SUFFIXES:
             outputs.append({"file": output["file"], "kind": "image", **probe_image(path)})
+        elif suffix in VECTOR_SUFFIXES:
+            outputs.append({"file": output["file"], "kind": "vector", **probe_vector(path)})
         else:
             outputs.append({"file": output["file"], "kind": "other", "size": path.stat().st_size})
     return outputs, missing

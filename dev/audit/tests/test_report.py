@@ -231,6 +231,15 @@ def test_the_report_makes_a_thumbnail_and_a_reduced_copy_and_names_the_original_
     assert_self_contained(page, tmp_path / "report")
 
 
+def test_an_svg_output_is_shown_as_a_picture_of_its_copy(fake_api, tmp_path, case_file):
+    fake_api.outputs = {"1.svg": b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0L8 8"/></svg>'}
+    pack = load_pack(write_pack(tmp_path, case_file))
+    play(fake_api, pack, tmp_path / "out", "r1", machine="box")
+    page = write_report(load_set([tmp_path / "out" / "r1"]), tmp_path / "shared", log=quiet).read_text(encoding="utf-8")
+    assert '<img src="media/c-core_SDXL_txt2img/1.svg" alt="1.svg" loading="lazy">' in page
+    assert_self_contained(page, tmp_path / "shared")
+
+
 def test_a_shared_report_folder_holds_every_file_its_page_points_to(fake_api, tmp_path, case_file):
     fake_api.outputs = {"1.wav": b"RIFF" + bytes(64), "2.glb": b"glTF" + bytes(64)}
     pack = load_pack(write_pack(tmp_path, case_file))

@@ -1164,6 +1164,8 @@ def _item_html(item: dict) -> str:
         parts.append(f'<img src="{item["display"]}" alt="{escape(item["file"], quote=True)}" loading="lazy"><p class="small muted">{escape("Reduced copy of the " + _where(item))}.</p>')
     elif item.get("copy") and item["file"].lower().endswith(AUDIO):
         parts.append(f'<audio controls preload="none" src="{item["copy"]}"></audio><p class="small muted">Copy of the original <a href="{item["copy"]}">{escape(item["file"])}</a>.</p>')
+    elif item.get("copy") and item.get("kind") == "vector":
+        parts.append(f'<img src="{item["copy"]}" alt="{escape(item["file"], quote=True)}" loading="lazy"><p class="small muted">Copy of the original <a href="{item["copy"]}">{escape(item["file"])}</a>.</p>')
     elif item.get("copy") and item.get("kind") == "video":
         parts.append(f'<video controls preload="none" playsinline{poster} src="{item["copy"]}"></video><p class="small muted">Copy of the original <a href="{item["copy"]}">{escape(item["file"])}</a>.</p>')
     elif item.get("copy"):
