@@ -29,6 +29,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not tr
 | Recipe | Character, the only recipe in this version. |
 | Trigger word | 2 to 32 letters, digits, underscores or hyphens: the made-up word that calls the person in a prompt. |
 | Class word | One line of 1 to 40 characters, such as `woman`, `man` or `person`. |
+| Consent | A box to tick: the person shown in the images agreed to have a LoRA trained on their likeness. The page does not create a dataset without it. |
 | Images | 200 at most, PNG, JPEG or WebP, from your Library, your History or your Kits, or uploaded from your computer into your Library. |
 | Caption | 2000 characters at most, plus up to three variants of the same length. |
 
