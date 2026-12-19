@@ -21,6 +21,7 @@ STEPS = 2
 OPTIONS = {"max_steps": STEPS, "checkpoint_every": STEPS, "sample_every": 0, "resolution": 512, "rank": 4, "alpha": 4.0}
 TYPES = {"denoiser": "diffusion_model", "text_encoder": "text_encoder", "vae": "vae"}
 SHAS = {role: letter * 64 for role, letter in zip(TYPES, "abc")}
+FREE_MIB = 12000
 
 
 def noise_image(path, seed):
@@ -71,9 +72,10 @@ def catalogue(tmp_path, vae_file, monkeypatch):
 def server(world, plugin, catalogue, caption_encoder, monkeypatch):
     from src.plugin_api import media
 
-    modules = SimpleNamespace(**{name: importlib.import_module(f"backend.{name}") for name in ("planning", "run_config", "runs", "settings")})
+    modules = SimpleNamespace(**{name: importlib.import_module(f"backend.{name}") for name in ("gpu_guard", "planning", "run_config", "runs", "settings")})
     defaults = {entry["name"]: entry.get("default") for entry in yaml.safe_load((PLUGIN_ROOT / "manifest.yml").read_text(encoding="utf-8"))["settings"]}
     monkeypatch.setattr(modules.settings, "get_setting", defaults.__getitem__)
+    monkeypatch.setattr(modules.gpu_guard, "free_mib", lambda: FREE_MIB)
     monkeypatch.setattr(media, "embed_images", distinct_vectors)
     monkeypatch.setattr(media, "detect_faces", one_face_each)
     monkeypatch.setattr(importlib.import_module("engine.families.moss_image_io"), "load_text_encoder", lambda path: caption_encoder)

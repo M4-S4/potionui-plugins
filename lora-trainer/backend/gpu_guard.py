@@ -75,6 +75,14 @@ def free_mib():
     return int(min(readings) * MIB_PER_GB) if readings else None
 
 
+def has_card() -> bool:
+    try:
+        return free_mib() is not None
+    except Exception:
+        LOGGER.exception("The backends could not be listed, the graphics card is taken as present")
+        return True
+
+
 def admit(run):
     _models().invalidate()
     findings = preflight.check_vram(free_mib(), needed_mib(run))

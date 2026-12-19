@@ -136,6 +136,23 @@ def test_a_core_version_not_validated_blocks_unless_an_administrator_forced_it(w
     assert preflight(world, version="9.9.9")["can_launch"] is True
 
 
+def test_a_server_without_a_graphics_card_blocks_the_launch(world, monkeypatch):
+    world.fill()
+    monkeypatch.setattr(gpu_guard, "free_mib", lambda: None)
+
+    result = preflight(world)
+
+    assert blocking(result) == {("no_gpu", None)}
+    assert result["can_launch"] is False
+
+
+def test_too_little_free_graphics_memory_is_left_to_the_launch_and_does_not_block_the_check(world, monkeypatch):
+    world.fill()
+    monkeypatch.setattr(gpu_guard, "free_mib", lambda: 1)
+
+    assert preflight(world)["can_launch"] is True
+
+
 def test_not_enough_free_disk_blocks_the_launch(world, monkeypatch):
     world.fill()
     monkeypatch.setattr(disk, "free_bytes", lambda path: 1)

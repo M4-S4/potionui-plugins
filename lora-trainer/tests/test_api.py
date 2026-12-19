@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend import PLUGIN_ID, PLUGIN_VERSION
+from backend import PLUGIN_ID, PLUGIN_VERSION, gpu_guard
 from backend.api import router
 from src.plugin_api import AccountType, User, get_current_active_user
 
@@ -37,7 +37,9 @@ def instance(monkeypatch):
     memberships = {}
     store_settings(monkeypatch, rows)
     monkeypatch.setattr(src.plugin_api.groups, "get_user_groups", lambda user_id: [{"id": group_id} for group_id in memberships.get(user_id, [])])
-    return SimpleNamespace(settings=rows, memberships=memberships)
+    card = SimpleNamespace(free_mib=11000)
+    monkeypatch.setattr(gpu_guard, "free_mib", lambda: card.free_mib)
+    return SimpleNamespace(settings=rows, memberships=memberships, card=card)
 
 
 def status(core_version, caller):
@@ -63,6 +65,31 @@ def test_the_status_names_the_plugin_and_opens_training_on_a_validated_core(inst
             "training": {"available": True, "reason": "", "families": [FAMILY]},
         },
     }
+
+
+@pytest.mark.parametrize("forced", ["false", "true"])
+def test_the_status_closes_training_on_a_server_without_a_graphics_card_and_says_so(instance, forced):
+    instance.settings[FORCE] = forced
+    instance.card.free_mib = None
+
+    training = status(VALIDATED, user("admin-1", admin=True)).json()["data"]["training"]
+
+    assert training == {"available": False, "reason": "This server has no graphics card that training can use.", "families": []}
+
+
+def test_a_card_with_little_free_memory_still_leaves_training_available(instance):
+    instance.card.free_mib = 1
+
+    assert status(VALIDATED, user("admin-1", admin=True)).json()["data"]["training"]["available"] is True
+
+
+def test_the_status_keeps_training_available_when_the_backends_cannot_be_listed(instance, monkeypatch):
+    def broken():
+        raise RuntimeError("no container")
+
+    monkeypatch.setattr(gpu_guard, "free_mib", broken)
+
+    assert status(VALIDATED, user("admin-1", admin=True)).json()["data"]["training"]["available"] is True
 
 
 def test_the_status_gives_the_reason_when_the_core_version_was_not_validated(instance):

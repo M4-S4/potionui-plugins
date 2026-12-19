@@ -87,6 +87,7 @@ def _plan(user, app, dataset_id, request):
     findings = [
         *checks.check_core(compat.core_version(app), settings.force_unvalidated_core()),
         *checks.check_family(family, compat.training_status(app)),
+        *checks.check_gpu(gpu_guard.free_mib()),
         *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), found[weights.DENOISER]["path"]),
         *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options))),
     ]

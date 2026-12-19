@@ -60,10 +60,13 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | Not enough disk space | Blocking | Less free disk than the run needs. |
 | Over the disk quota | Blocking | The run would bring LoRA Trainer over its quota. |
 | No graphics card | Blocking | The server has no graphics card that training can use. |
-| Not enough graphics memory | Blocking | Less than 11 000 MiB free on the graphics card. |
 | Version not tested | Blocking | The PotionUI version is not one the model family was tested on, and the admin setting is off. |
 
 Each finding on an image shows the image, with **Exclude** and **Remove**.
+
+The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than 11 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
+
+On a server without a graphics card that training can use, the page says "This server has no graphics card that training can use" instead of "Training is available on this server", and the Check blocks with the same words.
 
 ## Options of a run
 

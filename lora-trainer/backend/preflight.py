@@ -13,6 +13,7 @@ WARNING = "warning"
 SHARPNESS_AREA = 512 * 512
 GIGABYTE = 10**9
 LOW_AREA_SHARE = Fraction(9, 10)
+NO_GPU = "This server has no graphics card that training can use."
 
 
 @dataclass(frozen=True)
@@ -241,9 +242,13 @@ def check_quota(used_bytes: int, needed_bytes: int, quota_gb: float) -> List[Fin
     )]
 
 
+def check_gpu(free_mib: Optional[int]) -> List[Finding]:
+    return [Finding("no_gpu", BLOCKING, NO_GPU)] if free_mib is None else []
+
+
 def check_vram(free_mib: Optional[int], needed_mib: int) -> List[Finding]:
     if free_mib is None:
-        return [Finding("no_gpu", BLOCKING, "This server has no graphics card that training can use.")]
+        return check_gpu(free_mib)
     if free_mib >= needed_mib:
         return []
     return [Finding(
