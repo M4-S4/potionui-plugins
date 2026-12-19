@@ -1,8 +1,14 @@
 import json
 import math
+import statistics
 from types import SimpleNamespace
 
 from . import dataset_versions, monitor, run_config, runs
+
+SCORE = "score"
+PRIOR_SPREAD = 0.044
+MEASURED_SPREAD_FROM = 5
+CONFIDENCE = 1.96
 
 
 def _engine():
@@ -51,23 +57,40 @@ def stem(row):
 
 
 def samples(run, row):
-    engine = _engine()
-    prefix = f"{stem(row)}-"
-    suffix = engine.loop.PNG_SUFFIX
+    loop = _engine().loop
+    name = stem(row)
     seeds = run["config"]["samples"]["seeds"]
-    listed = []
-    for path in samples_folder(run["id"]).glob(f"{prefix}*{suffix}"):
-        index = path.name[len(prefix):-len(suffix)]
-        if index.isascii() and index.isdigit() and int(index) < len(seeds):
-            listed.append({"path": f"{engine.loop.SAMPLES_DIR}/{path.name}", "prompt_index": int(index), "seed": seeds[int(index)]})
-    return sorted(listed, key=lambda sample: sample["prompt_index"])
+    labels = sorted(
+        label for label in (loop.sample_label(path.name, name) for path in samples_folder(run["id"]).glob(f"{name}-*{loop.PNG_SUFFIX}"))
+        if label is not None
+    )
+    return [
+        {"path": f"{loop.SAMPLES_DIR}/{name}-{label}{loop.PNG_SUFFIX}", "prompt_index": label % len(seeds), "seed": loop.sample_seed(seeds, label)}
+        for label in labels
+    ]
 
 
-def _similarity(vectors, reference):
-    units = [unit for unit in map(_unit, vectors) if unit is not None]
-    if not units:
+def _cosine(vector, reference):
+    unit = _unit(vector) if vector else None
+    return None if unit is None else sum(left * right for left, right in zip(unit, reference))
+
+
+def _mean(values):
+    found = [value for value in values if value is not None]
+    return sum(found) / len(found) if found else None
+
+
+def margin(scores):
+    found = [score for score in scores if isinstance(score, (int, float))]
+    if not found:
         return None
-    return sum(sum(left * right for left, right in zip(unit, reference)) for unit in units) / len(units)
+    spread = statistics.stdev(found) if len(found) >= MEASURED_SPREAD_FROM else PRIOR_SPREAD
+    return CONFIDENCE * spread / math.sqrt(len(found))
+
+
+def scored_samples(run, row):
+    stored = {sample["path"]: sample.get(SCORE) for sample in runs.samples_of(row) or []}
+    return [{**sample, SCORE: stored.get(sample["path"])} for sample in samples(run, row)]
 
 
 def score(run_id, detect_faces, embed_faces):
@@ -81,6 +104,6 @@ def score(run_id, detect_faces, embed_faces):
     folder = monitor.folder(run_id)
     found = dict(zip(files, _vectors([folder / path for path in files], detect_faces, embed_faces)))
     for row in pending:
-        vectors = [found[sample["path"]] for sample in listed[row["id"]] if found.get(sample["path"])]
-        runs.score_checkpoint(row["id"], listed[row["id"]], _similarity(vectors, reference))
+        scored = [{**sample, SCORE: _cosine(found.get(sample["path"]), reference)} for sample in listed[row["id"]]]
+        runs.score_checkpoint(row["id"], scored, _mean(sample[SCORE] for sample in scored))
     return runs.checkpoints_of(run_id)

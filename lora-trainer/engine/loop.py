@@ -49,6 +49,8 @@ ENDINGS = {STOP: STOPPED, YIELD: YIELDED}
 NOTHING_TO_SAVE = "no training step was made since the last checkpoint, so no checkpoint was written"
 PROMPT = "prompt"
 FREE_LABEL = "free"
+SEED_STRIDE = 1000003
+SEED_LIMIT = 2**63
 CHECKPOINT_EVERY = "checkpoint_every"
 SAMPLE_EVERY = "sample_every"
 PERIODS_REFUSED = "the new periods were refused: checkpoints need a whole number of steps from 1, samples from 0"
@@ -507,14 +509,17 @@ class Run:
         self.events.emit("checkpoint", step=self.step, path=relative)
         return True
 
-    def render_samples(self, prompt=None):
+    def render_samples(self, prompt=None, extra=0):
         self.enter("sampling")
         samples = self.config.samples
         side = sample_side(self.config.buckets)
         directory = self.run_dir / SAMPLES_DIR
         directory.mkdir(exist_ok=True)
         if prompt is None:
-            jobs = [(index, text, seed, {"prompt_index": index}) for index, (text, seed) in enumerate(zip(samples.prompts, samples.seeds))]
+            count = len(samples.prompts)
+            first = next_label(directory, self.sample_stem(), count) if extra else 0
+            labels = range(first, first + extra) if extra else range(count)
+            jobs = [(label, samples.prompts[label % count], sample_seed(samples.seeds, label), {"prompt_index": label % count}) for label in labels]
         else:
             self.encode_prompt(prompt)
             jobs = [(self.free_label(directory), prompt, samples.seeds[0], {PROMPT: prompt})]
@@ -560,8 +565,9 @@ class Run:
             self.vae = self.adapter.move(self.adapter.load_vae(self.config.weights.vae.path), CPU)
 
 class Render(Run):
-    def __init__(self, run_dir, checkpoint_path):
+    def __init__(self, run_dir, checkpoint_path, extra=0):
         self.checkpoint_dir = run_dir / checkpoint_path
+        self.extra = extra
         super().__init__(run_dir, render_dir(run_dir, checkpoint_path))
 
     def sample_stem(self):
@@ -582,7 +588,7 @@ class Render(Run):
         self.beating.start()
         self.cache_texts()
         self.load_lora_module(lora_state)
-        self.render_samples()
+        self.render_samples(extra=self.extra)
         return DONE
 
     def load_lora_module(self, lora_state):
@@ -592,6 +598,23 @@ class Render(Run):
         self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
         self.injection.load_state_dict(lora_state)
         self.module = module
+
+
+def sample_seed(seeds, label):
+    return (seeds[label % len(seeds)] + SEED_STRIDE * (label // len(seeds))) % SEED_LIMIT
+
+
+def sample_label(name, stem):
+    prefix = f"{stem}-"
+    if not (name.startswith(prefix) and name.endswith(PNG_SUFFIX)):
+        return None
+    label = name[len(prefix):-len(PNG_SUFFIX)]
+    return int(label) if label.isascii() and label.isdigit() else None
+
+
+def next_label(directory, stem, count):
+    labels = [sample_label(path.name, stem) for path in Path(directory).glob(f"{stem}-*{PNG_SUFFIX}")]
+    return max([count - 1, *(label for label in labels if label is not None)]) + 1
 
 
 def render_dir(run_dir, checkpoint_path):
@@ -614,13 +637,13 @@ def log_file(run_dir):
         handler.close()
 
 
-def main(run_dir, render=None):
+def main(run_dir, render=None, extra=0):
     run_dir = Path(run_dir)
     try:
         if render is None:
             with log_file(run_dir):
                 return Run(run_dir).main()
-        job = Render(run_dir, render)
+        job = Render(run_dir, render, extra)
         with log_file(job.state_dir):
             return job.main()
     except Exception:

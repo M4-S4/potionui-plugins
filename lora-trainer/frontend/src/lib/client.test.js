@@ -47,6 +47,7 @@ import {
 	startLoadTest,
 	mergeCheckpoints,
 	drawSamples,
+	refineScore,
 	stopRun,
 	uploadToLibrary
 } from './client.js';
@@ -107,6 +108,7 @@ const ROUTES = [
 	['exportRun', () => exportRun, ['r?1', 'c1', 'Ann v2'], 'plugin', 'POST', '/runs/r%3F1/export', { checkpoint_id: 'c1', name: 'Ann v2' }],
 	['mergeCheckpoints', () => mergeCheckpoints, ['r/1', ['c1', 'c2']], 'plugin', 'POST', '/runs/r%2F1/merges', { checkpoint_ids: ['c1', 'c2'] }],
 	['drawSamples', () => drawSamples, ['r/1', 'c/2'], 'plugin', 'POST', '/runs/r%2F1/checkpoints/c%2F2/samples', undefined],
+	['refineScore', () => refineScore, ['r/1', 'c/2'], 'plugin', 'POST', '/runs/r%2F1/checkpoints/c%2F2/samples', { refine: true }],
 	['startLoadTest', () => startLoadTest, ['r#1'], 'plugin', 'POST', '/runs/r%231/load-test', undefined],
 	['getPurge', () => getPurge, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/purge', undefined],
 	['getCache', () => getCache, [], 'plugin', 'GET', '/cache', undefined],
@@ -148,6 +150,15 @@ test('a refusal of the plugin keeps its code, its message and the status', async
 	const result = await createDataset(api, {});
 
 	assert.deepEqual(result, { ok: false, error: { code: 'name_taken', message: 'You already have a dataset with this name', status: 409 } });
+});
+
+test('refining the score of a checkpoint without samples gives the refusal of the server', async () => {
+	const message = 'Draw the samples of this checkpoint before refining its score.';
+	const api = fakeApi(() => reply({ detail: { success: false, error: 'no_samples_yet', message } }, 409));
+
+	const result = await refineScore(api, 'r1', 'c1');
+
+	assert.deepEqual(result, { ok: false, error: { code: 'no_samples_yet', message, status: 409 } });
 });
 
 test('an error envelope of the core, outside detail, is read the same way', () => {

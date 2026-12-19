@@ -3,10 +3,12 @@ import threading
 from dataclasses import dataclass
 from types import SimpleNamespace
 
-from . import access, datasets, launcher, merge, runs
+from . import access, datasets, identity, launcher, merge, runs
 from .errors import Conflict, Forbidden, NotFound
 
 RENDER_OPTION = "--render"
+EXTRA_OPTION = "--extra"
+REFINE_IMAGES = 8
 LOCK = threading.Lock()
 JOBS = {}
 STOP_GRACE = 5.0
@@ -19,6 +21,7 @@ TRAINING = ("training_running", "A training run holds the graphics card. Draw sa
 CARD_BUSY = ("card_busy", "A generation is using the graphics card. Try again once it has finished.")
 NOT_FINISHED = ("run_not_selecting", "Only a run that finished training and is not being exported can draw samples.")
 NOT_OF_RUN = ("checkpoint_not_found", "This checkpoint does not belong to this run.")
+NO_SAMPLES = ("no_samples_yet", "This checkpoint has no samples yet. Draw its samples before refining its score.")
 FILE_MISSING = ("checkpoint_file_missing", "The file of this checkpoint is no longer there.")
 LAUNCH_FAILED = ("render_not_started", "The engine could not be started to draw the samples.")
 ENDED = "The engine stopped before the samples were drawn."
@@ -30,6 +33,7 @@ class Job:
     engine: object
     checkpoint_id: str
     folder: str
+    refine: bool = False
     status: str = RUNNING
     message: str = ""
 
@@ -78,7 +82,7 @@ def _admit(run, now):
         raise Conflict(*refusal)
 
 
-def start(user, run_id, checkpoint_id, now):
+def start(user, run_id, checkpoint_id, now, refine=False):
     run = runs.get(user, run_id)
     if not access.can_train(user):
         raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
@@ -86,6 +90,8 @@ def start(user, run_id, checkpoint_id, now):
         if run["state"] not in runs.EXPORTABLE:
             raise Conflict(*NOT_FINISHED)
         row = _row(run_id, checkpoint_id)
+        if refine and not identity.samples(run, row):
+            raise Conflict(*NO_SAMPLES)
         if any(job.status == RUNNING for job in JOBS.values()):
             raise Conflict(*BUSY)
         _admit(run, now)
@@ -94,11 +100,12 @@ def start(user, run_id, checkpoint_id, now):
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir(parents=True)
         try:
-            engine = launcher.start(_monitor().folder(run_id), options=(RENDER_OPTION, row["path"]), output_dir=directory)
+            extra = (EXTRA_OPTION, str(REFINE_IMAGES)) if refine else ()
+            engine = launcher.start(_monitor().folder(run_id), options=(RENDER_OPTION, row["path"], *extra), output_dir=directory)
         except Exception:
             _monitor().LOGGER.exception("The engine could not be started to draw the samples of run %s", run_id)
             raise Conflict(*LAUNCH_FAILED) from None
-        JOBS[run_id] = Job(engine, row["id"], folder)
+        JOBS[run_id] = Job(engine, row["id"], folder, refine)
     return state(run_id)
 
 
@@ -130,7 +137,7 @@ def state(run_id):
                 _settle(run_id, job, DONE if ended == DONE else FAILED, "" if ended == DONE else error or ENDED)
             elif not launcher.alive(job.engine):
                 _settle(run_id, job, FAILED, ENDED)
-        return {"checkpoint_id": job.checkpoint_id, "status": job.status, "done": done, "total": total, "message": job.message}
+        return {"checkpoint_id": job.checkpoint_id, "refine": job.refine, "status": job.status, "done": done, "total": total, "message": job.message}
 
 
 def evict(grace=STOP_GRACE):

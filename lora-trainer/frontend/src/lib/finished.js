@@ -1,12 +1,11 @@
 import { recipeLabel } from './datasetForm.js';
 import { serverTime } from './format.js';
-import { resultGrid } from './result.js';
+import { HIGHEST_SUFFIX, NO_SCORE, resultGrid } from './result.js';
 
 export const HOME_CHECKPOINTS = 5;
 const DONE = 'done';
 const SELECTING = 'selecting';
 const BADGES = { [SELECTING]: 'To export', exporting: 'Exporting', [DONE]: 'Exported' };
-const NO_SCORE = 'no score';
 const HIGHEST = 'Highest score';
 const NO_DATASET = 'Dataset deleted';
 
@@ -41,7 +40,7 @@ export function homeCheckpoints(result) {
 	return {
 		rows: rows.slice(0, HOME_CHECKPOINTS).map((row) => ({
 			id: row.id,
-			title: row.merged ? 'Merged' : `Step ${row.step}`,
+			title: row.label,
 			detail: row.merged || (row.best ? HIGHEST : ''),
 			score: row.score || NO_SCORE,
 			width: row.score ? Math.round(Number(row.score) * 100) : 0,
@@ -56,8 +55,7 @@ export function previewRow(result, chosenId) {
 	const chosen = rows.find((row) => row.id === chosenId);
 	const shown = chosen ?? rows.find((row) => row.best) ?? rows.find((row) => !row.merged);
 	if (!shown) return null;
-	const title = shown.merged ? 'Merged' : `Step ${shown.step}`;
-	return { title: !chosen && shown.best ? `${title} (highest score)` : title, cells: shown.cells, merged: Boolean(shown.merged) };
+	return { title: !chosen && shown.best ? `${shown.label}${HIGHEST_SUFFIX}` : shown.label, cells: shown.cells, merged: Boolean(shown.merged) };
 }
 
 export function showAllLabel(more) {

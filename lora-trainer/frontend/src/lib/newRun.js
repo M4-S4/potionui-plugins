@@ -118,6 +118,7 @@ function timeLine(needs, steps) {
 }
 
 const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
+const AT_MOST_STEPS = 'At most the number of steps.';
 
 export function fitToSteps(form) {
 	const steps = form.max_steps;
@@ -128,6 +129,11 @@ export function fitToSteps(form) {
 
 export function loweredNotes(lowered, form) {
 	return lowered.filter((name) => Number(form[name]) === Number(form.max_steps));
+}
+
+export function boundNote(name, lowered, form) {
+	if (!BOUNDED_BY_STEPS.includes(name)) return '';
+	return loweredNotes(lowered, form).includes(name) ? `Lowered to ${form.max_steps}, the number of steps.` : AT_MOST_STEPS;
 }
 
 export function needLines(needs, freeMib, steps) {

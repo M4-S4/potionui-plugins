@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -346,4 +346,15 @@ test('a lowered note stays only while the field still holds the step count', () 
 	assert.deepEqual(loweredNotes(['sample_every'], { ...form, sample_every: '60' }), ['sample_every']);
 	assert.deepEqual(loweredNotes(['sample_every'], { ...form, max_steps: 80 }), []);
 	assert.deepEqual(loweredNotes([], form), []);
+});
+
+test('the fields bounded by the step count always have a note line, so lowering one does not move the form', () => {
+	const form = { ...SETTLED, max_steps: 60, warmup_steps: 60, checkpoint_every: 20, sample_every: 60 };
+	const lowered = ['warmup_steps', 'checkpoint_every', 'sample_every', 'seed'];
+
+	assert.equal(boundNote('warmup_steps', lowered, form), 'Lowered to 60, the number of steps.');
+	assert.equal(boundNote('sample_every', lowered, form), 'Lowered to 60, the number of steps.');
+	assert.equal(boundNote('checkpoint_every', lowered, form), 'At most the number of steps.');
+	assert.equal(boundNote('sample_every', [], form), 'At most the number of steps.');
+	for (const name of ['seed', 'max_steps', 'rank']) assert.equal(boundNote(name, lowered, { ...form, seed: 60, rank: 60 }), '', name);
 });

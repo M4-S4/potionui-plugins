@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	anotherExportNote,
+	checkpointPanel,
+	exportTitle,
+	mergeLabel,
+	nameHint,
+	scoreBar,
 	drawReady,
 	mergeReady,
 	renderFinished,
@@ -296,13 +301,26 @@ test('samples can be drawn for a checkpoint still on disk that has none, one dra
 	assert.equal(drawReady({ ...run, state: 'exporting' }, 'm1'), false);
 });
 
-test('a drawing in progress is followed with its count, and an ended one says only why it failed', () => {
-	assert.deepEqual(renderState(null), { live: false, text: '', failed: false });
-	assert.deepEqual(renderState(drawing()), { live: true, text: 'Drawing the samples…', failed: false });
-	assert.deepEqual(renderState(drawing({ done: 1, total: 2 })), { live: true, text: 'Drawing the samples 1 / 2…', failed: false });
-	assert.deepEqual(renderState(drawing({ status: 'done', done: 2, total: 2 })), { live: false, text: '', failed: false });
-	assert.deepEqual(renderState(drawing({ status: 'stopped', message: 'A generation needed the card.' })), { live: false, text: 'A generation needed the card.', failed: true });
-	assert.deepEqual(renderState(drawing({ status: 'failed' })), { live: false, text: 'The samples could not be drawn.', failed: true });
+test('a drawing in progress is followed with the image being drawn, and an ended one says only why it failed', () => {
+	const idle = { live: false, text: '', failed: false, refine: false, progress: null };
+	assert.deepEqual(renderState(null), idle);
+	assert.deepEqual(renderState(drawing()), { live: true, text: 'Drawing the samples…', failed: false, refine: false, progress: null });
+	assert.deepEqual(renderState(drawing({ done: 0, total: 2 })), { live: true, text: 'Drawing the samples · image 1 of 2', failed: false, refine: false, progress: 0 });
+	assert.deepEqual(renderState(drawing({ done: 1, total: 2 })), { live: true, text: 'Drawing the samples · image 2 of 2', failed: false, refine: false, progress: 50 });
+	assert.deepEqual(renderState(drawing({ done: 2, total: 2 })), { live: true, text: 'Drawing the samples · image 2 of 2', failed: false, refine: false, progress: 100 });
+	assert.deepEqual(renderState(drawing({ done: null, total: 2 })), { live: true, text: 'Drawing the samples…', failed: false, refine: false, progress: null });
+	assert.deepEqual(renderState(drawing({ done: 1, total: 0 })), { live: true, text: 'Drawing the samples…', failed: false, refine: false, progress: null });
+	assert.deepEqual(renderState(drawing({ status: 'done', done: 2, total: 2 })), { ...idle });
+	assert.deepEqual(renderState(drawing({ status: 'stopped', message: 'A generation needed the card.' })), { ...idle, text: 'A generation needed the card.', failed: true });
+	assert.deepEqual(renderState(drawing({ status: 'failed' })), { ...idle, text: 'The samples could not be drawn.', failed: true });
+});
+
+test('a refinement of the score is told as such while it runs and when it fails', () => {
+	assert.deepEqual(renderState(drawing({ refine: true, done: 2, total: 8 })), { live: true, text: 'Refining the score · image 3 of 8', failed: false, refine: true, progress: 25 });
+	assert.deepEqual(renderState(drawing({ refine: true })), { live: true, text: 'Refining the score…', failed: false, refine: true, progress: null });
+	assert.deepEqual(renderState(drawing({ refine: true, status: 'failed' })), { live: false, text: 'The score could not be refined.', failed: true, refine: true, progress: null });
+	assert.deepEqual(renderState(drawing({ refine: true, status: 'done' })), { live: false, text: '', failed: false, refine: true, progress: null });
+	assert.equal(renderState(drawing({ refine: 'true', done: 0, total: 2 })).text, 'Drawing the samples · image 1 of 2');
 });
 
 test('the scores are computed again only when the drawing followed on the page has just finished', () => {
@@ -311,4 +329,206 @@ test('the scores are computed again only when the drawing followed on the page h
 	assert.equal(renderFinished(drawing(), drawing({ status: 'failed' })), false);
 	assert.equal(renderFinished(drawing(), drawing({ status: 'done', checkpoint_id: 'c1' })), false);
 	assert.equal(renderFinished(null, drawing({ status: 'done' })), false);
+});
+
+const scored = (path, prompt_index, score) => ({ path, prompt_index, seed: 1, score });
+
+test('the score bar fills up to the score on a scale of 0 to 1, with its margin as a band around it', () => {
+	assert.deepEqual(scoreBar(0.6, 0.05), { fill: 60, band: { left: 55, width: 10 } });
+	assert.deepEqual(scoreBar(0.625, 0.031), { fill: 62.5, band: { left: 59.4, width: 6.2 } });
+	assert.deepEqual(scoreBar(0.4, null), { fill: 40, band: null });
+	assert.deepEqual(scoreBar(0.4, 0), { fill: 40, band: null });
+	assert.deepEqual(scoreBar(0.4, -0.1), { fill: 40, band: null });
+	assert.deepEqual(scoreBar(0.4, '0.1'), { fill: 40, band: null });
+	for (const score of [null, '0.5', Number.NaN]) assert.equal(scoreBar(score, 0.1), null, String(score));
+});
+
+test('the score bar and its band stay inside the scale', () => {
+	assert.deepEqual(scoreBar(0.97, 0.05), { fill: 97, band: { left: 92, width: 8 } });
+	assert.deepEqual(scoreBar(0.02, 0.05), { fill: 2, band: { left: 0, width: 7 } });
+	assert.deepEqual(scoreBar(-0.2, 0.05), { fill: 0, band: { left: 0, width: 0 } });
+	assert.deepEqual(scoreBar(1.4, 0.05), { fill: 100, band: { left: 100, width: 0 } });
+});
+
+test('each row of the list names its checkpoint, its score with its margin, and its bar', () => {
+	const run = answer([
+		checkpoint('c1', 100, { identity_score: 0.6, identity_margin: 0.05 }),
+		checkpoint('c2', 200, { identity_score: 0.4, identity_margin: null }),
+		merged('m1', [100, 200], { identity_score: 0.5, identity_margin: 0.034 }),
+		checkpoint('c3', 300)
+	]);
+
+	assert.deepEqual(
+		resultGrid(run).rows.map((row) => [row.id, row.label, row.score, row.margin, row.bar]),
+		[
+			['m1', 'Merged', '0.50', '± 0.03', { fill: 50, band: { left: 46.6, width: 6.8 } }],
+			['c3', 'Step 300', '', '', null],
+			['c2', 'Step 200', '0.40', '', { fill: 40, band: null }],
+			['c1', 'Step 100', '0.60', '± 0.05', { fill: 60, band: { left: 55, width: 10 } }]
+		]
+	);
+	assert.equal(resultGrid(answer([checkpoint('c1', 100, { identity_margin: 0.05 })])).rows[0].margin, '');
+	assert.equal(resultGrid(answer([checkpoint('c1', 100, { identity_score: 0.5, identity_margin: 0 })])).rows[0].margin, '');
+	assert.equal(resultGrid(answer([checkpoint('c1', 100, { identity_score: 0.5, identity_margin: 0.1 })])).rows[0].margin, '± 0.10');
+});
+
+test('the detail line of a row tells what the checkpoint is and how many images it has', () => {
+	const run = answer(
+		[
+			checkpoint('c1', 100, { identity_score: 0.6, samples: [listed(100, 0), listed(100, 1), listed(100, 0)] }),
+			checkpoint('c2', 200, { identity_score: 0.4, samples: [listed(200, 0)] }),
+			checkpoint('c3', 300, { exportable: false }),
+			merged('m1', [100, 200], { samples: [] })
+		],
+		{ state: 'done', chosen_checkpoint_id: 'c2' }
+	);
+
+	assert.deepEqual(
+		resultGrid(run).rows.map((row) => [row.id, row.images, row.detail]),
+		[
+			['m1', 0, [{ text: 'Mean of steps 100, 200', tone: 'muted' }, { text: 'No samples', tone: 'muted' }]],
+			['c3', 0, [{ text: 'Removed by the cleanup', tone: 'subtle' }, { text: 'No samples', tone: 'muted' }]],
+			['c2', 1, [{ text: 'Exported', tone: 'accent' }, { text: '1 image', tone: 'muted' }]],
+			['c1', 3, [{ text: 'Highest score', tone: 'success' }, { text: '3 images', tone: 'muted' }]]
+		]
+	);
+});
+
+test('the row of the checkpoint being drawn says so, only while the drawing runs', () => {
+	const steps = [checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200)];
+	const details = (render) => resultGrid(answer(steps, { render })).rows.map((row) => row.detail.map((badge) => badge.text));
+
+	assert.deepEqual(details(drawing({ checkpoint_id: 'c2' })), [['Drawing the samples', 'No samples'], ['1 image']]);
+	assert.deepEqual(details(drawing({ checkpoint_id: 'c1', refine: true })), [['No samples'], ['Refining the score', '1 image']]);
+	assert.deepEqual(details(drawing({ checkpoint_id: 'c1', refine: true, status: 'done' })), [['No samples'], ['1 image']]);
+	assert.deepEqual(details(drawing({ checkpoint_id: 'c1', refine: 'true' })), [['No samples'], ['Drawing the samples', '1 image']]);
+	assert.deepEqual(details(null), [['No samples'], ['1 image']]);
+});
+
+test('every listed sample of a checkpoint is shown, refined ones included, with its prompt and its score', () => {
+	const samples = [
+		scored('samples/000100-0.png', 0, 0.71234),
+		scored('samples/000100-1.png', 1, null),
+		scored('samples/000100-0-r1.png', 0, 0.5),
+		scored('', 1, 0.3),
+		null,
+		{ path: 'samples/odd.png', prompt_index: '1', score: '0.4' }
+	];
+
+	const [row] = resultGrid(answer([checkpoint('c1', 100, { samples })])).rows;
+
+	assert.deepEqual(row.samples, [
+		{ name: '000100-0.png', caption: 'Prompt 1 · 0.71' },
+		{ name: '000100-1.png', caption: 'Prompt 2' },
+		{ name: '000100-0-r1.png', caption: 'Prompt 1 · 0.50' },
+		{ name: 'odd.png', caption: '' }
+	]);
+	assert.equal(row.images, 6);
+	assert.deepEqual(row.cells, ['000100-0.png', '000100-1.png', null]);
+});
+
+test('a checkpoint still on disk with samples can have its score refined, one without can have them drawn', () => {
+	const run = answer([checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200), checkpoint('c3', 300, { exportable: false, samples: [listed(300, 0)] })]);
+
+	assert.deepEqual(resultGrid(run).rows.map((row) => [row.id, row.drawable, row.refinable]), [['c3', false, false], ['c2', true, false], ['c1', false, true]]);
+});
+
+test('the panel shows the picked checkpoint, else the highest score, else the newest step', () => {
+	const steps = [
+		checkpoint('c1', 100, { identity_score: 0.7, samples: [scored('samples/a.png', 0, 0.7)] }),
+		checkpoint('c2', 200, { identity_score: 0.3 }),
+		merged('m1', [100, 200])
+	];
+	const run = answer(steps);
+
+	assert.equal(checkpointPanel(run, null).id, 'c1');
+	assert.equal(checkpointPanel(run, null).title, 'Step 100 (highest score)');
+	assert.equal(checkpointPanel(run, 'gone').title, 'Step 100 (highest score)');
+	assert.equal(checkpointPanel(run, 'c1').title, 'Step 100');
+	assert.deepEqual([checkpointPanel(run, 'c2').id, checkpointPanel(run, 'c2').title], ['c2', 'Step 200']);
+	assert.deepEqual([checkpointPanel(run, 'm1').id, checkpointPanel(run, 'm1').title], ['m1', 'Merged']);
+	const unscored = answer([checkpoint('c1', 100), checkpoint('c2', 200), merged('m1', [100, 200])]);
+	assert.equal(checkpointPanel(unscored, null).title, 'Step 200');
+	assert.equal(checkpointPanel(answer([merged('m1', [100, 200])]), null).title, 'Merged');
+	assert.equal(checkpointPanel(answer([]), null), null);
+});
+
+test('the panel gives the images of its checkpoint and how many there are', () => {
+	const samples = [scored('samples/a.png', 0, 0.7), scored('samples/b.png', 1, 0.6)];
+	const panel = checkpointPanel(answer([checkpoint('c1', 100, { samples }), checkpoint('c2', 200)]), 'c1');
+
+	assert.equal(panel.count, '2 images');
+	assert.deepEqual(panel.cells.map((cell) => cell.name), ['a.png', 'b.png']);
+	assert.equal(panel.empty, '');
+	assert.deepEqual(checkpointPanel(answer([checkpoint('c2', 200)]), 'c2').cells, []);
+	assert.equal(checkpointPanel(answer([checkpoint('c2', 200)]), 'c2').count, 'No samples');
+});
+
+test('a panel without images asks to draw them when it can, and says there are none otherwise', () => {
+	const steps = [checkpoint('c1', 100), checkpoint('c2', 200, { exportable: false }), checkpoint('c3', 300, { samples: [{ path: '', prompt_index: 0 }] })];
+	const empty = (fields, id) => checkpointPanel(answer(steps, fields), id).empty;
+	const drawThem = 'No samples yet. Draw them to see this checkpoint and give it a score.';
+	const none = 'No samples for this checkpoint.';
+
+	assert.equal(empty({}, 'c1'), drawThem);
+	assert.equal(empty({ state: 'done' }, 'c1'), drawThem);
+	assert.equal(empty({ state: 'exporting' }, 'c1'), none);
+	assert.equal(empty({}, 'c2'), none);
+	assert.equal(empty({}, 'c3'), none);
+});
+
+test('the panel offers to draw samples without images, to refine the score with images, while the run can be exported', () => {
+	const steps = [checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200), checkpoint('c3', 300, { exportable: false })];
+	const offers = (fields, id) => {
+		const panel = checkpointPanel(answer(steps, fields), id);
+		return [panel.draw, panel.refine, panel.ready];
+	};
+
+	assert.deepEqual(offers({}, 'c1'), [false, true, true]);
+	assert.deepEqual(offers({}, 'c2'), [true, false, true]);
+	assert.deepEqual(offers({}, 'c3'), [false, false, false]);
+	assert.deepEqual(offers({ state: 'done' }, 'c1'), [false, true, true]);
+	assert.deepEqual(offers({ state: 'exporting' }, 'c1'), [false, false, false]);
+	assert.deepEqual(offers({ state: 'cancelled' }, 'c2'), [false, false, false]);
+	assert.deepEqual(offers({ render: drawing({ checkpoint_id: 'c2' }) }, 'c1'), [false, true, false]);
+	assert.deepEqual(offers({ render: drawing({ checkpoint_id: 'c2', status: 'failed' }) }, 'c1'), [false, true, true]);
+});
+
+test('the panel follows only the drawing of its own checkpoint', () => {
+	const steps = [checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200)];
+	const render = drawing({ checkpoint_id: 'c1', refine: true, done: 4, total: 8 });
+
+	assert.deepEqual(checkpointPanel(answer(steps, { render }), 'c1').render, { live: true, text: 'Refining the score · image 5 of 8', failed: false, refine: true, progress: 50 });
+	assert.deepEqual(checkpointPanel(answer(steps, { render }), 'c2').render, { live: false, text: '', failed: false, refine: false, progress: null });
+	assert.equal(checkpointPanel(answer(steps, { render: { ...render, status: 'failed', message: 'Stopped.' } }), 'c1').render.text, 'Stopped.');
+});
+
+test('the export section names the picked checkpoint, and keeps its heading while none is picked', () => {
+	const steps = [checkpoint('c1', 100), merged('m1', [100, 200])];
+
+	assert.equal(exportTitle(answer(steps), 'c1'), 'Export step 100');
+	assert.equal(exportTitle(answer(steps), 'm1'), 'Export the merged checkpoint');
+	assert.equal(exportTitle(answer(steps), null), 'Export');
+	assert.equal(exportTitle(answer(steps, { state: 'done' }), null), 'Export another checkpoint');
+	assert.equal(exportTitle(answer(steps, { state: 'done' }), 'gone'), 'Export another checkpoint');
+	assert.equal(exportTitle(answer(steps, { state: 'done' }), 'c1'), 'Export step 100');
+});
+
+test('the merge button counts the steps that will be merged once two or more are ticked', () => {
+	const run = answer([checkpoint('c1', 100), checkpoint('c2', 200), checkpoint('c3', 300), checkpoint('c4', 400, { exportable: false }), merged('m1', [100, 200])]);
+
+	assert.equal(mergeLabel(run, []), 'Merge steps');
+	assert.equal(mergeLabel(run, ['c1']), 'Merge steps');
+	assert.equal(mergeLabel(run, ['c1', 'c1']), 'Merge steps');
+	assert.equal(mergeLabel(run, ['c1', 'c4', 'm1']), 'Merge steps');
+	assert.equal(mergeLabel(run, ['c1', 'c2']), 'Merge 2 steps');
+	assert.equal(mergeLabel(run, ['c1', 'c2', 'c3', 'c4']), 'Merge 3 steps');
+	assert.equal(mergeLabel(run, null), 'Merge steps');
+});
+
+test('under the name field the start of the file name is told, or why the name is refused once something is typed', () => {
+	assert.deepEqual(nameHint(''), { text: 'The file name starts with the name you type.', error: false });
+	assert.deepEqual(nameHint('Ann v2'), { text: 'The file name starts with Ann-v2.', error: false });
+	assert.deepEqual(nameHint('!!'), { text: 'Give the model a name of 1 to 64 letters, digits, dashes or underscores.', error: true });
+	assert.deepEqual(nameHint(' '), { text: 'Give the model a name of 1 to 64 letters, digits, dashes or underscores.', error: true });
 });

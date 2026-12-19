@@ -38,7 +38,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 
    ![A run training at step 166 of 300 on a test server: the Control panel with Draw samples now, Save a checkpoint now and the periods, the stages with the time left, and the loss curve](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/run-dark.webp)
 
-5. **Choose and export.** When training ends, the Result screen shows one row per checkpoint with its samples, a likeness score and a likeness curve, plus a **Merged** row that averages the last three checkpoints. Tick **Merge** on two steps or more and click **Merge the selected checkpoints** to average your own choice. **Draw samples** draws the samples of a merged checkpoint and scores it. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the last exported file; **Clean up** deletes the checkpoints that were not exported last and the caches.
+5. **Choose and export.** When training ends, the Result screen lists the checkpoints with a likeness score, its margin of error and a likeness curve, plus a **Merged** row that averages the last three checkpoints. Click a row to see its samples beside the list. **Refine the score** draws 8 more images of that checkpoint to narrow the margin. Under **Merge steps**, tick two steps or more and click **Merge** to average your own choice; **Draw samples** draws the samples of a merged checkpoint and scores it. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the last exported file; **Clean up** deletes the checkpoints that were not exported last and the caches.
 
 The last finished trainings also sit at the top of the home page of LoRA Trainer, with the same choice, export, test and clean up.
 
@@ -64,7 +64,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ### What changed in 0.1.0
 
-- **First version.** Datasets of a person with captions written by a language model, a Check before each run, live follow of the run with samples and loss curve, commands during the run, a result screen with likeness scores, a merge of the last checkpoints or of the steps you tick and samples drawn for a merge, export to the models of the server, test generation and clean up.
+- **First version.** Datasets of a person with captions written by a language model, a Check before each run, live follow of the run with samples and loss curve, commands during the run, a result screen with likeness scores, their margin of error and a button to refine them, a merge of the last checkpoints or of the steps you tick and samples drawn for a merge, export to the models of the server, test generation and clean up.
 
 ## License
 

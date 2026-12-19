@@ -31,11 +31,16 @@ class Merge(Strict):
     checkpoint_ids: list[str]
 
 
+class Drawing(Strict):
+    refine: bool = False
+
+
 def checkpoint_view(run, row):
     fields = {
         **{name: row[name] for name in CHECKPOINT_FIELDS},
         EXPORTABLE: merge.exportable(monitor.folder(run["id"]), row),
-        "samples": identity.samples(run, row),
+        "samples": (listed := identity.scored_samples(run, row)),
+        "identity_margin": identity.margin(sample[identity.SCORE] for sample in listed),
     }
     return {**fields, MERGED_STEPS: (merge.steps_of(run["id"], row) or []) if merge.is_merged(row) else None}
 
@@ -76,8 +81,8 @@ def merged(user, run_id, checkpoint_ids):
     return result(user, run_id)
 
 
-def drawn(user, run_id, checkpoint_id):
-    renders.start(user, run_id, checkpoint_id, datetime.now(UTC))
+def drawn(user, run_id, checkpoint_id, refine):
+    renders.start(user, run_id, checkpoint_id, datetime.now(UTC), refine)
     return result(user, run_id)
 
 
@@ -130,8 +135,9 @@ async def merge_checkpoints(run_id: str, chosen: Merge, user: User = Depends(get
 
 
 @router.post("/runs/{run_id}/checkpoints/{checkpoint_id}/samples", dependencies=GENERATE)
-async def draw_samples(run_id: str, checkpoint_id: str, user: User = Depends(get_current_active_user)):
-    return await asyncio.to_thread(answer, lambda: drawn(user, run_id, checkpoint_id))
+async def draw_samples(run_id: str, checkpoint_id: str, drawing: Drawing | None = None, user: User = Depends(get_current_active_user)):
+    refine = drawing is not None and drawing.refine
+    return await asyncio.to_thread(answer, lambda: drawn(user, run_id, checkpoint_id, refine))
 
 
 @router.post("/runs/{run_id}/load-test", dependencies=GENERATE)

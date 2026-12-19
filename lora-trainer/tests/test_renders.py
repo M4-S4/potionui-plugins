@@ -92,6 +92,39 @@ def test_a_merged_checkpoint_gets_its_samples_drawn_listed_and_scored_again(worl
     assert renders.busy() is False
 
 
+def test_refining_draws_more_images_after_the_samples_and_lists_them_all_for_the_next_score(world, drawing):
+    row = merged_row(world)
+    start(world, row["id"])
+    settled(world)
+    drawing.clear()
+
+    begun = renders.start(make_user(OWNER), world.run["id"], row["id"], NOW, refine=True)
+
+    assert begun["refine"] is True
+    assert drawing[0]["options"] == ("--render", row["path"], "--extra", str(renders.REFINE_IMAGES))
+    ended = settled(world)
+    assert (ended["status"], ended["done"], ended["total"]) == (renders.DONE, renders.REFINE_IMAGES, renders.REFINE_IMAGES)
+    current = next(entry for entry in runs.checkpoints_of(world.run["id"]) if entry["id"] == row["id"])
+    view = routes_results.checkpoint_view(runs.find(world.run["id"]), current)
+    name = row["path"].rsplit("/", 1)[-1]
+    labels = range(2 + renders.REFINE_IMAGES)
+    assert current["samples"] is None
+    assert [sample["path"] for sample in view["samples"]] == [f"samples/{name}-{label}.png" for label in labels]
+    assert [sample["prompt_index"] for sample in view["samples"]] == [label % 2 for label in labels]
+
+
+def test_a_checkpoint_without_samples_cannot_be_refined(world, drawing):
+    with pytest.raises(Conflict) as caught:
+        renders.start(make_user(OWNER), world.run["id"], merged_row(world)["id"], NOW, refine=True)
+
+    assert caught.value.code == "no_samples_yet"
+    assert (drawing, renders.JOBS) == ([], {})
+
+
+def test_a_plain_drawing_says_it_is_not_a_refinement(world):
+    assert start(world, merged_row(world)["id"])["refine"] is False
+
+
 def test_a_render_that_fails_or_dies_says_so_and_scores_nothing_again(world):
     row = merged_row(world)
     for value, message in (("fail", "the device ran out of memory"), ("die", renders.ENDED)):

@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--render", required=True)
+    parser.add_argument("--extra", type=int, default=0)
     arguments = parser.parse_args()
     run_dir = Path(arguments.run_dir)
     name = Path(arguments.render).name
@@ -25,7 +26,10 @@ def main():
     events = EventWriter(run_dir / RENDERS_DIR / name)
     events.emit("started", render=name)
     events.emit("phase", phase="sampling")
-    events.emit("count", phase="sampling", done=0, total=PROMPTS)
+    samples = run_dir / SAMPLES_DIR
+    taken = [int(path.stem.rsplit("-", 1)[1]) for path in samples.glob(f"{name}-*.png")] if samples.is_dir() else []
+    labels = list(range(max([PROMPTS - 1, *taken]) + 1, max([PROMPTS - 1, *taken]) + 1 + arguments.extra)) if arguments.extra else list(range(PROMPTS))
+    events.emit("count", phase="sampling", done=0, total=len(labels))
     if options.get("outcome") == "hang":
         time.sleep(HANG_SECONDS)
     if options.get("outcome") == "die":
@@ -35,10 +39,10 @@ def main():
         events.emit("finished", status="failed", step=0)
         return 1
     (run_dir / SAMPLES_DIR).mkdir(exist_ok=True)
-    for index in range(PROMPTS):
-        (run_dir / SAMPLES_DIR / f"{name}-{index}.png").write_bytes(PNG)
-        events.emit("sample", step=0, path=f"{SAMPLES_DIR}/{name}-{index}.png", seed=index, prompt_index=index)
-        events.emit("count", phase="sampling", done=index + 1, total=PROMPTS)
+    for done, label in enumerate(labels, 1):
+        (run_dir / SAMPLES_DIR / f"{name}-{label}.png").write_bytes(PNG)
+        events.emit("sample", step=0, path=f"{SAMPLES_DIR}/{name}-{label}.png", seed=label, prompt_index=label % PROMPTS)
+        events.emit("count", phase="sampling", done=done, total=len(labels))
     events.emit("finished", status="done", step=0)
     return 0
 

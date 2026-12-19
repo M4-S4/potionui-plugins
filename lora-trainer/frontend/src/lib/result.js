@@ -8,6 +8,7 @@ const NAME_LIMIT = 64;
 const UNSAFE = /[^A-Za-z0-9_-]/gu;
 const SEPARATOR = '-';
 const EDGE_SEPARATORS = /^-+|-+$/g;
+const NAME_FIRST = 'The file name starts with the name you type.';
 const NAME_ERROR = `Give the model a name of 1 to ${NAME_LIMIT} letters, digits, dashes or underscores.`;
 const IN_LIBRARY = 'The LoRA is now in the model library of the app, for the owner of this run.';
 const TAG_BY_HAND = 'Tag its base model by hand in the model library, so the app stops warning that the LoRA has no base model.';
@@ -35,8 +36,26 @@ const EXPORT_ANOTHER = 'Export another checkpoint';
 const ANOTHER_EXPORT = 'Another checkpoint, the merged one included, can still be exported from the full result.';
 const DONE = 'done';
 const MERGE_MIN = 2;
-const DRAWING = 'Drawing the samples…';
+const DRAW_WORDS = 'Drawing the samples';
+const REFINE_WORDS = 'Refining the score';
 const DRAW_FAILED = 'The samples could not be drawn.';
+const REFINE_FAILED = 'The score could not be refined.';
+export const NO_SCORE = 'no score';
+const HIGHEST = 'Highest score';
+export const HIGHEST_SUFFIX = ' (highest score)';
+const EXPORTED = 'Exported';
+const REMOVED = 'Removed by the cleanup';
+const MERGED = 'Merged';
+const MERGED_EXPORT = 'the merged checkpoint';
+const MERGE = 'Merge steps';
+const NO_SAMPLES = 'No samples';
+const DRAW_THEM = 'No samples yet. Draw them to see this checkpoint and give it a score.';
+const NONE_DRAWN = 'No samples for this checkpoint.';
+const SUCCESS = 'success';
+const ACCENT = 'accent';
+const MUTED = 'muted';
+const SUBTLE = 'subtle';
+const PERCENT = 100;
 const GOES = 'the optimizer states and the caches';
 const STAYS = 'the samples and the journal';
 
@@ -52,8 +71,54 @@ function finite(value) {
 	return typeof value === 'number' && Number.isFinite(value);
 }
 
+function percent(value) {
+	return rounded(Math.min(Math.max(value, 0), 1) * PERCENT);
+}
+
+function imagesText(count) {
+	if (!count) return NO_SAMPLES;
+	return count === 1 ? '1 image' : `${count} images`;
+}
+
+function sampleCaption(sample) {
+	const prompt = Number.isInteger(sample.prompt_index) ? `Prompt ${sample.prompt_index + 1}` : '';
+	return [prompt, scoreText(sample.score)].filter(Boolean).join(' · ');
+}
+
+function sampleCells(checkpoint) {
+	return list(checkpoint.samples)
+		.filter((sample) => sampleName(sample?.path))
+		.map((sample) => ({ name: sampleName(sample.path), caption: sampleCaption(sample) }));
+}
+
+function marginText(score, margin) {
+	return finite(score) && finite(margin) && margin > 0 ? `± ${margin.toFixed(SCORE_DIGITS)}` : '';
+}
+
+function drawingOf(data, checkpoint) {
+	return renderState(data.render).live && data.render.checkpoint_id === checkpoint.id;
+}
+
+function detailOf(facts) {
+	return [
+		facts.merged && { text: facts.merged, tone: MUTED },
+		facts.best && { text: HIGHEST, tone: SUCCESS },
+		facts.chosen && { text: EXPORTED, tone: ACCENT },
+		!facts.exportable && { text: REMOVED, tone: SUBTLE },
+		facts.drawing && { text: facts.refine ? REFINE_WORDS : DRAW_WORDS, tone: ACCENT },
+		{ text: imagesText(facts.images), tone: MUTED }
+	].filter(Boolean);
+}
+
+export function scoreBar(score, margin) {
+	if (!finite(score)) return null;
+	if (!finite(margin) || margin <= 0) return { fill: percent(score), band: null };
+	const left = percent(score - margin);
+	return { fill: percent(score), band: { left, width: rounded(percent(score + margin) - left) } };
+}
+
 function cellOf(checkpoint, index) {
-	return sampleName(list(checkpoint.samples).find((sample) => sample.prompt_index === index)?.path) || null;
+	return sampleName(list(checkpoint.samples).find((sample) => sample?.prompt_index === index)?.path) || null;
 }
 
 function exportable(checkpoint) {
@@ -81,16 +146,33 @@ export function resultGrid(data) {
 		prompts,
 		rows: checkpoints.map((checkpoint) => {
 			const score = checkpoint.identity_score;
-			return {
-				id: checkpoint.id,
-				step: checkpoint.step,
+			const images = list(checkpoint.samples).length;
+			const facts = {
 				merged: mergedLabel(checkpoint),
-				score: scoreText(score),
 				best: score === best,
 				chosen: checkpoint.id === data.chosen_checkpoint_id,
 				exportable: exportable(checkpoint),
-				mergeable: !isMerged(checkpoint) && exportable(checkpoint),
-				drawable: exportable(checkpoint) && !list(checkpoint.samples).length,
+				drawing: drawingOf(data, checkpoint),
+				refine: data.render?.refine === true,
+				images
+			};
+			return {
+				id: checkpoint.id,
+				step: checkpoint.step,
+				label: isMerged(checkpoint) ? MERGED : `Step ${checkpoint.step}`,
+				merged: facts.merged,
+				score: scoreText(score),
+				margin: marginText(score, checkpoint.identity_margin),
+				bar: scoreBar(score, checkpoint.identity_margin),
+				best: facts.best,
+				chosen: facts.chosen,
+				exportable: facts.exportable,
+				mergeable: !isMerged(checkpoint) && facts.exportable,
+				drawable: facts.exportable && !images,
+				refinable: facts.exportable && images > 0,
+				images,
+				detail: detailOf(facts),
+				samples: sampleCells(checkpoint),
 				cells: prompts.map((_, index) => cellOf(checkpoint, index))
 			};
 		})
@@ -127,6 +209,12 @@ export function exportName(text) {
 	return { name, error: name.length >= 1 && name.length <= NAME_LIMIT ? '' : NAME_ERROR };
 }
 
+export function nameHint(text) {
+	const { name, error } = exportName(text);
+	if (!error) return { text: `The file name starts with ${name}.`, error: false };
+	return text ? { text: error, error: true } : { text: NAME_FIRST, error: false };
+}
+
 export function exportReady(run, checkpointId, name) {
 	const listed = list(run.checkpoints).find((checkpoint) => checkpoint.id === checkpointId);
 	return resultActions(run).export && Boolean(checkpointId) && exportable(listed) && !exportName(name).error;
@@ -134,6 +222,12 @@ export function exportReady(run, checkpointId, name) {
 
 export function exportHeading(run) {
 	return run.state === DONE ? EXPORT_ANOTHER : EXPORT;
+}
+
+export function exportTitle(run, checkpointId) {
+	const row = resultGrid(run).rows.find((entry) => entry.id === checkpointId);
+	if (!row) return exportHeading(run);
+	return `${EXPORT} ${row.merged ? MERGED_EXPORT : `step ${row.step}`}`;
 }
 
 export function anotherExportNote(run) {
@@ -174,24 +268,58 @@ export function freedNote(data) {
 }
 
 export function renderState(render) {
-	if (!render) return { live: false, text: '', failed: false };
-	const live = render.status === RUNNING;
-	if (live) return { live, text: finite(render.total) && render.total > 0 ? `Drawing the samples ${render.done} / ${render.total}…` : DRAWING, failed: false };
+	if (!render) return { live: false, text: '', failed: false, refine: false, progress: null };
+	const refine = render.refine === true;
+	const words = refine ? REFINE_WORDS : DRAW_WORDS;
+	if (render.status === RUNNING) {
+		const counted = finite(render.total) && render.total > 0 && finite(render.done);
+		const text = counted ? `${words} · image ${Math.min(render.done + 1, render.total)} of ${render.total}` : `${words}…`;
+		return { live: true, text, failed: false, refine, progress: counted ? percent(render.done / render.total) : null };
+	}
 	const failed = render.status !== DONE;
-	return { live, text: failed ? render.message || DRAW_FAILED : '', failed };
+	const text = failed ? render.message || (refine ? REFINE_FAILED : DRAW_FAILED) : '';
+	return { live: false, text, failed, refine, progress: null };
 }
 
 export function renderFinished(before, after) {
 	return before?.status === RUNNING && after?.status === DONE && before.checkpoint_id === after.checkpoint_id;
 }
 
-export function mergeReady(run, picked) {
+function tickedSteps(run, ticked) {
 	const mergeable = new Set(resultGrid(run).rows.filter((row) => row.mergeable).map((row) => row.id));
-	const chosen = new Set(list(picked).filter((id) => mergeable.has(id)));
-	return resultActions(run).export && chosen.size >= MERGE_MIN && !renderState(run.render).live;
+	return new Set(list(ticked).filter((id) => mergeable.has(id)));
+}
+
+export function mergeReady(run, ticked) {
+	return resultActions(run).export && tickedSteps(run, ticked).size >= MERGE_MIN && !renderState(run.render).live;
+}
+
+export function mergeLabel(run, ticked) {
+	const count = tickedSteps(run, ticked).size;
+	return count >= MERGE_MIN ? `Merge ${count} steps` : MERGE;
 }
 
 export function drawReady(run, checkpointId) {
 	const row = resultGrid(run).rows.find((entry) => entry.id === checkpointId);
 	return resultActions(run).export && Boolean(row?.exportable) && !renderState(run.render).live;
+}
+
+export function checkpointPanel(run, checkpointId) {
+	const { rows } = resultGrid(run);
+	const picked = rows.find((row) => row.id === checkpointId);
+	const row = picked ?? rows.find((entry) => entry.best) ?? rows.find((entry) => !entry.merged) ?? rows[0];
+	if (!row) return null;
+	const allowed = resultActions(run).export;
+	const draw = allowed && row.drawable;
+	return {
+		id: row.id,
+		title: !picked && row.best ? `${row.label}${HIGHEST_SUFFIX}` : row.label,
+		count: imagesText(row.images),
+		cells: row.samples,
+		empty: row.samples.length ? '' : draw ? DRAW_THEM : NONE_DRAWN,
+		render: renderState(run.render?.checkpoint_id === row.id ? run.render : null),
+		draw,
+		refine: allowed && row.refinable,
+		ready: drawReady(run, row.id)
+	};
 }

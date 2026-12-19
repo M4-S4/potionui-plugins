@@ -41,20 +41,27 @@ def test_each_checkpoint_scores_the_mean_similarity_of_the_largest_face_of_its_s
     assert scores(world)[300] is None
 
 
-def test_the_samples_of_a_checkpoint_are_its_files_with_their_prompt_index_and_seed_in_prompt_order(finished, faces):
+def test_the_samples_of_a_checkpoint_are_its_files_with_their_prompt_index_and_seed_in_label_order(finished, faces):
+    from engine import loop
+
     world = finished()
     (world.folder / sample_path(1000, 0)).write_bytes(b"other step")
     (world.folder / "samples" / "notes.txt").write_text("not a sample", encoding="utf-8")
-    (world.folder / sample_path(100, world.prompts)).write_bytes(b"a prompt this run never had")
-    (world.folder / "samples" / sample_name(100, 0).replace("-0.", "-x.")).write_bytes(b"not a prompt index")
+    (world.folder / sample_path(100, world.prompts + 1)).write_bytes(b"a refined image")
+    (world.folder / "samples" / sample_name(100, 0).replace("-0.", "-x.")).write_bytes(b"not a label")
     seeds = world.run["config"]["samples"]["seeds"]
+    labels = {100: [*range(world.prompts), world.prompts + 1], 200: range(world.prompts)}
 
     identity.score(world.run["id"], faces.detect, faces.embed)
 
     assert stored_samples(world) == {
-        step: [{"path": sample_path(step, index), "prompt_index": index, "seed": seeds[index]} for index in range(world.prompts)]
+        step: [
+            {"path": sample_path(step, label), "prompt_index": label % world.prompts, "seed": loop.sample_seed(seeds, label), "score": None}
+            for label in labels[step]
+        ]
         for step in (100, 200)
     }
+    assert loop.sample_seed(seeds, world.prompts + 1) not in seeds
 
 
 def test_a_checkpoint_without_sample_files_has_no_samples_and_no_score(finished, faces):
@@ -118,3 +125,22 @@ def test_a_merged_checkpoint_drawn_again_lists_and_scores_its_own_samples_not_th
     [merged] = [row for row in runs.checkpoints_of(world.run["id"]) if row["path"] == f"{CHECKPOINTS_DIR}/{name}"]
     assert [sample["path"] for sample in runs.samples_of(merged)] == [f"{SAMPLES_DIR}/{name}-{index}{PNG_SUFFIX}" for index in range(world.prompts)]
     assert merged["identity_score"] == pytest.approx(HALF)
+
+
+def test_without_a_score_there_is_no_margin():
+    assert identity.margin([]) is None and identity.margin([None, None]) is None
+
+
+def test_few_images_take_the_measured_spread_of_one_image_and_more_images_narrow_the_margin():
+    few = identity.margin([0.6, 0.62, None])
+    expected = identity.CONFIDENCE * identity.PRIOR_SPREAD / 2 ** 0.5
+
+    assert few == pytest.approx(expected)
+    assert identity.margin([0.6] * 4) == pytest.approx(identity.CONFIDENCE * identity.PRIOR_SPREAD / 2)
+
+
+def test_from_five_images_the_margin_uses_their_own_spread():
+    scores = [0.5, 0.6, 0.7, 0.6, 0.6]
+
+    assert identity.margin(scores) == pytest.approx(identity.CONFIDENCE * 0.070710678 / 5 ** 0.5)
+    assert identity.margin([0.6] * 5) == 0

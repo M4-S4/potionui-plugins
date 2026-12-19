@@ -1,5 +1,5 @@
 <script>
-	import { fitToSteps, loweredNotes, qualityNote } from '../lib/newRun.js';
+	import { boundNote, fitToSteps, qualityNote } from '../lib/newRun.js';
 	import { FIELD, LABEL } from './field.js';
 
 	let { form = $bindable(), choices } = $props();
@@ -21,7 +21,6 @@
 	const STEPS = 'max_steps';
 
 	let lowered = $state([]);
-	const notes = $derived(loweredNotes(lowered, form));
 
 	function fit() {
 		const result = fitToSteps(form);
@@ -32,13 +31,14 @@
 
 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 	{#each NUMBERS as [name, label] (name)}
+		{@const note = boundNote(name, lowered, form)}
 		<div class="flex flex-col gap-1">
 			<label class={LABEL}>
 				{label}
 				<input class={FIELD} type="number" step="any" bind:value={form[name]} onchange={name === STEPS ? fit : undefined} />
 			</label>
-			{#if notes.includes(name)}
-				<span class="text-xs text-fg-muted">Lowered to {form[STEPS]}, the number of steps.</span>
+			{#if note}
+				<span class="truncate text-xs text-fg-muted" title={note}>{note}</span>
 			{/if}
 		</div>
 	{/each}

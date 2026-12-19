@@ -11,7 +11,7 @@ from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, s
 from .weight_support import catalogue  # noqa: F401
 
 RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render"}
-CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "merged_steps", "exportable"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
 
@@ -43,9 +43,13 @@ def merged_of(result):
     return [checkpoint for checkpoint in result["checkpoints"] if checkpoint["merged_steps"] is not None]
 
 
-def listed(world, step):
+def listed(world, step, scores=()):
     seeds = world.run["config"]["samples"]["seeds"]
-    return [{"path": sample_path(step, index), "prompt_index": index, "seed": seeds[index]} for index in range(world.prompts)]
+    found = dict(enumerate(scores))
+    return [
+        {"path": sample_path(step, index), "prompt_index": index, "seed": seeds[index], "score": found.get(index)}
+        for index in range(world.prompts)
+    ]
 
 
 def test_the_result_of_a_finished_run_gives_the_run_and_its_checkpoints_with_their_samples_before_any_score(site, world):
@@ -72,7 +76,7 @@ def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(sit
     assert set(result) == RESULT_KEYS | {"identity_available"}
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
-    assert steps_of(result)[1]["samples"] == listed(world, STEP)
+    assert steps_of(result)[1]["samples"] == listed(world, STEP, [pytest.approx(1.0)])
     assert data(site().get(url(world, "result")))["checkpoints"] == result["checkpoints"]
 
 
@@ -279,7 +283,7 @@ def test_a_merged_checkpoint_removed_by_the_cleanup_stays_listed_as_merged(site,
     result = data(site().get(url(world, "result")))
 
     assert [(checkpoint["step"], checkpoint["merged_steps"], checkpoint["samples"]) for checkpoint in merged_of(result)] == [(STEP, [], [])]
-    assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100), listed(world, STEP)]
+    assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100, [pytest.approx(0.0)]), listed(world, STEP, [pytest.approx(1.0)])]
 
 
 def test_a_user_merges_two_checkpoints_and_the_result_lists_the_new_merge(site, world):
@@ -339,3 +343,34 @@ def test_the_finished_trainings_show_the_last_five_unless_all_are_asked(site, tr
 
 def test_another_user_sees_none_of_the_finished_trainings_of_a_user(site, world):
     assert data(site(OTHER).get(FINISHED)) == {"total": 0, "runs": []}
+
+
+@pytest.mark.parametrize("body, refine", [(None, False), ({}, False), ({"refine": False}, False), ({"refine": True}, True)])
+def test_drawing_samples_refines_the_score_only_when_asked(site, world, monkeypatch, body, refine):
+    from backend import renders
+
+    asked = []
+    monkeypatch.setattr(renders, "start", lambda user, run_id, checkpoint_id, now, refine=False: asked.append((checkpoint_id, refine)))
+    checkpoint_id = world.checkpoints[STEP]["id"]
+
+    data(site().post(url(world, f"checkpoints/{checkpoint_id}/samples"), **({} if body is None else {"json": body})))
+
+    assert asked == [(checkpoint_id, refine)]
+
+
+def test_drawing_samples_refuses_an_unknown_field(site, world):
+    response = site().post(url(world, f"checkpoints/{world.checkpoints[STEP]['id']}/samples"), json={"extra": 50})
+
+    assert response.status_code == 422
+
+
+def test_the_margin_of_a_checkpoint_comes_from_the_scores_of_its_images(site, world):
+    from backend import identity
+
+    result = data(site().post(url(world, "scores")))
+
+    assert [checkpoint["identity_margin"] for checkpoint in steps_of(result)] == [
+        pytest.approx(identity.margin([sample["score"] for sample in checkpoint["samples"]])) for checkpoint in steps_of(result)
+    ]
+    assert all(checkpoint["identity_margin"] > 0 for checkpoint in steps_of(result))
+    assert [checkpoint["identity_margin"] for checkpoint in merged_of(result)] == [None]
