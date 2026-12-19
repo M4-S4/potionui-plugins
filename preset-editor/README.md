@@ -5,7 +5,7 @@ Create, edit, check and publish presets without leaving PotionUI, for admins onl
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.2.6. It runs on PotionUI 0.1.0 or later; the catalogue needs PotionUI 0.2.0 or later, whose **Admin › Plugins** page shows **Install from catalog**.
+Version 0.2.7. It runs on PotionUI 0.1.0 or later; the catalogue needs PotionUI 0.2.0 or later, whose **Admin › Plugins** page shows **Install from catalog**.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **Preset Editor**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -52,6 +52,11 @@ The [reference](docs/reference.md#limits-worth-knowing) lists them all. What is 
 ## Changes
 
 The details of each version are in [docs/development.md](https://github.com/M4-S4/potionui-plugins/blob/main/preset-editor/docs/development.md#changes-in-detail).
+
+### What changed in 0.2.7
+
+- The form builder accepts `display_only` (PotionUI 0.4.0) and offers it with the other flags of a field.
+- Removing a mode also removes it from `modes_unvalidated` (PotionUI 0.4.0), so the lint no longer refuses the draft.
 
 ### What changed in 0.2.6
 

@@ -25,6 +25,11 @@ The Node tests include a check of every form, fragment and pipeline of the core'
 
 ## Changes in detail
 
+### What changed in 0.2.7
+
+- **`display_only`.** PotionUI 0.4.0 adds `display_only: true` to a form field that no pipeline reads, and its lint asks for it on such a field. The form builder of 0.2.6 reported it as an unknown attribute and kept Save off. It is now a field key like `full_width`, `true` or `false`, with its own select in the field inspector.
+- **`modes_unvalidated`.** PotionUI 0.4.0 lists in `preset.yml` the modes not yet run on real weights, and its lint refuses an id there that `modes:` does not list. Removing a mode left its id in that list, so the draft could no longer be published. The removal now takes the id out of both lists, and drops `modes_unvalidated` when it becomes empty.
+
 ### What changed in 0.2.6
 
 - **Pointers the builder did not check.** The read-only view of a `pipeline_from:` mode now reads the `pipeline.yml` it names and reports, as the core does, a target that is itself a pointer and a target that does not parse; in 0.2.5 only the core's lint reported them.
