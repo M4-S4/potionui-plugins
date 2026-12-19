@@ -19,9 +19,21 @@ HANDLERS = {
 def test_the_manifest_names_the_plugin_and_its_version():
     assert MANIFEST["id"] == PLUGIN_ID == "lora-trainer"
     assert MANIFEST["name"] == "LoRA Trainer"
-    assert MANIFEST["version"] == PLUGIN_VERSION == "0.0.1"
+    assert MANIFEST["version"] == PLUGIN_VERSION == "0.1.0"
     assert MANIFEST["author"] == "M4-S4"
     assert MANIFEST["license"] == "GPL-3.0"
+
+
+def test_the_manifest_lists_the_readme_and_the_reference_for_every_user():
+    assert [(doc["path"], doc["title"], doc["audience"]) for doc in MANIFEST["docs"]] == [
+        ("README.md", "LoRA Trainer", "user"),
+        ("docs/reference.md", "LoRA Trainer: reference", "user"),
+    ]
+    assert all((PLUGIN_ROOT / doc["path"]).is_file() for doc in MANIFEST["docs"])
+
+
+def test_the_description_no_longer_says_the_plugin_is_in_development():
+    assert "development" not in MANIFEST["description"]
 
 
 def test_the_plugin_is_a_tool_with_a_server_side_and_a_page():

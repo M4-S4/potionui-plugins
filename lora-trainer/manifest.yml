@@ -1,11 +1,19 @@
 id: "lora-trainer"
 name: "LoRA Trainer"
-version: "0.0.1"
-description: "Train a LoRA from your own images on this server (in development, nothing to use yet)"
+version: "0.1.0"
+description: "Train a LoRA of a person from your own images on this server, choose the best checkpoint from its samples and export it to the models"
 author: "M4-S4"
 license: "GPL-3.0"
 type: "full-stack"
 category: "tools"
+
+docs:
+  - path: "README.md"
+    title: "LoRA Trainer"
+    audience: "user"
+  - path: "docs/reference.md"
+    title: "LoRA Trainer: reference"
+    audience: "user"
 
 api:
   module: "backend/api.py"
