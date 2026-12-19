@@ -133,6 +133,8 @@ export const getResult = (api, id) => plugin(api, 'GET', `${runPath(id)}/result`
 export const getLosses = (api, id) => plugin(api, 'GET', `${runPath(id)}/losses`);
 export const computeScores = (api, id) => plugin(api, 'POST', `${runPath(id)}/scores`);
 export const exportRun = (api, id, checkpointId, name) => plugin(api, 'POST', `${runPath(id)}/export`, { checkpoint_id: checkpointId, name });
+export const mergeCheckpoints = (api, id, checkpointIds) => plugin(api, 'POST', `${runPath(id)}/merges`, { checkpoint_ids: checkpointIds });
+export const drawSamples = (api, id, checkpointId) => plugin(api, 'POST', `${runPath(id)}/checkpoints/${segment(checkpointId)}/samples`);
 export const startLoadTest = (api, id) => plugin(api, 'POST', `${runPath(id)}/load-test`);
 export const getPurge = (api, id) => plugin(api, 'GET', `${runPath(id)}/purge`);
 export const purgeRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/purge`);

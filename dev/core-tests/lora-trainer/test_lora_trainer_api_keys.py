@@ -12,6 +12,7 @@ READ_METHODS = {"GET", "HEAD"}
 RUN_ACTIONS = {
     "/runs", "/runs/{run_id}/stop", "/runs/{run_id}/cancel", "/runs/{run_id}/resume", "/runs/{run_id}/load-test",
     "/runs/{run_id}/checkpoint", "/runs/{run_id}/sample", "/runs/{run_id}/periods",
+    "/runs/{run_id}/checkpoints/{checkpoint_id}/samples",
 }
 
 

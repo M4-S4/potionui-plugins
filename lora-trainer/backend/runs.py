@@ -206,15 +206,24 @@ def checkpoints_of(run_id):
 def add_merged(run_id, step, path):
     from src.plugin_api import db
 
+    checkpoint_id = generate_ulid()
     with db.get_cursor() as cursor:
         cursor.execute(
             f"INSERT INTO {CHECKPOINTS} (id, run_id, step, path, samples, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (generate_ulid(), run_id, step, path, dataset_items.canonical_json([]), _now()),
+            (checkpoint_id, run_id, step, path, dataset_items.canonical_json([]), _now()),
         )
+    return next(row for row in checkpoints_of(run_id) if row["id"] == checkpoint_id)
 
 
 def samples_of(checkpoint):
     return None if checkpoint["samples"] is None else json.loads(checkpoint["samples"])
+
+
+def unscore(checkpoint_id):
+    from src.plugin_api import db
+
+    with db.get_cursor() as cursor:
+        cursor.execute(f"UPDATE {CHECKPOINTS} SET samples = NULL, identity_score = NULL WHERE id = ?", (checkpoint_id,))
 
 
 def score_checkpoint(checkpoint_id, samples, identity_score):

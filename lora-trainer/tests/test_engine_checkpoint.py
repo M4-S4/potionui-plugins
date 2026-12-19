@@ -184,12 +184,16 @@ def test_merging_checkpoints_writes_the_equal_mean_of_their_weights_in_their_dty
     assert not (merged / checkpoint.OPTIMIZER_FILE).exists()
 
 
-def test_a_merged_checkpoint_is_named_after_its_last_step_and_is_never_taken_for_a_step_to_resume_from(tmp_path):
+def merged_name(*steps):
+    return checkpoint.MERGED_PREFIX + "-".join(checkpoint.step_name(step) for step in steps)
+
+
+def test_a_merged_checkpoint_is_named_after_its_steps_and_is_never_taken_for_a_step_to_resume_from(tmp_path):
     folders = saved_steps(tmp_path, (900, 300, 600))
 
     merged = checkpoint.merge_checkpoints(tmp_path, folders)
 
-    assert merged.name == f"{checkpoint.MERGED_PREFIX}{checkpoint.step_name(900)}"
+    assert merged.name == merged_name(300, 600, 900)
     assert checkpoint.merged_steps(merged) == [300, 600, 900]
     assert latest_complete(tmp_path) == (900, tmp_path / "checkpoints" / checkpoint.step_name(900))
     assert step_directories(tmp_path) == [checkpoint.step_name(step) for step in (300, 600, 900)]
@@ -206,6 +210,16 @@ def test_merging_again_replaces_the_merged_checkpoint_and_leaves_no_staging_fold
         checkpoint.step_name(300),
         checkpoint.step_name(600),
     ]
+
+
+def test_two_merges_that_end_on_the_same_step_are_both_kept(tmp_path):
+    first, second, third = saved_steps(tmp_path, (300, 600, 900))
+
+    wide = checkpoint.merge_checkpoints(tmp_path, [first, second, third])
+    narrow = checkpoint.merge_checkpoints(tmp_path, [second, third])
+
+    assert (wide.name, narrow.name) == (merged_name(300, 600, 900), merged_name(600, 900))
+    assert (checkpoint.merged_steps(wide), checkpoint.merged_steps(narrow)) == ([300, 600, 900], [600, 900])
 
 
 def test_a_step_checkpoint_has_no_merged_steps(tmp_path):

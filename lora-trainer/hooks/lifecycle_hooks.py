@@ -3,9 +3,9 @@ import logging
 from src.plugin_api import HookContext
 
 if __name__.count(".") >= 2:
-    from ..backend import PLUGIN_ID, monitor, paths, tables
+    from ..backend import PLUGIN_ID, monitor, paths, renders, tables
 else:
-    from backend import PLUGIN_ID, monitor, paths, tables
+    from backend import PLUGIN_ID, monitor, paths, renders, tables
 
 logger = logging.getLogger("plugins.lora-trainer")
 
@@ -43,6 +43,7 @@ def on_disable(context: HookContext) -> HookContext:
         return context
     try:
         monitor.shutdown()
+        renders.shutdown()
         logger.info("[LORA-TRAINER] Training runs stopped")
     except Exception:
         logger.exception("[LORA-TRAINER] Could not stop the training runs")

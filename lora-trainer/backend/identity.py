@@ -45,9 +45,14 @@ def _reference(run, detect_faces, embed_faces):
     return _unit([sum(column) / len(found) for column in zip(*found)])
 
 
-def samples(run, step):
+def stem(row):
+    folder = row["path"].rsplit("/", 1)[-1]
+    return folder if folder.startswith(_engine().checkpoint.MERGED_PREFIX) else _engine().checkpoint.step_name(row["step"])
+
+
+def samples(run, row):
     engine = _engine()
-    prefix = f"{engine.checkpoint.step_name(step)}-"
+    prefix = f"{stem(row)}-"
     suffix = engine.loop.PNG_SUFFIX
     seeds = run["config"]["samples"]["seeds"]
     listed = []
@@ -71,7 +76,7 @@ def score(run_id, detect_faces, embed_faces):
     if not pending:
         return runs.checkpoints_of(run_id)
     reference = _reference(run, detect_faces, embed_faces)
-    listed = {row["id"]: samples(run, row["step"]) for row in pending}
+    listed = {row["id"]: samples(run, row) for row in pending}
     files = [sample["path"] for row in pending for sample in listed[row["id"]]] if reference is not None else []
     folder = monitor.folder(run_id)
     found = dict(zip(files, _vectors([folder / path for path in files], detect_faces, embed_faces)))

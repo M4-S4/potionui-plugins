@@ -8,11 +8,24 @@
 	import SlowImages from './SlowImages.svelte';
 	import SampleImage from './SampleImage.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
-	import { computeScores, exportRun, getResult, getSample, startLoadTest } from '../lib/client.js';
+	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, startLoadTest } from '../lib/client.js';
 	import { toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { LOAD_TEST_POLL_MS, exportHeading, exportName, exportNotes, exportReady, loadTestState, resultGrid, scoreNote } from '../lib/result.js';
+	import {
+		LOAD_TEST_POLL_MS,
+		drawReady,
+		exportHeading,
+		exportName,
+		exportNotes,
+		exportReady,
+		loadTestState,
+		mergeReady,
+		renderFinished,
+		renderState,
+		resultGrid,
+		scoreNote
+	} from '../lib/result.js';
 	import { resultActions, runSummary } from '../lib/runs.js';
 
 	let { api, runId, onBack, onRun, onOpenDataset } = $props();
@@ -26,6 +39,7 @@
 	let refusal = $state('');
 	let busy = $state(false);
 	let scoring = $state(false);
+	let picked = $state([]);
 
 	const samples = createSampleImages((sample) => getSample(api, runId, sample), {
 		create: (blob) => URL.createObjectURL(blob),
@@ -39,6 +53,7 @@
 	const grid = $derived(data ? resultGrid(data) : null);
 	const test = $derived(loadTestState(data?.load_test));
 	const typed = $derived(exportName(name));
+	const drawing = $derived(renderState(data?.render));
 
 	onMount(() => {
 		poller.poll();
@@ -53,10 +68,12 @@
 	async function step() {
 		const found = await getResult(api, runId);
 		if (poller.closed()) return false;
+		const before = data?.render;
 		if (found.ok) data = found.data;
 		loadError = data ? '' : found.error.message;
 		pollError = found.ok ? '' : found.error.message;
-		return loadTestState(data?.load_test).live;
+		if (renderFinished(before, data?.render)) score();
+		return loadTestState(data?.load_test).live || renderState(data?.render).live;
 	}
 
 	async function score() {
@@ -80,6 +97,24 @@
 		}
 		data = { ...data, ...result.data };
 		chosen = null;
+		poller.poll();
+	}
+
+	async function merge() {
+		busy = true;
+		const result = await mergeCheckpoints(api, runId, picked);
+		busy = false;
+		if (!result.ok) return fail(result.error);
+		data = result.data;
+		picked = [];
+	}
+
+	async function draw(checkpointId) {
+		busy = true;
+		const result = await drawSamples(api, runId, checkpointId);
+		busy = false;
+		if (!result.ok) return fail(result.error);
+		data = result.data;
 		poller.poll();
 	}
 
@@ -144,7 +179,6 @@
 												{#if row.merged}
 													<span class="font-medium text-fg">Merged</span>
 													<span class="text-xs text-fg-muted">{row.merged}</span>
-													<span class="text-xs text-fg-subtle">No samples: try it with the test after export.</span>
 												{:else}
 													<span class="font-medium text-fg">Step {row.step}</span>
 												{/if}
@@ -154,6 +188,20 @@
 												{#if !row.exportable}<span class="text-xs text-fg-subtle">Removed by the cleanup</span>{/if}
 											</span>
 										</label>
+										{#if actions.export && row.mergeable}
+											<label class="mt-1 flex items-center gap-2 text-xs text-fg-muted">
+												<input type="checkbox" value={row.id} bind:group={picked} />
+												Merge
+											</label>
+										{/if}
+										{#if data.render?.checkpoint_id === row.id && drawing.text}
+											<p class="mt-1 text-xs {drawing.failed ? 'text-danger' : 'text-fg-muted'}">{drawing.text}</p>
+										{/if}
+										{#if actions.export && row.drawable}
+											<div class="mt-1">
+												<ActionButton disabled={busy || !drawReady(data, row.id)} onclick={() => draw(row.id)}>Draw samples</ActionButton>
+											</div>
+										{/if}
 									</th>
 									{#each row.cells as cell, index (index)}
 										<td class="align-top">
@@ -167,6 +215,12 @@
 						</tbody>
 					</table>
 				</div>
+				{#if actions.export && grid.rows.some((row) => row.mergeable)}
+					<div class="flex flex-wrap items-center gap-3">
+						<ActionButton disabled={busy || !mergeReady(data, picked)} onclick={merge}>Merge the selected checkpoints</ActionButton>
+						<span class="text-xs text-fg-subtle">Tick two or more steps to average them with equal weights. Draw its samples to see and score the merged checkpoint.</span>
+					</div>
+				{/if}
 			{:else}
 				<p class="text-sm text-fg-muted">This run saved no checkpoint, so there is nothing to export.</p>
 			{/if}

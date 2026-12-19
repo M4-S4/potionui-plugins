@@ -10,7 +10,7 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_I
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render"}
 CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
@@ -266,6 +266,22 @@ def test_a_merged_checkpoint_removed_by_the_cleanup_stays_listed_as_merged(site,
 
     assert [(checkpoint["step"], checkpoint["merged_steps"], checkpoint["samples"]) for checkpoint in merged_of(result)] == [(STEP, [], [])]
     assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100), listed(world, STEP)]
+
+
+def test_a_user_merges_two_checkpoints_and_the_result_lists_the_new_merge(site, world):
+    data(site().post(url(world, "scores")))
+    chosen = [world.checkpoints[100]["id"], world.checkpoints[STEP]["id"]]
+
+    result = data(site().post(url(world, "merges"), json={"checkpoint_ids": chosen}))
+
+    assert set(result) == RESULT_KEYS
+    assert [checkpoint["merged_steps"] for checkpoint in merged_of(result)] == [[100, STEP]]
+    assert data(site().post(url(world, "merges"), json={"checkpoint_ids": chosen}))["checkpoints"] == result["checkpoints"]
+
+
+def test_a_refused_merge_comes_through_with_its_code(site, world):
+    refused(site().post(url(world, "merges"), json={"checkpoint_ids": [world.checkpoints[100]["id"]]}), 400, "merge_needs_two")
+    refused(site().post(url(world, "merges"), json={"checkpoint_ids": ["unknown", world.checkpoints[100]["id"]]}), 404, "checkpoint_not_found")
 
 
 FINISHED = f"{RUNS.rsplit('/', 1)[0]}/finished"

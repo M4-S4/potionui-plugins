@@ -20,6 +20,7 @@ OPTIMIZER_FILE = "optimizer.pt"
 TRAINER_FILE = "trainer_state.json"
 COMPLETE_FILE = "complete"
 MERGED_PREFIX = "merged-"
+MERGED_SEPARATOR = "-"
 MERGE_FILE = "merge.json"
 MERGED_STEPS = "steps"
 ALPHA = "alpha"
@@ -96,7 +97,22 @@ def merge_checkpoints(run_dir, folders):
     checkpoints, staging = _staging(run_dir)
     _save_lora(merged, staging)
     (staging / MERGE_FILE).write_text(json.dumps({MERGED_STEPS: steps}), encoding=ENCODING)
-    return _publish(checkpoints, staging, checkpoints / f"{MERGED_PREFIX}{step_name(steps[-1])}")
+    return _publish(checkpoints, staging, checkpoints / merged_name(steps))
+
+
+def load_lora(path):
+    found = Path(path) / LORA_FILE
+    if not found.is_file():
+        raise EngineError("config", f"checkpoint {Path(path).name} has no LoRA file", {"path": str(path)})
+    return load_file(found, device="cpu")
+
+
+def steps_of(path):
+    return merged_steps(path) or [_step_of(path)]
+
+
+def merged_name(steps):
+    return MERGED_PREFIX + MERGED_SEPARATOR.join(map(step_name, steps))
 
 
 def merged_steps(path):

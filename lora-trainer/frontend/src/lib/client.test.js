@@ -45,6 +45,8 @@ import {
 	setVariants,
 	startCaptions,
 	startLoadTest,
+	mergeCheckpoints,
+	drawSamples,
 	stopRun,
 	uploadToLibrary
 } from './client.js';
@@ -103,6 +105,8 @@ const ROUTES = [
 	['getResult', () => getResult, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/result', undefined],
 	['computeScores', () => computeScores, ['r 1'], 'plugin', 'POST', '/runs/r%201/scores', undefined],
 	['exportRun', () => exportRun, ['r?1', 'c1', 'Ann v2'], 'plugin', 'POST', '/runs/r%3F1/export', { checkpoint_id: 'c1', name: 'Ann v2' }],
+	['mergeCheckpoints', () => mergeCheckpoints, ['r/1', ['c1', 'c2']], 'plugin', 'POST', '/runs/r%2F1/merges', { checkpoint_ids: ['c1', 'c2'] }],
+	['drawSamples', () => drawSamples, ['r/1', 'c/2'], 'plugin', 'POST', '/runs/r%2F1/checkpoints/c%2F2/samples', undefined],
 	['startLoadTest', () => startLoadTest, ['r#1'], 'plugin', 'POST', '/runs/r%231/load-test', undefined],
 	['getPurge', () => getPurge, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/purge', undefined],
 	['getCache', () => getCache, [], 'plugin', 'GET', '/cache', undefined],

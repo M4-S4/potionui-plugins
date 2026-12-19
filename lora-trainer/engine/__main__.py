@@ -5,4 +5,6 @@ from .loop import main
 
 parser = argparse.ArgumentParser(prog="engine")
 parser.add_argument("--run-dir", required=True)
-sys.exit(main(parser.parse_args().run_dir))
+parser.add_argument("--render")
+arguments = parser.parse_args()
+sys.exit(main(arguments.run_dir, render=arguments.render))

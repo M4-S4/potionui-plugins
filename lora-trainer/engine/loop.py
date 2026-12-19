@@ -31,6 +31,7 @@ LATENT_KIND = "latents"
 TEXT_CACHE = f"{CACHE_DIR}/{TEXT_KIND}"
 LATENT_CACHE = f"{CACHE_DIR}/{LATENT_KIND}"
 SAMPLES_DIR = "samples"
+RENDERS_DIR = "renders"
 PNG_SUFFIX = ".png"
 HEARTBEAT_SECONDS = 0.5
 EMA_DECAY = 0.9
@@ -109,10 +110,11 @@ def out_of_memory(config, exception):
 
 
 class Run:
-    def __init__(self, run_dir):
+    def __init__(self, run_dir, state_dir=None):
         self.run_dir = run_dir
-        self.events = EventWriter(run_dir)
-        self.control = Control(run_dir)
+        self.state_dir = state_dir or run_dir
+        self.events = EventWriter(self.state_dir)
+        self.control = Control(self.state_dir)
         self.loss_log = LossLog(run_dir)
         self.sample_losses = []
         self.device = torch.device(CUDA if torch.cuda.is_available() else CPU)
@@ -171,7 +173,7 @@ class Run:
         return classify(exception)
 
     def beat(self):
-        heartbeat = Heartbeat(self.run_dir)
+        heartbeat = Heartbeat(self.state_dir)
         while True:
             try:
                 heartbeat.beat(self.phase, self.step)
@@ -526,13 +528,16 @@ class Run:
             self.vae = self.adapter.move(self.vae, self.device)
             pixels = self.adapter.decode(self.vae, latents)[0]
             self.vae = self.adapter.move(self.vae, CPU)
-            name = f"{checkpoint.step_name(self.step)}-{label}{PNG_SUFFIX}"
+            name = f"{self.sample_stem()}-{label}{PNG_SUFFIX}"
             write_png(pixels, directory / name)
             self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", seed=seed, **fields)
             self.count(done, len(jobs))
         empty_cache(self.device)
         self.sampled_step = self.step
         logger.info("samples rendered at step %d", self.step)
+
+    def sample_stem(self):
+        return checkpoint.step_name(self.step)
 
     def free_label(self, directory):
         stem = f"{checkpoint.step_name(self.step)}-{FREE_LABEL}-"
@@ -554,6 +559,47 @@ class Run:
         if self.vae is None:
             self.vae = self.adapter.move(self.adapter.load_vae(self.config.weights.vae.path), CPU)
 
+class Render(Run):
+    def __init__(self, run_dir, checkpoint_path):
+        self.checkpoint_dir = run_dir / checkpoint_path
+        super().__init__(run_dir, render_dir(run_dir, checkpoint_path))
+
+    def sample_stem(self):
+        return self.checkpoint_dir.name
+
+    def execute(self):
+        config = self.config = load_config(self.run_dir / CONFIG_FILE)
+        self.adapter = get(config.family)
+        self.adapter.accepts(config.weights.denoiser.path)
+        lora_state = checkpoint.load_lora(self.checkpoint_dir)
+        self.step = checkpoint.steps_of(self.checkpoint_dir)[-1]
+        self.items = []
+        self.events.emit(
+            "started", run_id=config.run_id, family=config.family, engine_version=ENGINE_VERSION, pid=os.getpid(),
+            device=self.device.type, render=self.checkpoint_dir.name,
+        )
+        logger.info("render of %s started on %s", self.checkpoint_dir.name, self.device.type)
+        self.beating.start()
+        self.cache_texts()
+        self.load_lora_module(lora_state)
+        self.render_samples()
+        return DONE
+
+    def load_lora_module(self, lora_state):
+        config, adapter = self.config, self.adapter
+        module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
+        self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
+        self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+        self.injection.load_state_dict(lora_state)
+        self.module = module
+
+
+def render_dir(run_dir, checkpoint_path):
+    directory = Path(run_dir) / RENDERS_DIR / Path(checkpoint_path).name
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
 @contextlib.contextmanager
 def log_file(run_dir):
     handler = logging.FileHandler(run_dir / LOG_FILE, encoding="utf-8")
@@ -568,10 +614,14 @@ def log_file(run_dir):
         handler.close()
 
 
-def main(run_dir):
+def main(run_dir, render=None):
     run_dir = Path(run_dir)
     try:
-        with log_file(run_dir):
-            return Run(run_dir).main()
+        if render is None:
+            with log_file(run_dir):
+                return Run(run_dir).main()
+        job = Render(run_dir, render)
+        with log_file(job.state_dir):
+            return job.main()
     except Exception:
         return 1

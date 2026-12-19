@@ -1,11 +1,12 @@
 import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, dataset_versions, datasets, export, identity, load_test, losses, merge, monitor, purge, runs, weights
+from . import cache, dataset_versions, datasets, export, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, run_view
@@ -26,11 +27,17 @@ class Choice(Strict):
     name: str
 
 
+class Merge(Strict):
+    checkpoint_ids: list[str]
+
+
 def checkpoint_view(run, row):
-    fields = {**{name: row[name] for name in CHECKPOINT_FIELDS}, EXPORTABLE: merge.exportable(monitor.folder(run["id"]), row)}
-    if merge.is_merged(row):
-        return {**fields, "samples": [], MERGED_STEPS: merge.steps_of(run["id"], row) or []}
-    return {**fields, "samples": identity.samples(run, row["step"]), MERGED_STEPS: None}
+    fields = {
+        **{name: row[name] for name in CHECKPOINT_FIELDS},
+        EXPORTABLE: merge.exportable(monitor.folder(run["id"]), row),
+        "samples": identity.samples(run, row),
+    }
+    return {**fields, MERGED_STEPS: (merge.steps_of(run["id"], row) or []) if merge.is_merged(row) else None}
 
 
 def result(user, run_id):
@@ -41,6 +48,7 @@ def result(user, run_id):
         **run_view(run),
         "checkpoints": [checkpoint_view(run, row) for row in runs.checkpoints_of(run_id)],
         "load_test": load_test.state(user, run),
+        "render": renders.state(run_id),
         export.FILE: weights.file_name(run["output_model_id"]),
     }
 
@@ -60,6 +68,16 @@ def exported(user, run_id, choice):
     outcome = export.export(user, run_id, choice.checkpoint_id, choice.name)
     monitor.publish(outcome)
     return {**run_view(outcome), **{name: outcome[name] for name in (export.FILE, export.TAGGED)}}
+
+
+def merged(user, run_id, checkpoint_ids):
+    merge.create(user, run_id, checkpoint_ids)
+    return result(user, run_id)
+
+
+def drawn(user, run_id, checkpoint_id):
+    renders.start(user, run_id, checkpoint_id, datetime.now(UTC))
+    return result(user, run_id)
 
 
 def sample_file(user, run_id, name):
@@ -103,6 +121,16 @@ async def score_run(run_id: str, user: User = Depends(get_current_active_user)):
 @router.post("/runs/{run_id}/export")
 async def export_run(run_id: str, choice: Choice, user: User = Depends(get_current_active_user)):
     return await asyncio.to_thread(answer, lambda: exported(user, run_id, choice))
+
+
+@router.post("/runs/{run_id}/merges")
+async def merge_checkpoints(run_id: str, chosen: Merge, user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: merged(user, run_id, chosen.checkpoint_ids))
+
+
+@router.post("/runs/{run_id}/checkpoints/{checkpoint_id}/samples", dependencies=GENERATE)
+async def draw_samples(run_id: str, checkpoint_id: str, user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: drawn(user, run_id, checkpoint_id))
 
 
 @router.post("/runs/{run_id}/load-test", dependencies=GENERATE)

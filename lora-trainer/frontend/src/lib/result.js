@@ -34,6 +34,9 @@ const EXPORT = 'Export';
 const EXPORT_ANOTHER = 'Export another checkpoint';
 const ANOTHER_EXPORT = 'Another checkpoint, the merged one included, can still be exported from the full result.';
 const DONE = 'done';
+const MERGE_MIN = 2;
+const DRAWING = 'Drawing the samples…';
+const DRAW_FAILED = 'The samples could not be drawn.';
 const GOES = 'the optimizer states and the caches';
 const STAYS = 'the samples and the journal';
 
@@ -86,6 +89,8 @@ export function resultGrid(data) {
 				best: score === best,
 				chosen: checkpoint.id === data.chosen_checkpoint_id,
 				exportable: exportable(checkpoint),
+				mergeable: !isMerged(checkpoint) && exportable(checkpoint),
+				drawable: exportable(checkpoint) && !list(checkpoint.samples).length,
 				cells: prompts.map((_, index) => cellOf(checkpoint, index))
 			};
 		})
@@ -166,4 +171,27 @@ export function purgeConfirm(run, size) {
 
 export function freedNote(data) {
 	return `Freed ${formatBytes(data.bytes)}.`;
+}
+
+export function renderState(render) {
+	if (!render) return { live: false, text: '', failed: false };
+	const live = render.status === RUNNING;
+	if (live) return { live, text: finite(render.total) && render.total > 0 ? `Drawing the samples ${render.done} / ${render.total}…` : DRAWING, failed: false };
+	const failed = render.status !== DONE;
+	return { live, text: failed ? render.message || DRAW_FAILED : '', failed };
+}
+
+export function renderFinished(before, after) {
+	return before?.status === RUNNING && after?.status === DONE && before.checkpoint_id === after.checkpoint_id;
+}
+
+export function mergeReady(run, picked) {
+	const mergeable = new Set(resultGrid(run).rows.filter((row) => row.mergeable).map((row) => row.id));
+	const chosen = new Set(list(picked).filter((id) => mergeable.has(id)));
+	return resultActions(run).export && chosen.size >= MERGE_MIN && !renderState(run.render).live;
+}
+
+export function drawReady(run, checkpointId) {
+	const row = resultGrid(run).rows.find((entry) => entry.id === checkpointId);
+	return resultActions(run).export && Boolean(row?.exportable) && !renderState(run.render).live;
 }

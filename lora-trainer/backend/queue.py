@@ -1,6 +1,6 @@
 import logging
 
-from . import runs
+from . import renders, runs
 from .errors import TrainerError
 
 LOGGER = logging.getLogger("plugins.lora-trainer")
@@ -20,6 +20,8 @@ def position(run_id):
 
 
 def take():
+    if renders.busy():
+        return None
     with runs.LOCK:
         held = active()
         if held is not None:

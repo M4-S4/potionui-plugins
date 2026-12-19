@@ -109,6 +109,24 @@ def test_the_default_command_runs_the_engine_module_from_the_core_folder_with_th
     assert report["path"] == [str(stub), str(other)]
 
 
+def test_extra_options_follow_the_run_folder_and_the_output_lands_in_the_given_folder(tmp_path, reaper):
+    stub, output_dir = tmp_path / "stub", tmp_path / "renders" / "one"
+    output_dir.mkdir(parents=True)
+    write_module(stub / REAL_MODULE, "__main__", (
+        "import json, sys\n"
+        "print('engine says hello')\n"
+        f"open(sys.argv[2] + '/{REPORT_FILE}', 'w').write(json.dumps(sys.argv[1:]))\n"
+    ))
+    run_dir = tmp_path / "runs" / "01RUN"
+    engine = launcher.start(run_dir, python_path=(stub,), options=("--render", "checkpoints/merged"), output_dir=output_dir)
+    reaper.track(engine.process)
+    finished(engine)
+
+    assert json.loads((run_dir / REPORT_FILE).read_text(encoding=ENCODING)) == ["--run-dir", str(run_dir), "--render", "checkpoints/merged"]
+    assert "engine says hello" in (output_dir / launcher.OUTPUT_FILE).read_text(encoding=ENCODING)
+    assert not (run_dir / launcher.OUTPUT_FILE).exists()
+
+
 def test_a_start_that_cannot_launch_raises_os_error(tmp_path):
     with pytest.raises(OSError):
         launcher.start(tmp_path / "run", module=FAKE_MODULE, python_path=FAKE_PATH, cwd=tmp_path / "missing")

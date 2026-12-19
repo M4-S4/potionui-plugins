@@ -125,7 +125,11 @@ The Run screen shows the stages with their progress and the time left, the step,
 
 ## The result
 
-When training ends, the Result screen shows one row per checkpoint with its samples. **Scores** compares the faces of the samples to the faces of the dataset and gives each checkpoint a likeness score; the highest is marked **Highest score**, and the likeness curve shows the score along the steps. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It has no samples and no score, and can be exported like the others.
+When training ends, the Result screen shows one row per checkpoint with its samples. **Scores** compares the faces of the samples to the faces of the dataset and gives each checkpoint a likeness score; the highest is marked **Highest score**, and the likeness curve shows the score along the steps. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It can be exported like the others.
+
+To merge other checkpoints, tick **Merge** on two steps or more and click **Merge the selected checkpoints**: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and the steps removed by **Clean up** can no longer be ticked. A merge is possible until the run is cleaned up, also after an export.
+
+A merged checkpoint starts with no samples and no score. **Draw samples**, on any checkpoint without samples, draws them with the prompts and seeds of the run, then scores it like the steps. Drawing uses the graphics card: it is refused while a training run waits or runs, while a generation holds the card, or with less free memory than a run needs. One checkpoint is drawn at a time. A generation that starts on the same card stops the drawing, which then says so; click **Draw samples** again once the card is free.
 
 ### Export
 
@@ -148,4 +152,5 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Windows without Docker, Linux without Docker and macOS were not tried; macOS has no graphics card that training can use.
 - The text encoder runs on the processor during training to keep the graphics memory for the model: preparing the captions takes about 25 seconds a caption the first time, then the training cache serves them.
+- Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
 - Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.

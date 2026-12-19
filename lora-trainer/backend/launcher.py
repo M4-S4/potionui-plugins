@@ -46,16 +46,17 @@ def isolation():
     return {"start_new_session": True}
 
 
-def start(run_dir, *, module=ENGINE_MODULE, python_path=None, cwd=None) -> Engine:
+def start(run_dir, *, module=ENGINE_MODULE, python_path=None, cwd=None, options=(), output_dir=None) -> Engine:
     run_dir = Path(run_dir).absolute()
     run_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(output_dir).absolute() if output_dir is not None else run_dir
     entries = [str(entry) for entry in (python_path if python_path is not None else (plugin_root(), core_root()))]
     inherited = os.environ.get(PYTHONPATH)
     if inherited:
         entries.append(inherited)
     environment = {**os.environ, PYTHONPATH: os.pathsep.join(entries)}
-    command = [sys.executable, "-m", module, RUN_DIR_OPTION, str(run_dir)]
-    with open(run_dir / OUTPUT_FILE, "ab") as output:
+    command = [sys.executable, "-m", module, RUN_DIR_OPTION, str(run_dir), *options]
+    with open(output_dir / OUTPUT_FILE, "ab") as output:
         process = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
             cwd=str(cwd if cwd is not None else core_root()), env=environment, **isolation(),

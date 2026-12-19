@@ -6,9 +6,9 @@ from datetime import UTC, datetime
 from src.plugin_api import HookContext
 
 if __name__.count(".") >= 2:
-    from ..backend import gpu_guard, monitor, runs, settings
+    from ..backend import gpu_guard, monitor, renders, runs, settings
 else:
-    from backend import gpu_guard, monitor, runs, settings
+    from backend import gpu_guard, monitor, renders, runs, settings
 
 logger = logging.getLogger("plugins.lora-trainer")
 
@@ -25,6 +25,8 @@ def limit_of(ask: bool) -> float:
 async def hold(limit=None, poll=POLL) -> None:
     gpu_guard.enter()
     try:
+        if await asyncio.to_thread(renders.busy):
+            await asyncio.to_thread(renders.evict)
         ask = await asyncio.to_thread(settings.gpu_policy) == settings.GENERATION_FIRST
         deadline = time.monotonic() + (await asyncio.to_thread(limit_of, ask) if limit is None else limit)
         while await asyncio.to_thread(monitor.release, ask):

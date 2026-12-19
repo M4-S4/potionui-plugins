@@ -5,7 +5,7 @@ from concurrent.futures import Future
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from backend import PLUGIN_ID, launcher, monitor, paths, queue, runs, tables
+from backend import PLUGIN_ID, launcher, monitor, paths, queue, renders, runs, tables
 from engine.protocol import CHECKPOINT, ENCODING, STARTED, STATE_FILE, read_state
 from hooks import lifecycle_hooks
 from src.plugin_api import HookContext
@@ -110,6 +110,15 @@ def test_on_disable_shuts_the_monitor_down_when_this_plugin_is_disabled(monkeypa
 
     assert lifecycle_hooks.on_disable(context) is context
     assert calls.made == ["shutdown"]
+
+
+def test_on_disable_also_stops_a_sample_render(monkeypatch):
+    calls = Calls(monkeypatch, "shutdown")
+    monkeypatch.setattr(renders, "shutdown", lambda: calls.made.append("render shutdown"))
+
+    lifecycle_hooks.on_disable(_context(hook="plugin.lifecycle.disable"))
+
+    assert calls.made == ["shutdown", "render shutdown"]
 
 
 def test_on_disable_ignores_another_plugin_being_disabled(monkeypatch):

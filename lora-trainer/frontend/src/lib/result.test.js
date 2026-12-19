@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	anotherExportNote,
+	drawReady,
+	mergeReady,
+	renderFinished,
+	renderState,
 	LOAD_TEST_POLL_MS,
 	exportName,
 	exportNotes,
@@ -254,4 +258,57 @@ test('the likeness curve is flat for equal scores, centred for one, and empty wi
 		const empty = likenessCurve(answer(scores.map((score, index) => checkpoint(`c${index}`, index, { identity_score: score }))), 100, 40);
 		assert.deepEqual(empty, { points: [], path: '', best: null });
 	}
+});
+
+const merged = (id, steps, fields) => checkpoint(id, steps.at(-1), { merged_steps: steps, ...fields });
+const drawing = (fields) => ({ checkpoint_id: 'm1', status: 'running', done: 0, total: null, message: '', ...fields });
+
+test('only steps still on disk can be ticked for a merge, never a merged checkpoint', () => {
+	const run = answer([checkpoint('c1', 100, { exportable: false }), checkpoint('c2', 200), merged('m1', [100, 200])]);
+
+	assert.deepEqual(resultGrid(run).rows.map((row) => [row.id, row.mergeable]), [['m1', false], ['c2', true], ['c1', false]]);
+});
+
+test('a merge needs two ticked steps of a finished run and no drawing in progress', () => {
+	const steps = [checkpoint('c1', 100), checkpoint('c2', 200), checkpoint('c3', 300, { exportable: false }), merged('m1', [100, 200])];
+	for (const state of ['selecting', 'done']) {
+		const run = answer(steps, { state });
+		assert.equal(mergeReady(run, ['c1', 'c2']), true, state);
+		assert.equal(mergeReady(run, ['c1']), false, state);
+		assert.equal(mergeReady(run, ['c1', 'c1']), false, state);
+		assert.equal(mergeReady(run, ['c1', 'c3']), false, state);
+		assert.equal(mergeReady(run, ['c1', 'm1']), false, state);
+		assert.equal(mergeReady(run, ['c1', 'gone']), false, state);
+		assert.equal(mergeReady({ ...run, render: drawing() }, ['c1', 'c2']), false, state);
+	}
+	for (const state of ['exporting', 'cancelled']) assert.equal(mergeReady(answer(steps, { state }), ['c1', 'c2']), false, state);
+});
+
+test('samples can be drawn for a checkpoint still on disk that has none, one drawing at a time', () => {
+	const run = answer([checkpoint('c1', 100, { samples: [listed(100, 0)] }), checkpoint('c2', 200, { exportable: false }), merged('m1', [100, 200], { samples: [] })]);
+
+	assert.deepEqual(resultGrid(run).rows.map((row) => [row.id, row.drawable]), [['m1', true], ['c2', false], ['c1', false]]);
+	assert.equal(drawReady(run, 'm1'), true);
+	assert.equal(drawReady(run, 'c2'), false);
+	assert.equal(drawReady(run, 'unknown'), false);
+	assert.equal(drawReady({ ...run, render: drawing() }, 'm1'), false);
+	assert.equal(drawReady({ ...run, render: drawing({ status: 'failed' }) }, 'm1'), true);
+	assert.equal(drawReady({ ...run, state: 'exporting' }, 'm1'), false);
+});
+
+test('a drawing in progress is followed with its count, and an ended one says only why it failed', () => {
+	assert.deepEqual(renderState(null), { live: false, text: '', failed: false });
+	assert.deepEqual(renderState(drawing()), { live: true, text: 'Drawing the samples…', failed: false });
+	assert.deepEqual(renderState(drawing({ done: 1, total: 2 })), { live: true, text: 'Drawing the samples 1 / 2…', failed: false });
+	assert.deepEqual(renderState(drawing({ status: 'done', done: 2, total: 2 })), { live: false, text: '', failed: false });
+	assert.deepEqual(renderState(drawing({ status: 'stopped', message: 'A generation needed the card.' })), { live: false, text: 'A generation needed the card.', failed: true });
+	assert.deepEqual(renderState(drawing({ status: 'failed' })), { live: false, text: 'The samples could not be drawn.', failed: true });
+});
+
+test('the scores are computed again only when the drawing followed on the page has just finished', () => {
+	assert.equal(renderFinished(drawing(), drawing({ status: 'done' })), true);
+	assert.equal(renderFinished(drawing({ status: 'done' }), drawing({ status: 'done' })), false);
+	assert.equal(renderFinished(drawing(), drawing({ status: 'failed' })), false);
+	assert.equal(renderFinished(drawing(), drawing({ status: 'done', checkpoint_id: 'c1' })), false);
+	assert.equal(renderFinished(null, drawing({ status: 'done' })), false);
 });

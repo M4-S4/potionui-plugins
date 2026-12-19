@@ -1,7 +1,9 @@
 import math
 
 import pytest
-from backend import identity, runs
+from backend import identity, merge, runs
+from engine.checkpoint import CHECKPOINTS_DIR, merged_name
+from engine.loop import PNG_SUFFIX, SAMPLES_DIR
 
 from .result_support import FakeFaces, faces, finished, sample_name, sample_path  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
@@ -98,3 +100,21 @@ def test_only_the_checkpoints_not_yet_scored_have_their_samples_looked_at(finish
 
     looked_at = [name for call in faces.detected for name in call]
     assert sorted(looked_at) == sorted([*world.images, *(sample_name(200, index) for index in range(world.prompts))])
+
+
+def test_a_merged_checkpoint_drawn_again_lists_and_scores_its_own_samples_not_those_of_its_last_step(finished, faces):
+    world = finished(steps=(100, 200, 300))
+    merge.ensure(world.run["id"])
+    show_dataset(faces, world)
+    name = merged_name((100, 200, 300))
+    [drawn] = [row for row in runs.checkpoints_of(world.run["id"]) if row["path"] == f"{CHECKPOINTS_DIR}/{name}"]
+    runs.unscore(drawn["id"])
+    for index in range(world.prompts):
+        (world.folder / SAMPLES_DIR / f"{name}-{index}{PNG_SUFFIX}").write_bytes(b"merged sample")
+    faces.show(f"{name}-0{PNG_SUFFIX}", (LARGE, (1.0, 0.0)))
+
+    identity.score(world.run["id"], faces.detect, faces.embed)
+
+    [merged] = [row for row in runs.checkpoints_of(world.run["id"]) if row["path"] == f"{CHECKPOINTS_DIR}/{name}"]
+    assert [sample["path"] for sample in runs.samples_of(merged)] == [f"{SAMPLES_DIR}/{name}-{index}{PNG_SUFFIX}" for index in range(world.prompts)]
+    assert merged["identity_score"] == pytest.approx(HALF)
