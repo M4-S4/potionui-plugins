@@ -19,7 +19,7 @@ HANDLERS = {
 def test_the_manifest_names_the_plugin_and_its_version():
     assert MANIFEST["id"] == PLUGIN_ID == "lora-trainer"
     assert MANIFEST["name"] == "LoRA Trainer"
-    assert MANIFEST["version"] == PLUGIN_VERSION == "0.1.0"
+    assert MANIFEST["version"] == PLUGIN_VERSION == "0.1.1"
     assert MANIFEST["author"] == "M4-S4"
     assert MANIFEST["license"] == "GPL-3.0"
 

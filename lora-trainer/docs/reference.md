@@ -95,7 +95,7 @@ When you lower Steps under one of the periods or the warmup, that field is lower
 
 The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
 
-Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet.
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, with less detail. On a 12 GB card, a Fast sample took about 74 seconds against 147 for Faithful. In that test the likeness scores of the Fast samples were lower on average and ranked the checkpoints differently, so choose the checkpoint to export on Faithful samples.
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 
@@ -156,14 +156,14 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 ## Limits
 
 - One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
-- Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, if a process started by the engine outlives a forced stop, it can stay behind.
-- The text encoder runs on the processor during training to keep the graphics memory for the model: preparing the captions takes about 25 seconds a caption the first time, then the training cache serves them.
+- Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
+- The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
 - Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
 - **Test** proves that a generation with the LoRA finished, not that every key of the file was applied: the count of applied and rejected keys is written only to the log of the server.
 - The engine reads commands between two steps and between two captions, and reads Stop and the graphics card requests of a generation at every denoising step of a sample. A generation that starts while samples are being drawn waits a few seconds: the run saves a checkpoint at its current step and resumes from it once the server is free. The samples of that step can stay incomplete; **Refine +8** draws more on the Result screen.
-- With **Protected run**, the generation request stays open until the run ends. How long the app keeps waiting for it was not measured.
+- With **Protected run**, the generation request stays open until the run ends. In our test a generation waited about 3 minutes, then went through; longer waits were not tried.
 - Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
 - The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
 - A restart of the server container during a run was played on a real run: the run resumed on its own from its last checkpoint and redid the steps after it. Re-creating the container during a run was not played.
-- Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.
+- Samples take about 150 seconds each on a 12 GB card with the Faithful quality and about 75 seconds with Fast; fewer samples make a run shorter.

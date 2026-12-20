@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person from your own images on your PotionUI ser
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.1.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
+Version 0.1.1. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -32,7 +32,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 2. **Captions.** Each image needs a caption that describes the pose, the framing, the clothes, the setting and the light, never the face. **Write captions automatically** asks the language model for them; you can edit any of them, and give an image up to three caption variants, of which training picks one at random at each step. Training puts the trigger and class words at the start of every caption by itself, so they are never written into the captions.
 
    ![The dataset of Lumi: the Captions panel with Write captions automatically, then the images, each with its caption and its caption variants](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/dataset-dark.webp)
-3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which should take about half the time for each sample, with less detail (Fast was not measured on a real run yet).
+3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
 
    ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server, the advanced options and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
 
@@ -65,6 +65,12 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes
+
+### What changed in 0.1.1
+
+- **Captions written faster.** On a 12 GB card the text encoder now writes the captions on the graphics card when at least 9 200 MiB are free, in under a second a caption instead of about 25 seconds on the processor.
+- **Windows without Docker.** A process left by a forced stop is stopped again at the next stop of the same run.
+- **Measured times in the docs.** Samples take about 150 seconds an image with the Faithful profile and about 75 with Fast; choose the checkpoint on Faithful samples. A generation waits for a protected run to end.
 
 ### What changed in 0.1.0
 

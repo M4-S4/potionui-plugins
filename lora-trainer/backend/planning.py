@@ -118,6 +118,7 @@ def _needs(preset):
         "vram_mib": gpu_guard.preset_need_mib(preset),
         "ram_gb": preset["ram_gb_min"],
         "text_encoder_on_cpu": preset["text_encoder_on_cpu"],
+        "text_encoder_gpu_min_free_mib": preset.get("text_encoder_gpu_min_free_mib"),
         "card_gb": measured["card_gb"],
         "steps_per_second": sum(measured["steps_per_second"]) / len(measured["steps_per_second"]),
         "pixels": measured["pixels"],

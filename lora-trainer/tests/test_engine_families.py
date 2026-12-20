@@ -233,6 +233,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
     assert config.memory_preset.id == preset["id"]
     assert config.memory_preset.measured == preset["measured"]
     assert config.memory_preset.text_encoder_on_cpu is True
+    assert config.memory_preset.text_encoder_gpu_min_free_mib == 9200
     assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sampling
     assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
 

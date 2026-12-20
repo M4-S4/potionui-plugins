@@ -11,7 +11,7 @@ from engine.protocol import (
 )
 
 from .dataset_support import OWNER
-from .fixtures import FAKE_MODULE, FAKE_PATH, configure, events_of, lingers, of_type, reaping, recorded_children, wait_until
+from .fixtures import FAKE_MODULE, FAKE_PATH, configure, events_of, interpreter_of, lingers, of_type, reaping, recorded_children, wait_until
 from .gpu_support import INVALIDATE, READ, card  # noqa: F401
 from .run_support import at, create, user
 
@@ -504,7 +504,7 @@ def test_reconcile_adopts_an_engine_that_kept_running_and_follows_it_to_the_end(
 
     monitor.reconcile()
 
-    assert engines[run["id"]].engine.pid == engine.pid
+    assert engines[run["id"]].engine.pid == interpreter_of(engine)
     assert engines[run["id"]].started
     done = until_state(run, runs.SELECTING)
     assert (done["step"], steps_of(done)) == (10, list(range(1, 11)))

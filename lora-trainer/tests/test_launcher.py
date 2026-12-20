@@ -18,6 +18,7 @@ from .fixtures import (
     WAIT_SECONDS,
     configure,
     events_of,
+    interpreter_of,
     lingers,
     reaping,
     recorded_children,
@@ -67,7 +68,7 @@ def test_an_engine_started_by_the_launcher_runs_to_finished_done_with_exit_code_
 
     assert launcher.exit_code(engine) == 0
     assert (events_of(run_dir)[-1]["type"], events_of(run_dir)[-1]["status"]) == (FINISHED, DONE)
-    assert events_of(run_dir)[0]["pid"] == engine.pid
+    assert events_of(run_dir)[0]["pid"] == interpreter_of(engine)
 
 
 def test_the_engine_imports_from_the_given_path_entries_in_order_then_from_the_server_path(tmp_path, reaper, monkeypatch):
@@ -241,7 +242,7 @@ def test_adopt_finds_a_running_engine_from_its_state_file_and_can_kill_it(tmp_pa
     wait_until(lambda: read_state(run_dir))
     adopted = launcher.adopt(run_dir)
 
-    assert (adopted.pid, adopted.run_dir, adopted.process) == (engine.pid, engine.run_dir, None)
+    assert (adopted.pid, adopted.run_dir, adopted.process) == (interpreter_of(engine), engine.run_dir, None)
     assert launcher.alive(adopted)
     assert launcher.kill(adopted)
     assert not launcher.alive(adopted)
@@ -347,23 +348,48 @@ def test_an_adopted_engine_has_no_exit_code(tmp_path, reaper):
     assert launcher.exit_code(adopted) is None
 
 
-def test_kill_reports_failure_when_a_process_of_the_tree_survives(tmp_path, reaper, monkeypatch):
+@pytest.mark.parametrize("windows", [False, True], ids=["process group", "no process group"])
+def test_kill_reports_failure_when_a_process_of_the_tree_survives_and_kills_it_on_the_next_call(tmp_path, reaper, monkeypatch, windows):
     run_dir = configure(tmp_path / "run", children=1, ignore_commands=True, **LONG_RUN)
     engine = begin(reaper, run_dir)
     survivor = recorded_children(run_dir)[0]
+    monkeypatch.setattr(launcher, "WINDOWS", windows)
     really_kill = psutil.Process.kill
 
     def spare_the_child(process):
         if process.pid != survivor:
             really_kill(process)
 
-    monkeypatch.setattr(psutil.Process, "kill", spare_the_child)
-
-    assert not launcher.kill(engine, timeout=SHORT_GRACE)
+    with monkeypatch.context() as sparing:
+        sparing.setattr(psutil.Process, "kill", spare_the_child)
+        assert not launcher.kill(engine, timeout=SHORT_GRACE)
     assert lingers(survivor)
-    monkeypatch.undo()
     assert launcher.kill(engine)
     assert tree_left(engine, run_dir) == []
+
+
+def stub_interpreter(folder):
+    stub = folder / "python-stub"
+    stub.write_text(f'#!/bin/sh\n"{sys.executable}" "$@"\nstatus=$?\nexit $status\n', encoding=ENCODING)
+    stub.chmod(0o755)
+    return stub
+
+
+@pytest.mark.skipif(not POSIX, reason="the stub is a shell script")
+def test_an_engine_started_through_an_interpreter_stub_is_followed_adopted_and_killed_whole(tmp_path, reaper, monkeypatch):
+    monkeypatch.setattr(sys, "executable", str(stub_interpreter(tmp_path)))
+    run_dir = configure(tmp_path / "run", children=1, **LONG_RUN)
+    engine = begin(reaper, run_dir)
+    interpreter = interpreter_of(engine)
+    children = recorded_children(run_dir)
+    wait_until(lambda: read_state(run_dir))
+
+    assert interpreter not in (None, engine.pid)
+    assert events_of(run_dir)[0]["pid"] == interpreter
+    assert launcher.adopt(run_dir).pid == interpreter
+    assert launcher.alive(engine)
+    assert launcher.kill(engine)
+    assert [pid for pid in [engine.pid, interpreter, *children] if lingers(pid)] == []
 
 
 def test_the_plugin_root_is_this_plugin_and_the_core_root_holds_the_plugin_api():
