@@ -63,7 +63,7 @@ def _family_of(engine, path):
     return engine.families.FAMILIES[0]
 
 
-def _copies(user, items, folder):
+def _copies(user, items, folder, style):
     from src.plugin_api import media
 
     images = []
@@ -74,16 +74,16 @@ def _copies(user, items, folder):
             path = target
         except (media.MediaRefError, OSError):
             path = None
-        images.append(checks.ImageInput(item["id"], path, item["caption"], tuple(dataset_items.variants_of(item))))
+        images.append(checks.ImageInput(item["id"], path, dataset_items.caption_for(item, style), tuple(dataset_items.variants_of(item))))
     return images
 
 
-def _image_findings(user, dataset, recipe, buckets):
+def _image_findings(user, dataset, recipe, buckets, style):
     from src.plugin_api import media
 
     items = [item for item in dataset_items.list_for(user, dataset["id"]) if item["state"] == dataset_items.ACTIVE]
     with _scratch() as folder:
-        images = _copies(user, items, folder)
+        images = _copies(user, items, folder, style)
         with gpu_guard.own():
             return checks.check_images(images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces)
 
@@ -104,7 +104,7 @@ def _plan(user, app, dataset_id, request):
         *checks.check_family(family, compat.training_status(app)),
         *checks.check_gpu(gpu_guard.free_mib()),
         *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), found[weights.DENOISER]["path"]),
-        *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options))),
+        *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options)), adapter.caption_style),
     ]
     plan = SimpleNamespace(findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None)
     if not checks.summarize(findings).can_launch:
@@ -112,7 +112,7 @@ def _plan(user, app, dataset_id, request):
     layout = layouts[0]
     denoiser = {**found[weights.DENOISER], run_config.FORMAT: layout.format}
     plan.config = run_config.compose(adapter, recipe, dataset, options, {**found, weights.DENOISER: denoiser}, settings.max_run_hours())
-    plan.version = dataset_versions.freeze(user, dataset_id)
+    plan.version = dataset_versions.freeze(user, dataset_id, adapter.caption_style)
     version_dir = paths.version_dir(paths.roots(), dataset_id, plan.version["id"])
     weight_paths = {role: entry["path"] for role, entry in found.items()}
     full = run_config.document({"id": PREFLIGHT_RUN_ID, "config": plan.config}, weight_paths, version_dir)

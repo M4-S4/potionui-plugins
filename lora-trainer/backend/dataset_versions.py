@@ -105,17 +105,22 @@ def _face(entry):
 def _caption_entry(entry):
     variants = dataset_items.variants_of(entry["item"])
     return {
-        "file": entry["file"], "caption": entry["item"]["caption"],
+        "file": entry["file"], "caption": entry["caption"],
         **({"variants": variants} if variants else {}), **({FACE: entry[FACE]} if FACE in entry else {}),
     }
 
 
-def _fingerprint(dataset, entries):
+def _style(style):
+    return {} if style == dataset_items.PROSE else {"caption_style": style}
+
+
+def _fingerprint(dataset, entries, style):
     document = {
         "recipe": dataset["recipe"],
         "trigger_word": dataset["trigger_word"],
         "class_word": dataset["class_word"],
-        "items": [[entry["sha256"], entry["item"]["caption"], *_variants(entry), *_face(entry)] for entry in entries],
+        "items": [[entry["sha256"], entry["caption"], *_variants(entry), *_face(entry)] for entry in entries],
+        **_style(style),
     }
     return hashlib.sha256(dataset_items.canonical_json(document).encode("utf-8")).hexdigest()
 
@@ -133,7 +138,7 @@ def _write_json(path, document):
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
-def _write_files(staging, dataset, version, entries):
+def _write_files(staging, dataset, version, entries, style):
     _write_json(staging / CAPTIONS_FILE, {
         "schema": SCHEMA,
         "items": [_caption_entry(entry) for entry in entries],
@@ -147,6 +152,7 @@ def _write_files(staging, dataset, version, entries):
         "class_word": dataset["class_word"],
         "created_at": version["created_at"],
         "fingerprint": version["fingerprint"],
+        **_style(style),
         "items": [
             {"file": entry["file"], "sha256": entry["sha256"], "bytes": entry["bytes"], "item_id": entry["item"]["id"]}
             for entry in entries
@@ -165,12 +171,12 @@ def _insert(version):
         return datasets.fetch(cursor, TABLE, version["id"])
 
 
-def freeze(user, dataset_id):
+def freeze(user, dataset_id, style=dataset_items.PROSE):
     dataset = datasets.own(user, dataset_id)
     items = [item for item in dataset_items.list_for(user, dataset_id) if item["state"] == dataset_items.ACTIVE]
     if not items:
         raise Invalid("no_active_item", "The dataset has no active item")
-    empty = [item["id"] for item in items if not item["caption"]]
+    empty = [item["id"] for item in items if not dataset_items.caption_for(item, style)]
     if empty:
         raise Invalid("empty_caption", "Some active items have no caption", items=empty)
     version_id = generate_ulid()
@@ -178,15 +184,15 @@ def freeze(user, dataset_id):
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=target.parent))
     try:
-        entries = _copy(user, items, staging)
+        entries = [{**entry, "caption": dataset_items.caption_for(entry["item"], style)} for entry in _copy(user, items, staging)]
         _add_faces(entries, staging, RECIPES[dataset["recipe"]])
-        fingerprint = _fingerprint(dataset, entries)
+        fingerprint = _fingerprint(dataset, entries, style)
         existing = _existing(dataset_id, fingerprint)
         if existing is not None:
             return existing
         created_at = datetime.now(UTC).strftime(TIMESTAMP_FORMAT)
         version = {"id": version_id, "dataset_id": dataset_id, "fingerprint": fingerprint, "created_at": created_at}
-        _write_files(staging, dataset, version, entries)
+        _write_files(staging, dataset, version, entries, style)
         os.replace(staging, target)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

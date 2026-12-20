@@ -32,6 +32,7 @@ ATTRIBUTES = {
     "family": "test_family", "label": "Test family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
     "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sample_profiles": {"only": {"steps": 4, "cfg": 1.0, "shift": 1.0}}, "bucket_step": 64, "resolutions": (512,),
     "precision": "bf16", "formats": ("bf16",), "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
+    "caption_style": "prose",
 }
 
 
@@ -59,6 +60,13 @@ def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_
 
     with pytest.raises(TypeError, match="sample_profiles"):
         register(type("ProfilelessAdapter", (FamilyAdapter,), namespace))
+
+
+def test_register_refuses_an_adapter_class_with_an_unknown_caption_style():
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "caption_style": "haiku"}
+
+    with pytest.raises(TypeError, match="haiku"):
+        register(type("PoetAdapter", (FamilyAdapter,), namespace))
 
 
 MEASURE = {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024}

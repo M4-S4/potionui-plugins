@@ -4,13 +4,14 @@ from dataclasses import dataclass
 
 from torch import Tensor
 
+from ..config import CAPTION_STYLES
 from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
 ENGINE_FAMILIES = (*FAMILIES, "flux2_klein")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
-    "resolutions", "precision", "formats", "memory_presets", "load_test",
+    "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
 )
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
@@ -142,6 +143,8 @@ def register(adapter_class):
     for name in REQUIRED_METHODS:
         if getattr(adapter_class, name, None) is getattr(FamilyAdapter, name):
             raise TypeError(f"adapter {adapter_class.__name__} does not define the method {name}")
+    if adapter_class.caption_style not in CAPTION_STYLES:
+        raise TypeError(f"adapter {adapter_class.__name__} has the unknown caption style {adapter_class.caption_style}")
     if not adapter_class.sample_profiles:
         raise TypeError(f"adapter {adapter_class.__name__} defines no profile in sample_profiles")
     for name, profile in adapter_class.sample_profiles.items():

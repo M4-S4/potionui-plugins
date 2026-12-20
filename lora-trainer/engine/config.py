@@ -20,6 +20,7 @@ FIXED_GRID = "fixed_grid"
 NOISE_SAMPLERS = (NOISE_SAMPLER, FIXED_GRID)
 DEFAULT_TARGETS = "default"
 LORA_KINDS = ("lora", "lokr")
+CAPTION_STYLES = ("prose", "tags", "json")
 AUTO_FACTOR = -1
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")

@@ -157,6 +157,21 @@ def test_an_item_gets_a_caption_is_excluded_and_is_removed(site, library):
     refused(site().delete(url), 404, "item_not_found")
 
 
+def test_an_item_keeps_one_caption_per_style_beside_its_prose_caption(site, library):
+    dataset = created(site)
+    items_url = f"{DATASETS}/{dataset['id']}/items"
+    item = site().post(items_url, json={"refs": [library.image(OWNER, "a.png")]}).json()["data"]["added"][0]
+    url = f"{BASE}/items/{item['id']}"
+    site().patch(url, json={"caption": "smiling in a park"})
+
+    tagged = site().patch(url, json={"caption": " smile, park ", "style": "tags"}).json()["data"]
+
+    assert tagged["caption"] == "smiling in a park"
+    assert tagged["styled_captions"] == {"tags": "smile, park"}
+    assert site().get(items_url).json()["data"][0]["styled_captions"] == {"tags": "smile, park"}
+    refused(site().patch(url, json={"caption": "x", "style": "haiku"}), 400, "invalid_caption_style")
+
+
 def test_every_dataset_route_needs_a_signed_in_user(site):
     assert site(None).get(DATASETS).status_code in (401, 403)
     assert site(None).post(DATASETS, json=FIELDS).status_code in (401, 403)

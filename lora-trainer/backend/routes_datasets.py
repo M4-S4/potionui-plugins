@@ -31,6 +31,7 @@ class NewItems(BaseModel):
 
 class ItemChanges(BaseModel):
     caption: Optional[str] = None
+    style: str = dataset_items.PROSE
     variants: Optional[List[Any]] = None
     state: Optional[str] = None
 
@@ -38,7 +39,7 @@ class ItemChanges(BaseModel):
 def item_view(item):
     return {
         **item, "media_ref": json.loads(item["media_ref"]), "preflight": json.loads(item["preflight"]) if item["preflight"] else None,
-        "variants": dataset_items.variants_of(item),
+        "variants": dataset_items.variants_of(item), dataset_items.STYLED: dataset_items.styled_of(item),
     }
 
 
@@ -47,7 +48,7 @@ def change_item(user, item_id, changes):
         raise Invalid("nothing_to_change", "Give a caption, variants or a state")
     item = None
     if changes.caption is not None:
-        item = dataset_items.set_caption(user, item_id, changes.caption)
+        item = dataset_items.set_caption(user, item_id, changes.caption, changes.style)
     if changes.variants is not None:
         item = dataset_items.set_variants(user, item_id, changes.variants)
     if changes.state is not None:

@@ -565,3 +565,27 @@ def test_with_two_families_a_base_model_of_another_family_than_the_one_asked_is_
 
     assert not report["can_launch"]
     assert "weights_refused" in [finding["code"] for finding in report["findings"]]
+
+
+class TaggedTwinAdapter(TwinAdapter):
+    caption_style = "tags"
+
+
+def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of_the_dataset(twin, monkeypatch):
+    monkeypatch.setitem(families._INSTANCES, "twin", TaggedTwinAdapter())
+    monkeypatch.setitem(compat.VALIDATED_CORE_VERSIONS, "twin", (VALIDATED,))
+    _, added = twin.fill()
+    asked = {"models": {**MODELS, "denoiser": "twin-dit"}}
+
+    blocked = preflight(twin, request=asked)
+
+    assert not blocked["can_launch"]
+    assert {code for code, item_id in blocking(blocked) if item_id} == {"empty_caption"}
+    for number, item in enumerate(added):
+        dataset_items.set_caption(twin.owner, item["id"], f"tag{number}, smile", style="tags")
+
+    run = create(twin, request=asked)
+
+    folder = paths.version_dir(paths.roots(), twin.dataset["id"], run["dataset_version_id"])
+    written = json.loads((folder / dataset_versions.CAPTIONS_FILE).read_text(encoding="utf-8"))
+    assert [entry["caption"] for entry in written["items"]] == [f"tag{number}, smile" for number in range(len(added))]

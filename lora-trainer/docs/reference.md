@@ -52,6 +52,8 @@ An image can be excluded from the next runs without being removed from the datas
 
 Training puts the trigger word and the class word at the start of every caption by itself. At each step it picks one of the captions of the image at random, when the image has variants.
 
+Each image can also keep one caption per style, beside its prose caption: `tags` (comma-separated tags) and `json` (a structured description). Every model family reads one style, and a run trains on the captions of that style; the Check and the frozen version of the dataset use them too. The families offered today all read prose. A caption in another style is set through the item route with `style`; the page edits prose only for now.
+
 ## The Check
 
 The Check runs when you open **Check and launch**. A blocking finding keeps the run from starting; a warning does not. The result of the last Check is kept in your browser and shown again while the dataset has not changed.

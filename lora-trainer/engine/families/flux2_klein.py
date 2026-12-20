@@ -116,6 +116,7 @@ class Flux2KleinAdapter(FamilyAdapter):
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)
+    caption_style = "prose"
     precision = BF16
     formats = (BF16,)
     memory_presets = ()

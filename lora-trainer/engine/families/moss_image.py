@@ -114,6 +114,7 @@ class MossImageAdapter(FamilyAdapter):
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)
+    caption_style = "prose"
     precision = BF16
     formats = (INT8_CONVROT, BF16)
     memory_presets = (
