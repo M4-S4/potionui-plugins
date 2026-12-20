@@ -57,8 +57,16 @@ NOT_RUNNING = ("run_not_running", "This run is not running")
 LOAD_TEST = "load_test_generation_id"
 
 
+def stamp(moment):
+    return moment.astimezone(UTC).strftime(TIMESTAMP_FORMAT)
+
+
+def moment_of(value):
+    return datetime.strptime(value, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
+
+
 def _now():
-    return datetime.now(UTC).strftime(TIMESTAMP_FORMAT)
+    return stamp(datetime.now(UTC))
 
 
 def _not_found():
@@ -121,7 +129,7 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
     return _write(cursor, row["id"], changes)
 
 
-def insert(owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config):
+def insert(owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config, start_after=None, idle_minutes=None):
     from src.plugin_api import db
 
     run_id = generate_ulid()
@@ -129,9 +137,10 @@ def insert(owner_user_id, dataset_version_id, base_model_id, base_model_sha256, 
     with LOCK, db.get_cursor() as cursor:
         cursor.execute(
             f"INSERT INTO {TABLE} (id, owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config, state,"
-            " queued_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " queued_at, created_at, updated_at, start_after, idle_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (run_id, owner_user_id, dataset_version_id, base_model_id, base_model_sha256,
-             dataset_items.canonical_json(config), QUEUED, now, now, now),
+             dataset_items.canonical_json(config), QUEUED, now, now, now,
+             None if start_after is None else stamp(start_after), idle_minutes or None),
         )
         return _load(datasets.fetch(cursor, TABLE, run_id))
 

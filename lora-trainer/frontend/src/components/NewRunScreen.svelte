@@ -28,7 +28,8 @@
 		refusedFindings,
 		restoreCheck,
 		sampleSeconds,
-		savedChecks
+		savedChecks,
+		startOf
 	} from '../lib/newRun.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
@@ -64,6 +65,7 @@
 	let loadError = $state('');
 	let busy = $state(false);
 	let kept = $state(false);
+	let start = $state({ later: false, at: '', idleMinutes: 30 });
 
 	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
 	const plan = $derived(planOf(chosen, base?.family ?? family));
@@ -189,7 +191,7 @@
 	async function launch() {
 		busy = true;
 		refusal = '';
-		const result = await createRun(api, launchBody(datasetId, check));
+		const result = await createRun(api, launchBody(datasetId, check, startOf(start)));
 		busy = false;
 		if (result.ok) {
 			savedChecks.forget(storage(), datasetId);
@@ -258,8 +260,24 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<h2 class="mr-auto text-md font-semibold text-fg">Check and launch</h2>
 				<ActionButton disabled={busy || !plan} onclick={runCheck}>{busy ? 'Working…' : 'Check'}</ActionButton>
-				<ActionButton variant="primary" disabled={busy || !ready} onclick={launch}>Launch</ActionButton>
+				<ActionButton variant="primary" disabled={busy || !ready} onclick={launch}>{start.later ? 'Launch later' : 'Launch'}</ActionButton>
 			</div>
+			<fieldset class="flex flex-wrap items-end gap-3">
+				<label class="flex items-center gap-2 text-sm text-fg-muted">
+					<input type="checkbox" bind:checked={start.later} />
+					Start later
+				</label>
+				{#if start.later}
+					<label class={LABEL}>
+						Not before
+						<input class={FIELD} type="datetime-local" bind:value={start.at} />
+					</label>
+					<label class={LABEL}>
+						Once the graphics card has been free for (minutes)
+						<input class={FIELD} type="number" min="0" max="1440" step="1" bind:value={start.idleMinutes} />
+					</label>
+				{/if}
+			</fieldset>
 			{#if kept && !stale}
 				<p class="text-sm text-fg-muted">Result of your last check: the dataset, the models and the options have not changed since.</p>
 			{/if}

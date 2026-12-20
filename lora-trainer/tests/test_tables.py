@@ -17,7 +17,8 @@ EXPECTED_COLUMNS = {
     "lora_trainer_runs": [
         "id", "owner_user_id", "dataset_version_id", "base_model_id", "base_model_sha256", "config", "state", "step",
         "error_code", "error_message", "chosen_checkpoint_id", "output_model_id", "intent", "interrupted_by", "queued_at",
-        "events_offset", "created_at", "updated_at", "started_at", "finished_at", "load_test_generation_id",
+        "events_offset", "created_at", "updated_at", "started_at", "finished_at", "load_test_generation_id", "start_after",
+        "idle_minutes",
     ],
     "lora_trainer_checkpoints": ["id", "run_id", "step", "path", "samples", "identity_score", "created_at"],
     "lora_trainer_run_spans": ["id", "run_id", "owner_user_id", "started_at", "ended_at"],

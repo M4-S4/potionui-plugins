@@ -194,12 +194,16 @@ def preflight(user, app, dataset_id, request) -> dict:
     }
 
 
-def create(user, app, dataset_id, request) -> dict:
+def create(user, app, dataset_id, request, start=None) -> dict:
     plan = _plan(user, app, dataset_id, request)
     if not checks.summarize(plan.findings).can_launch:
         blocking = [asdict(finding) for finding in plan.findings if finding.severity == checks.BLOCKING]
         raise Invalid("preflight_failed", "The run cannot start. See the findings.", items=blocking)
     denoiser = plan.found[weights.DENOISER]
-    run = runs.insert(user.id, plan.version["id"], denoiser["model_id"], denoiser["sha256"], plan.config)
+    start = start or {}
+    run = runs.insert(
+        user.id, plan.version["id"], denoiser["model_id"], denoiser["sha256"], plan.config,
+        start_after=start.get("at"), idle_minutes=start.get("idle_minutes"),
+    )
     paths.run_dir(paths.roots(), run["id"]).mkdir(parents=True, exist_ok=True)
     return run

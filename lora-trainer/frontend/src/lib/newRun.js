@@ -242,8 +242,14 @@ export function launchReady(check, plan, form, items = []) {
 	return check !== null && check.canLaunch && !isStale(check, plan, form, items);
 }
 
-export function launchBody(datasetId, check) {
-	return { dataset_id: datasetId, ...check.request };
+export function startOf({ later, at, idleMinutes }) {
+	if (!later) return null;
+	const minutes = Number(idleMinutes);
+	return { at: at ? new Date(at).toISOString() : null, idle_minutes: Number.isInteger(minutes) && minutes > 0 ? minutes : 0 };
+}
+
+export function launchBody(datasetId, check, start = null) {
+	return { dataset_id: datasetId, ...check.request, ...(start ? { start } : {}) };
 }
 
 export function refusedFindings(error, items) {

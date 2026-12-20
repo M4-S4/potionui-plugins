@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import FastAPI
@@ -29,7 +30,7 @@ REPORT = {"ok": True, "findings": []}
 VIEW_KEYS = {
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", "config", "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id", "queue_position",
+    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "queue_position",
 }
 CHECKPOINT_KEYS = {"id", "step", "path", "samples", "identity_score", "created_at"}
 SECRET = "/srv/models/base.safetensors"
@@ -65,8 +66,8 @@ def plans(monkeypatch):
         recorder(user.id, app, dataset_id, request)
         return REPORT
 
-    def make(user, app, dataset_id, request):
-        recorder(user.id, app, dataset_id, request)
+    def make(user, app, dataset_id, request, start=None):
+        recorder(user.id, app, dataset_id, request, start)
         return create(user.id)
 
     monkeypatch.setattr(planning, "preflight", preflight)
@@ -123,7 +124,7 @@ def test_a_preflight_without_options_or_family_hands_their_defaults_to_planning(
 
 
 def test_a_failed_preflight_comes_through_with_its_findings(site, monkeypatch):
-    def failing(user, app, dataset_id, request):
+    def failing(user, app, dataset_id, request, start=None):
         raise Invalid("preflight_failed", "The dataset is not ready", items=FINDINGS)
 
     monkeypatch.setattr(planning, "preflight", failing)
@@ -144,12 +145,21 @@ def test_creating_a_run_hands_the_plan_to_planning_publishes_it_and_answers_its_
 
     assert set(view) == VIEW_KEYS
     assert (view["owner_user_id"], view["state"], view["config"], view["queue_position"]) == (OWNER, runs.QUEUED, CONFIG, 0)
-    assert plans.calls[0][2:] == (ULID, PLAN)
+    assert plans.calls[0][2:] == (ULID, PLAN, None)
     assert [call[0]["id"] for call in published.calls] == [view["id"]]
 
 
+def test_a_delayed_start_reaches_planning_in_utc_and_a_time_without_zone_or_a_wrong_wait_is_refused(site, plans):
+    data(site().post(RUNS, json={**NEW_RUN, "start": {"at": "2026-12-21T02:30:00+01:00", "idle_minutes": 15}}))
+
+    assert plans.calls[0][4] == {"at": datetime(2026, 12, 21, 1, 30, tzinfo=UTC), "idle_minutes": 15}
+    assert site().post(RUNS, json={**NEW_RUN, "start": {"at": "2026-12-21T02:30:00"}}).status_code == 422
+    assert site().post(RUNS, json={**NEW_RUN, "start": {"idle_minutes": -1}}).status_code == 422
+    assert site().post(RUNS, json={**NEW_RUN, "start": {"idle_minutes": 1441}}).status_code == 422
+
+
 def test_a_refusal_of_planning_comes_through_and_publishes_nothing(site, monkeypatch, published):
-    def failing(user, app, dataset_id, request):
+    def failing(user, app, dataset_id, request, start=None):
         raise Invalid("preflight_failed", "The dataset is not ready", items=FINDINGS)
 
     monkeypatch.setattr(planning, "create", failing)

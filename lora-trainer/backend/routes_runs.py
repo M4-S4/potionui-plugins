@@ -1,7 +1,8 @@
+from datetime import UTC
 from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
@@ -26,10 +27,11 @@ DEFAULT_LIMIT = 500
 MAX_LIMIT = 2000
 CANDIDATES_LIMIT = 500
 CONFIG = "config"
+MAX_IDLE_MINUTES = 1440
 RUN_FIELDS = (
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id",
+    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes",
 )
 DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
 CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created_at")
@@ -66,8 +68,14 @@ class Plan(Strict):
     family: Optional[str] = None
 
 
+class Start(Strict):
+    at: Optional[AwareDatetime] = None
+    idle_minutes: int = Field(0, ge=0, le=MAX_IDLE_MINUTES)
+
+
 class NewRun(Plan):
     dataset_id: str
+    start: Optional[Start] = None
 
 
 class SampleNow(Strict):
@@ -117,8 +125,14 @@ def plan_of(body):
     return body.model_dump(include=set(Plan.model_fields))
 
 
+def start_of(body):
+    if body.start is None:
+        return None
+    return {"at": body.start.at and body.start.at.astimezone(UTC), "idle_minutes": body.start.idle_minutes}
+
+
 def created(user, app, body):
-    run = planning.create(user, app, body.dataset_id, plan_of(body))
+    run = planning.create(user, app, body.dataset_id, plan_of(body), start=start_of(body))
     monitor.publish(run)
     return run_view(run)
 

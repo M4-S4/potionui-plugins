@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -196,6 +197,16 @@ def test_a_run_over_the_disk_of_the_plan_of_the_user_blocks_the_check_and_the_la
     assert finding["detail"]["needed_bytes"] == result["estimate"]["total"]
     with pytest.raises(Invalid):
         create(world)
+
+
+def test_a_created_run_keeps_its_delayed_start(world):
+    world.fill()
+    at = datetime(2026, 12, 21, 1, 30, tzinfo=UTC)
+
+    run = planning.create(world.owner, app(VALIDATED), world.dataset["id"], REQUEST, start={"at": at, "idle_minutes": 15})
+
+    assert (run["start_after"], run["idle_minutes"]) == (runs.stamp(at), 15)
+    assert (create(world)["start_after"], create(world)["idle_minutes"]) == (None, None)
 
 
 def test_warnings_alone_do_not_block_and_the_preflight_reports_options_and_estimate(world):

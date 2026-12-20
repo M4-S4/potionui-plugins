@@ -778,6 +778,9 @@ def test_an_unsubscribed_callback_gets_nothing_more(trainers):
     assert received == [{"type": STARTED}]
 
 
+TICK_AT = datetime(2026, 12, 21, 1, 0, tzinfo=UTC)
+
+
 def test_a_tick_that_fails_on_one_run_still_follows_the_others_and_pumps_the_queue(trainers, monkeypatch, caplog):
     broken, healthy = at(runs.TRAINING), at(runs.TRAINING)
     followed, pumped = [], []
@@ -788,11 +791,11 @@ def test_a_tick_that_fails_on_one_run_still_follows_the_others_and_pumps_the_que
         followed.append(run["id"])
 
     monkeypatch.setattr(monitor, "follow", follow)
-    monkeypatch.setattr(queue, "pump", pumped.append)
+    monkeypatch.setattr(queue, "pump", lambda launch, now: pumped.append((launch, now)))
     with caplog.at_level(logging.ERROR, logger=LOGGER):
-        monitor.tick()
+        monitor.tick(TICK_AT)
 
-    assert (followed, pumped) == ([healthy["id"]], [monitor.launch])
+    assert (followed, pumped) == ([healthy["id"]], [(monitor.launch, TICK_AT)])
     assert [record.exc_info[0] for record in caplog.records if record.name == LOGGER] == [RuntimeError]
 
 

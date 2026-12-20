@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUN_POLL_MS, hasResult, isLive, resultActions, resultLabel, runActions, runSummary } from './runs.js';
+import { RUN_POLL_MS, hasResult, isLive, resultActions, resultLabel, runActions, runSummary, waitText } from './runs.js';
 
 const STATES = ['queued', 'preparing', 'caching', 'training', 'yielded', 'interrupted', 'selecting', 'exporting', 'done', 'failed', 'cancelled'];
 
@@ -157,4 +157,19 @@ test('a run summary names the dataset of the run, or nothing once the dataset is
 	assert.equal(runSummary(run({ dataset: { id: 'd1', name: 'Portraits' } })).dataset, 'Portraits');
 	assert.equal(runSummary(run({ dataset: null })).dataset, '');
 	assert.equal(runSummary(run({})).dataset, '');
+});
+
+test('a queued run with a delayed start says when it may start, other runs say nothing', () => {
+	const delayed = runSummary({ state: 'queued', start_after: '2026-12-21 01:30:00.000000', idle_minutes: 15 });
+	const timeOnly = runSummary({ state: 'queued', start_after: '2026-12-21 01:30:00.000000', idle_minutes: null });
+	const idleOnly = runSummary({ state: 'queued', start_after: null, idle_minutes: 30 });
+	const format = (date) => date.toISOString();
+
+	assert.deepEqual(delayed.wait, { at: new Date(Date.UTC(2026, 11, 21, 1, 30)), idleMinutes: 15 });
+	assert.equal(waitText(delayed.wait, format), 'Starts after 2026-12-21T01:30:00.000Z, once the graphics card has been free for 15 min');
+	assert.equal(waitText(timeOnly.wait, format), 'Starts after 2026-12-21T01:30:00.000Z');
+	assert.equal(waitText(idleOnly.wait, format), 'Starts once the graphics card has been free for 30 min');
+	assert.equal(runSummary({ state: 'queued' }).wait, null);
+	assert.equal(runSummary({ state: 'training', start_after: '2026-12-21 01:30:00.000000', idle_minutes: 15 }).wait, null);
+	assert.equal(waitText(null, format), '');
 });

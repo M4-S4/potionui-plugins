@@ -253,7 +253,7 @@ def tick(now=None):
         _follow_all(now)
         _requeue()
         if gpu_guard.clear(now):
-            queue.pump(launch)
+            queue.pump(launch, now)
 
 
 def release(ask, now=None):

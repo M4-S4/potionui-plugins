@@ -20,16 +20,12 @@ def disk_used(user_id) -> int:
     return sum(disk.used_bytes(folder) for folder in folders if folder.exists())
 
 
-def _moment(value):
-    return datetime.strptime(value, runs.TIMESTAMP_FORMAT).replace(tzinfo=UTC)
-
-
 def training_hours(user_id, start, end, now=None) -> float:
     now = now or datetime.now(UTC)
     seconds = 0.0
     for started_at, ended_at in runs.spans_of(user_id):
-        first = _moment(started_at)
-        last = now if ended_at is None else _moment(ended_at)
+        first = runs.moment_of(started_at)
+        last = now if ended_at is None else runs.moment_of(ended_at)
         if start is not None:
             first = max(first, start)
         if end is not None:

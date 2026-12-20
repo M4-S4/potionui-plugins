@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, familyLabel, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, familyLabel, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, startOf, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -466,4 +466,16 @@ test('ticking an extra size adds it largest first, unticking removes it, and a f
 test('choosing a resolution that was ticked as an extra size drops it from the extras', () => {
 	assert.deepEqual(withResolution({ resolution: 768, extra_resolutions: [768, 512] }).extra_resolutions, [512]);
 	assert.deepEqual(withResolution({ resolution: 768 }).extra_resolutions, []);
+});
+
+test('a launch later sends the earliest time in UTC and the free-card wait, a launch now sends no start', () => {
+	const check = { request: { models: PLAN.models, options: {} } };
+	const local = '2026-12-21T02:30';
+
+	assert.equal(startOf({ later: false, at: local, idleMinutes: 15 }), null);
+	assert.deepEqual(startOf({ later: true, at: local, idleMinutes: 15 }), { at: new Date(local).toISOString(), idle_minutes: 15 });
+	assert.deepEqual(startOf({ later: true, at: '', idleMinutes: 30 }), { at: null, idle_minutes: 30 });
+	assert.deepEqual(startOf({ later: true, at: '', idleMinutes: '' }), { at: null, idle_minutes: 0 });
+	assert.deepEqual(launchBody('d1', check, { at: null, idle_minutes: 30 }), { dataset_id: 'd1', models: PLAN.models, options: {}, start: { at: null, idle_minutes: 30 } });
+	assert.equal('start' in launchBody('d1', check, null), false);
 });

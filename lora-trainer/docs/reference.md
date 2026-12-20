@@ -136,7 +136,7 @@ The face boxes are found when the dataset is frozen for a run, by the face detec
 
 | State | Meaning |
 |---|---|
-| Waiting in the queue | Another run trains; one run trains at a time. |
+| Waiting in the queue | Another run trains, one run trains at a time; or the run was launched for later and waits for its time. |
 | Preparing | The engine starts and loads the models. |
 | Preparing the images and captions | The images and captions are encoded once and kept in the training cache, which the next runs of the same images reuse. |
 | Training | The steps run. |
@@ -147,6 +147,8 @@ The face boxes are found when the dataset is frozen for a run, by the face detec
 | Done | Exported. Another checkpoint can still be exported until Clean up. |
 | Failed | The engine stopped on an error. The page shows it; the engine log of the run has the detail. |
 | Cancelled | You cancelled the run. |
+
+**Start later**, next to **Launch**, keeps the run in the queue until a time you choose, until the graphics card has been free of generations for a number of minutes (up to 1 440), or both. Runs queued behind it that may start go first. The run page and the list say what it waits for.
 
 **Stop** saves a checkpoint at the current step and ends the run as Interrupted. **Resume** continues from the last checkpoint and may change the learning rate. **Cancel** ends the run for good.
 
