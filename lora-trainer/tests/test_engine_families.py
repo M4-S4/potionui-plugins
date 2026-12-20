@@ -8,7 +8,8 @@ from engine import ENGINE_VERSION
 from engine.config import BF16, INT8_CONVROT, load_config
 from engine.errors import EngineError
 from engine.export import read_lora, save_lora
-from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, get, register
+from engine import families
+from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, get, register, sample_settings
 from engine.families.moss_image import MossImageAdapter
 from engine.noise import sample_sigmas
 
@@ -29,7 +30,7 @@ def leave_nothing(*args):
 
 ATTRIBUTES = {
     "family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
-    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sample_profiles": {"only": {}}, "bucket_step": 64, "resolutions": (512,),
+    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sample_profiles": {"only": {"steps": 4, "cfg": 1.0, "shift": 1.0}}, "bucket_step": 64, "resolutions": (512,),
     "precision": "bf16", "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
 }
 
@@ -58,6 +59,40 @@ def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_
 
     with pytest.raises(TypeError, match="sample_profiles"):
         register(type("ProfilelessAdapter", (FamilyAdapter,), namespace))
+
+
+MEASURE = {"seconds_per_image": 149.0, "date": "2026-12-18", "card_gb": 12, "side": 1024}
+
+
+@pytest.mark.parametrize("profile", [
+    pytest.param({"cfg": 1.0, "shift": 1.0}, id="no_steps"),
+    pytest.param({"steps": 4, "shift": 1.0}, id="no_cfg"),
+    pytest.param({"steps": 4, "cfg": 1.0}, id="no_shift"),
+    pytest.param({"steps": 0, "cfg": 1.0, "shift": 1.0}, id="zero_steps"),
+    pytest.param({"steps": True, "cfg": 1.0, "shift": 1.0}, id="bool_steps"),
+    pytest.param({"steps": 4.0, "cfg": 1.0, "shift": 1.0}, id="real_steps"),
+    pytest.param({"steps": 4, "cfg": 0.5, "shift": 1.0}, id="cfg_under_one"),
+    pytest.param({"steps": 4, "cfg": 1.0, "shift": 0}, id="zero_shift"),
+    pytest.param({"steps": 4, "cfg": "3", "shift": 1.0}, id="text_cfg"),
+    pytest.param({"steps": 4, "cfg": 1.0, "shift": 1.0, "sampler": "dpmpp_2m"}, id="unknown_key"),
+    pytest.param({"steps": 4, "cfg": 1.0, "shift": 1.0, "measured": {**MEASURE, "seconds_per_image": 0}}, id="zero_seconds"),
+    pytest.param({"steps": 4, "cfg": 1.0, "shift": 1.0, "measured": {"seconds_per_image": 3.0}}, id="measure_without_its_context"),
+    pytest.param({"steps": 4, "cfg": 1.0, "shift": 1.0, "measured": {**MEASURE, "gpu": "x"}}, id="measure_with_unknown_key"),
+    pytest.param("fast", id="not_a_mapping"),
+])
+def test_register_refuses_a_malformed_sample_profile_and_names_it(profile):
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "sample_profiles": {"broken": profile}}
+
+    with pytest.raises(TypeError, match="sample profile broken"):
+        register(type("MalformedAdapter", (FamilyAdapter,), namespace))
+
+
+def test_register_accepts_a_sample_profile_with_a_dated_measure(monkeypatch):
+    monkeypatch.setattr(families, "_ADAPTERS", dict(families._ADAPTERS))
+    profile = {"steps": 4, "cfg": 1, "shift": 1.0, "measured": MEASURE}
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "family": "measured_family", "sample_profiles": {"m": profile}}
+
+    assert register(type("MeasuredAdapter", (FamilyAdapter,), namespace)).sample_profiles == {"m": profile}
 
 
 def test_an_unknown_family_is_a_config_error_that_names_it_and_lists_the_known_ones():
@@ -207,10 +242,14 @@ def test_the_sample_profiles_of_moss_image_are_faithful_first_then_fast_with_hal
     profiles = get("moss_image").sample_profiles
 
     assert profiles == {
-        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0, "measured": MEASURE},
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
     }
     assert list(profiles) == ["faithful", "fast"]
+
+
+def test_the_sample_settings_of_a_profile_are_its_steps_cfg_and_shift_only():
+    assert sample_settings({"steps": 4, "cfg": 2.0, "shift": 3.0, "measured": MEASURE}) == {"steps": 4, "cfg": 2.0, "shift": 3.0}
 
 
 @pytest.mark.parametrize("profile", ["faithful", "fast"])
@@ -224,7 +263,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
         "buckets": {"area": max(adapter.resolutions) ** 2, "step": adapter.bucket_step, "upscale": False},
         "training": {**EXAMPLE["training"], "precision": adapter.precision},
         "memory_preset": {key: value for key, value in preset.items() if key != "format"},
-        "samples": {**EXAMPLE["samples"], **sampling},
+        "samples": {**EXAMPLE["samples"], **sample_settings(sampling)},
     }
 
     config = load_config(write(tmp_path, document))
@@ -233,7 +272,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
     assert config.memory_preset.id == preset["id"]
     assert config.memory_preset.measured == preset["measured"]
     assert config.memory_preset.text_encoder_on_cpu is True
-    assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sampling
+    assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sample_settings(sampling)
     assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
 
 

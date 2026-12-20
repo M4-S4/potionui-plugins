@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -16,13 +16,14 @@ const SETTLED = {
 	checkpoint_every: 250,
 	sample_every: 250,
 	sample_quality: 'faithful',
+	samples_at_start: true,
 	sample_prompts: ['ann woman, portrait', 'ann woman, full body']
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
 test('the advanced options are the thirteen options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'sample_prompts']);
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_prompts']);
 });
 
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
@@ -58,8 +59,8 @@ test('base models keep the order and names of the core, only those the server of
 			resolution: [512, 768, 1024],
 			scheduler: ['constant', 'cosine'],
 			sample_quality: [
-				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP },
-				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}` }
+				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP, measure: null },
+				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}`, measure: null }
 			]
 		},
 		companions: { text_encoder: { files: ['encoder.safetensors'], recommended: ['t2'] }, vae: { files: ['ae.safetensors'], recommended: [] } },
@@ -98,6 +99,39 @@ test('a quality whose steps cannot be read is not offered', () => {
 	assert.deepEqual(qualities(['faithful', 'fast', 'lost', 7], { faithful: { steps: 50 }, fast: { steps: '25' }, lost: null }).map(({ value }) => value), ['faithful']);
 	assert.deepEqual(qualities(['faithful'], null), []);
 	assert.deepEqual(qualities('faithful', PROFILES), []);
+});
+
+const MEASURED = { seconds_per_image: 149, date: '2026-12-18', card_gb: 12, side: 1024 };
+const MEASURED_NOTE = 'Measured on a 12 GB card at 1024x1024 pixels on 2026-12-18: about 2 min 29 s per image.';
+
+test('a measured quality says its time per image with the card, the size and the date of the measure', () => {
+	const [faithful, fast] = qualities(['faithful', 'fast'], { ...PROFILES, faithful: { ...PROFILES.faithful, measured: MEASURED } });
+
+	assert.equal(faithful.note, `${QUALITY_HELP} ${MEASURED_NOTE}`);
+	assert.deepEqual(faithful.measure, { seconds: 149, side: 1024 });
+	assert.equal(fast.note, `${QUALITY_HELP} ${FAST_NOTE}`);
+	assert.equal(fast.measure, null);
+	assert.equal(qualities(['faithful'], { faithful: { steps: 50, measured: { ...MEASURED, seconds_per_image: 0 } } })[0].measure, null);
+});
+
+const FORM = { max_steps: 1800, sample_every: 300, samples_at_start: true, resolution: 1024, sample_prompts: 'a\n\n b \n' };
+const MEASURE = { seconds: 149, side: 1024 };
+
+test('the time of the samples is renders times prompts times the measured seconds, only at the measured size', () => {
+	assert.equal(sampleSeconds(FORM, MEASURE), 7 * 2 * 149);
+	assert.equal(sampleSeconds({ ...FORM, samples_at_start: false }, MEASURE), 6 * 2 * 149);
+	assert.equal(sampleSeconds({ ...FORM, max_steps: 1801 }, MEASURE), 8 * 2 * 149);
+	assert.equal(sampleSeconds({ ...FORM, sample_every: 0 }, MEASURE), 0);
+	assert.equal(sampleSeconds({ ...FORM, resolution: 768 }, MEASURE), null);
+	assert.equal(sampleSeconds(FORM, null), null);
+	assert.equal(sampleSeconds({ ...FORM, sample_every: '300' }, MEASURE), null);
+	assert.equal(sampleSeconds(null, MEASURE), null);
+});
+
+test('a known sample time joins the training time line and drops the samples from what adds to it', () => {
+	assert.equal(needLines(NEEDS, 12000, 2000, 2086)[2].text, 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Samples: about 34 min 46 s more, from a measured run. Preparing the images adds to it.');
+	assert.equal(needLines(NEEDS, 12000, 2000, 0)[2].text, 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Preparing the images adds to it.');
+	assert.equal(needLines(NEEDS, 12000, 2000, null)[2].text, needLines(NEEDS, 12000, 2000)[2].text);
 });
 
 test('the note under the sample quality is that of the chosen one, nothing while none is chosen', () => {

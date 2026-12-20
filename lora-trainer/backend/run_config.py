@@ -13,9 +13,11 @@ from .errors import Invalid
 if __name__.count(".") >= 2:
     from ..engine import CONFIG_SCHEMA
     from ..engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+    from ..engine.families import sample_settings
 else:
     from engine import CONFIG_SCHEMA
     from engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+    from engine.families import sample_settings
 
 CONFIG_FILE = "config.yaml"
 MAX_STEPS = "max_steps"
@@ -33,6 +35,7 @@ SCHEDULER = "scheduler"
 CHECKPOINT_EVERY = "checkpoint_every"
 SAMPLE_EVERY = "sample_every"
 SAMPLE_QUALITY = "sample_quality"
+SAMPLES_AT_START = "samples_at_start"
 LEARNING_RATE = "learning_rate"
 PROMPT = "prompt"
 NO_PRESET = (
@@ -112,6 +115,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         SAMPLE_EVERY: (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
         UPSCALE: (False, _flag),
         SAMPLE_QUALITY: (offered[SAMPLE_QUALITY][0], partial(_choice, options=offered[SAMPLE_QUALITY])),
+        SAMPLES_AT_START: (True, _flag),
         "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
     }
     unknown = sorted(set(raw) - set(rules))
@@ -197,7 +201,9 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
         "samples": {
             "every_steps": options[SAMPLE_EVERY],
-            **deepcopy(adapter.sample_profiles[options[SAMPLE_QUALITY]]),
+            **sample_settings(adapter.sample_profiles[options[SAMPLE_QUALITY]]),
+            "profile": options[SAMPLE_QUALITY],
+            "at_start": options[SAMPLES_AT_START],
             "prompts": prompts,
             "seeds": list(range(1, len(prompts) + 1)),
         },

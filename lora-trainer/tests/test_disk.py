@@ -115,6 +115,14 @@ def test_samples_are_counted_at_step_zero_at_each_interval_and_at_the_end(config
     assert samples(600) == 2 * samples(STEPS)
 
 
+def test_samples_before_training_left_out_take_one_render_less(config):
+    def samples(at_start):
+        changed = edited(config, samples={"every_steps": STEPS, "at_start": at_start}, training={"max_steps": STEPS})
+        return disk.estimate_run_bytes(changed, items(), targets(SMALL), get("moss_image").footprint).samples
+
+    assert samples(False) * 2 == samples(True)
+
+
 def test_flipped_images_double_the_latent_cache(config):
     def latents(flip):
         changed = edited(config, dataset={"flip": flip}, training={"max_steps": STEPS})

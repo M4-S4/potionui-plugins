@@ -89,13 +89,16 @@ The New run screen fills every option from the recipe; **Advanced options** show
 | Checkpoint every | 300 steps | 1 to Steps |
 | Samples every | 300 steps | 0 (no samples) to Steps |
 | Sample quality | Faithful, 50 steps | Faithful, 50 steps, or Fast, 25 steps |
+| Samples before training | on | on or off |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 
 The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
 
-Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet.
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet. Faithful was measured at about 149 seconds per image at 1024 pixels on a 12 GB card; at that size, New run adds the expected time of the samples to the training time.
+
+Samples before training draws the sample prompts with the base model alone, before the first step, to compare with the trained checkpoints. Untick it to save one round of samples. The Run and Result screens name the sample quality the run used.
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 

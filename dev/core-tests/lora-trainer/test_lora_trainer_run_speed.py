@@ -170,3 +170,15 @@ def test_without_triton_the_compile_check_names_it(engine, monkeypatch):
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
     assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_TRITON
     assert loop().compile_ready(PROCESSOR) == loop().NOT_ON_CARD
+
+
+def test_samples_before_training_left_out_start_the_samples_at_the_first_interval(make_run):
+    run_dir = make_run(samples__at_start=False, **SAMPLED)
+    assert run(run_dir) == 0
+    assert {event["step"] for event in of_type(events(run_dir), "sample")} == {STEPS}
+
+
+def test_samples_before_training_kept_draw_step_zero(make_run):
+    run_dir = make_run(**SAMPLED)
+    assert run(run_dir) == 0
+    assert {event["step"] for event in of_type(events(run_dir), "sample")} == {0, STEPS}

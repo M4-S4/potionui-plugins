@@ -64,6 +64,13 @@
 		<span class="text-xs text-fg-muted">{qualityNote(choices.sample_quality, form.sample_quality)}</span>
 	</div>
 	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
+		<input class="mt-1" type="checkbox" bind:checked={form.samples_at_start} />
+		<span class="flex flex-col gap-0.5">
+			Samples before training
+			<span class="text-xs text-fg-muted">Draws the sample prompts with the base model alone, to compare with the trained steps. Untick it to save one round of samples.</span>
+		</span>
+	</label>
+	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
 		<input class="mt-1" type="checkbox" bind:checked={form.upscale} />
 		<span class="flex flex-col gap-0.5">
 			Upscale small images

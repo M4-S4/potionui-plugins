@@ -17,6 +17,9 @@ REQUIRED_METHODS = (
     "export_metadata", "move", "latent_shape", "layout",
 )
 
+SAMPLE_SETTINGS = ("steps", "cfg", "shift")
+PROFILE_MEASURED = "measured"
+MEASURE_KEYS = ("seconds_per_image", "date", "card_gb", "side")
 _ADAPTERS = {}
 _INSTANCES = {}
 
@@ -132,8 +135,42 @@ def register(adapter_class):
             raise TypeError(f"adapter {adapter_class.__name__} does not define the method {name}")
     if not adapter_class.sample_profiles:
         raise TypeError(f"adapter {adapter_class.__name__} defines no profile in sample_profiles")
+    for name, profile in adapter_class.sample_profiles.items():
+        problem = _profile_problem(profile)
+        if problem:
+            raise TypeError(f"adapter {adapter_class.__name__}: sample profile {name} {problem}")
     _ADAPTERS[adapter_class.family] = adapter_class
     return adapter_class
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _profile_problem(profile):
+    if not isinstance(profile, dict):
+        return "is not a mapping"
+    unknown = sorted(set(profile) - {*SAMPLE_SETTINGS, PROFILE_MEASURED})
+    if unknown:
+        return f"has the unknown key {unknown[0]}"
+    steps, cfg, shift = (profile.get(name) for name in SAMPLE_SETTINGS)
+    if not (isinstance(steps, int) and not isinstance(steps, bool) and steps >= 1):
+        return "needs steps, a whole number from 1"
+    if not (_number(cfg) and cfg >= 1):
+        return "needs cfg, a number from 1"
+    if not (_number(shift) and shift > 0):
+        return "needs shift, a number above 0"
+    measured = profile.get(PROFILE_MEASURED)
+    if measured is not None and not (
+        isinstance(measured, dict) and set(measured) == set(MEASURE_KEYS)
+        and _number(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
+    ):
+        return f"needs a measure with exactly {', '.join(MEASURE_KEYS)} and seconds_per_image above 0"
+    return None
+
+
+def sample_settings(profile):
+    return {name: profile[name] for name in SAMPLE_SETTINGS}
 
 
 def get(family):

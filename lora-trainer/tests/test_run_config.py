@@ -71,6 +71,7 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
         "sample_every": 300,
         "upscale": False,
         "sample_quality": "faithful",
+        "samples_at_start": True,
         "sample_prompts": [
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
@@ -177,7 +178,22 @@ def test_the_composed_config_carries_the_options_the_family_and_the_measured_pre
 def test_the_composed_samples_are_drawn_with_the_steps_of_the_chosen_profile_the_faithful_one_when_none_is_asked(options, steps):
     config = compose({"sample_prompts": [PROMPT], **options})
 
-    assert config["samples"] == {"every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1]}
+    assert config["samples"] == {
+        "every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1],
+        "profile": options.get("sample_quality", "faithful"), "at_start": True,
+    }
+
+
+@pytest.mark.parametrize("at_start", [True, False])
+def test_the_samples_before_training_option_reaches_the_config(at_start):
+    assert compose({"sample_prompts": [PROMPT], "samples_at_start": at_start})["samples"]["at_start"] is at_start
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_the_samples_before_training_option_must_be_true_or_false(value):
+    with pytest.raises(Invalid) as caught:
+        settle({"samples_at_start": value})
+    assert caught.value.items == ("samples_at_start",)
 
 
 def test_a_denoiser_format_without_a_measured_preset_is_refused():

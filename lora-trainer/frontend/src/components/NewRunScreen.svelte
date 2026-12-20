@@ -26,6 +26,7 @@
 		readBaseModels,
 		refusedFindings,
 		restoreCheck,
+		sampleSeconds,
 		savedChecks
 	} from '../lib/newRun.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
@@ -62,7 +63,8 @@
 
 	const plan = $derived(planOf(chosen));
 	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
-	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps));
+	const quality = $derived(optionChoices.sample_quality.find((offered) => offered.value === form?.sample_quality) ?? null);
+	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps, sampleSeconds(form, quality?.measure)));
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
 

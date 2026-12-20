@@ -91,7 +91,10 @@ class MossImageAdapter(FamilyAdapter):
         "grid_steps": 1000,
     }
     sample_profiles = {
-        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "faithful": {
+            "steps": 50, "cfg": 3.0, "shift": 5.0,
+            "measured": {"seconds_per_image": 149.0, "date": "2026-12-18", "card_gb": 12, "side": 1024},
+        },
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
     }
     bucket_step = 64

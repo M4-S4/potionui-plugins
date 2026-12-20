@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventTime, formatBytes, formatDuration, serverTime } from './format.js';
+import { eventTime, formatBytes, formatDuration, profileName, sampleProfileNote, serverTime } from './format.js';
 
 process.env.TZ = 'Asia/Tokyo';
 
@@ -46,4 +46,16 @@ test('a missing or unreadable time is no time', () => {
 test('the time of an engine event is read from its text, an unreadable one is no time', () => {
 	assert.equal(eventTime('2026-12-17T10:04:05.120Z')?.getTime(), Date.UTC(2026, 11, 17, 10, 4, 5, 120));
 	for (const value of [null, undefined, 'soon', 1765965845]) assert.equal(eventTime(value), null, String(value));
+});
+
+test('a profile name is shown with its first letter in capitals and spaces for underscores', () => {
+	assert.equal(profileName('very_fast'), 'Very fast');
+	assert.equal(profileName(''), '');
+	assert.equal(profileName(null), '');
+});
+
+test('the samples of a run name their profile and steps, nothing for a run made before profiles were stored', () => {
+	assert.equal(sampleProfileNote({ profile: 'faithful', steps: 50 }), 'Samples drawn with the Faithful profile, 50 steps each.');
+	assert.equal(sampleProfileNote({ steps: 50 }), '');
+	assert.equal(sampleProfileNote(undefined), '');
 });

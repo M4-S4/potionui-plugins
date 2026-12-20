@@ -435,7 +435,7 @@ class Run:
 
     def train(self):
         self.prepare()
-        if self.sampling and self.resumed_step is None:
+        if self.sampling and self.config.samples.at_start and self.resumed_step is None:
             self.render_samples()
             self.enter("training")
         self.check_commands()

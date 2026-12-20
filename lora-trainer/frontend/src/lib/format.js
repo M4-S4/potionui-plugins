@@ -39,3 +39,14 @@ export function eventTime(text) {
 	const time = typeof text === 'string' ? new Date(text) : null;
 	return time && !Number.isNaN(time.getTime()) ? time : null;
 }
+
+export function profileName(name) {
+	if (typeof name !== 'string' || !name) return '';
+	const words = name.replaceAll('_', ' ');
+	return words[0].toUpperCase() + words.slice(1);
+}
+
+export function sampleProfileNote(samples) {
+	const name = profileName(samples?.profile);
+	return name ? `Samples drawn with the ${name} profile, ${samples.steps} steps each.` : '';
+}

@@ -11,7 +11,7 @@
 	import SteerPanel from './SteerPanel.svelte';
 	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
 	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
-	import { eventTime } from '../lib/format.js';
+	import { eventTime, sampleProfileNote } from '../lib/format.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
@@ -136,6 +136,9 @@
 
 		{#if stages.stages.length}
 			<StageList plan={stages} />
+		{/if}
+		{#if sampleProfileNote(run?.config?.samples)}
+			<p class="text-xs text-fg-muted">{sampleProfileNote(run.config.samples)}</p>
 		{/if}
 
 		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
