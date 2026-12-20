@@ -573,7 +573,7 @@ class Run:
         self.preservation_losses.append(loss.item())
 
     def class_text(self, text):
-        return text.removeprefix(f"{self.config.dataset.trigger} ")
+        return class_text(text, self.config.dataset.trigger)
 
     def anchor(self):
         weight = self.config.lora.anchor_weight
@@ -809,6 +809,10 @@ class Render(Run):
         self.injection.load_state_dict(lora_state)
         self.module = module
         self.blocks = tuple(adapter.blocks(module))
+
+
+def class_text(text, trigger):
+    return text.removeprefix(f"{trigger} ")
 
 
 def sample_seed(seeds, label):

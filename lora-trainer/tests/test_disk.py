@@ -153,6 +153,20 @@ def test_each_caption_variant_adds_one_cached_text_and_a_repeated_one_adds_none(
     assert text_cache(repeated) == text_cache(plain)
 
 
+def test_preservation_caches_each_caption_once_more_without_the_trigger_word(config):
+    def text_cache(preservation):
+        changed = edited(config, dataset={"trigger": "zxq"}, training={"max_steps": STEPS, "preservation": preservation})
+        return disk.estimate_run_bytes(changed, items(2), targets(SMALL), get("moss_image").footprint).text_cache
+
+    without_trigger = [SimpleNamespace(caption=f"woman, picture {index}", bucket=(1024, 1024), variants=()) for index in range(2)]
+    plain = disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), items(2), targets(SMALL), get("moss_image").footprint)
+    alone = disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), without_trigger, targets(SMALL), get("moss_image").footprint)
+    fixed = disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), [], targets(SMALL), get("moss_image").footprint).text_cache
+
+    assert text_cache(0.0) == plain.text_cache
+    assert text_cache(1.0) == plain.text_cache + alone.text_cache - fixed
+
+
 def test_the_total_adds_every_part(config):
     estimate = disk.estimate_run_bytes(edited(config, training={"max_steps": STEPS}), items(), targets(SMALL), get("moss_image").footprint)
 
