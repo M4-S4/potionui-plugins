@@ -204,3 +204,42 @@ def test_preservation_pulls_the_lora_output_on_class_captions_back_toward_the_ba
     _plain_dir, plain = trained(make_run, "plain", dataset__caption_dropout=0.0)
     _kept_dir, kept = trained(make_run, "kept", dataset__caption_dropout=0.0, training__preservation=50.0)
     assert delta_norm(kept) < delta_norm(plain)
+
+
+def test_the_anchor_adds_exactly_its_weight_times_the_gradient_of_the_squared_norm_to_each_step(make_run, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    step = torch.optim.AdamW.step
+    seen = []
+
+    def stepped(self, *args, **kwargs):
+        parameters = self.param_groups[0]["params"]
+        seen.append(([parameter.detach().clone() for parameter in parameters], [parameter.grad.clone() for parameter in parameters]))
+        return step(self, *args, **kwargs)
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", stepped)
+    monkeypatch.setattr(loop.Run, "micro_step", lambda self, batch: sum(parameter.sum() for parameter in self.injection.parameters()))
+    trained(make_run, "anchored", lora__anchor_weight=3.0, training__grad_accumulation=2)
+    values, grads = seen[1]
+    lora = importlib.import_module("engine.lora")
+    toy_params = [value.clone().requires_grad_(True) for value in values]
+    norm = sum(lora._squared_product_norm(up, down) for down, up in zip(toy_params[0::2], toy_params[1::2]))
+    expected = torch.autograd.grad(3.0 * norm, toy_params)
+    for grad, extra in zip(grads, expected):
+        torch.testing.assert_close(grad, torch.ones_like(grad) + extra)
+
+
+def test_with_a_loss_mask_of_zero_the_loss_of_an_image_is_the_mean_error_inside_its_face_box(make_run, monkeypatch):
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    target = type(adapter).target
+
+    def shifted(self, latents, noise):
+        found = target(self, latents, noise).clone()
+        found[..., :1, :1] += 30.0
+        return found
+
+    monkeypatch.setattr(type(adapter), "target", shifted)
+    run_dir = with_faces(make_run("boxed", training__max_steps=2, training__loss_mask=0.0, dataset__flip=False))
+    assert run(run_dir) == 0
+    losses = [json.loads(line)["loss"] for line in (run_dir / "loss.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert losses
+    assert all(800 < loss < 1000 for loss in losses)
