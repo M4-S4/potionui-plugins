@@ -12,8 +12,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import torch
+from safetensors.torch import load_file
 
-from . import ENGINE_VERSION, checkpoint, memory, optim
+from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
 from .cache import TensorCache, fingerprint
 from .config import COMPILE_BLOCKS, load_config
 from .data import epoch_batches, load_pixels, read_dataset
@@ -192,6 +193,7 @@ class Run:
         self.encoder = None
         self.vae = None
         self.module = None
+        self.blocks = ()
         self.injection = None
         self.optimizer = None
         self.scheduler = None
@@ -338,6 +340,7 @@ class Run:
 
     def release_models(self):
         self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
+        self.blocks = ()
         release(self.device)
 
     @property
@@ -414,6 +417,7 @@ class Run:
             self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
         preset = config.memory_preset
         blocks = adapter.blocks(module)
+        self.blocks = tuple(blocks)
         if preset.unchecked_blocks > len(blocks):
             raise EngineError(
                 "config",
@@ -644,13 +648,21 @@ class Run:
         uncond = self.conditioning([UNCONDITIONAL])
         self.count(0, len(jobs))
         listening = self.module.register_forward_pre_hook(self.end_if_asked)
+        detach = self.attach_speed_lora()
         try:
             self.draw(jobs, directory, uncond, side)
         finally:
+            detach()
             listening.remove()
         empty_cache(self.device)
         self.sampled_step = self.step
         logger.info("samples rendered at step %d", self.step)
+
+    def attach_speed_lora(self):
+        speed = self.config.samples.speed_lora
+        if speed is None:
+            return lambda: None
+        return speed_lora.attach(self.blocks, load_file(speed.path, device="cpu"), speed.strength)
 
     def end_if_asked(self, *_):
         self.end_on(self.control.poll(tuple(ENDINGS)))
@@ -728,6 +740,7 @@ class Render(Run):
         self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
         self.injection.load_state_dict(lora_state)
         self.module = module
+        self.blocks = tuple(adapter.blocks(module))
 
 
 def sample_seed(seeds, label):

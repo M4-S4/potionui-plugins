@@ -9,6 +9,7 @@ VAE = "vae"
 ROLES = {DENOISER: "diffusion_model", TEXT_ENCODER: "text_encoder", VAE: "vae"}
 LABELS = {DENOISER: "diffusion model", TEXT_ENCODER: "text encoder", VAE: "VAE"}
 NOT_AVAILABLE = "model_not_available"
+LORA = "lora"
 HASH_PENDING = ("model_hash_pending", "The server has not finished hashing this model file yet. Try again in a moment.")
 
 
@@ -88,6 +89,18 @@ def hashes(user, role, model_ids) -> list:
         if path is not None and record["model_type"] == ROLES[role] and record["sha256"]:
             found.append((model_id, record["sha256"].lower()))
     return found
+
+
+def speed_lora(sha256):
+    from src.plugin_api import models
+
+    record = models.model_for_sha256(sha256, admin=True)
+    if record is None or record["model_type"] != LORA:
+        return None
+    path, present = _present(record["id"])
+    if path is None or present["sha256"] != sha256:
+        return None
+    return {"model_id": record["id"], "sha256": sha256}
 
 
 def locate(model_id, sha256) -> Path:

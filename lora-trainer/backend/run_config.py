@@ -37,6 +37,8 @@ SAMPLE_EVERY = "sample_every"
 SAMPLE_QUALITY = "sample_quality"
 SAMPLES_AT_START = "samples_at_start"
 SAMPLE_SIDE = "sample_side"
+SPEED_LORA = "speed_lora"
+SPEED_LORA_GONE = ("speed_lora_not_available", "The speed LoRA file of this sample quality is no longer on the server.")
 LEARNING_RATE = "learning_rate"
 PROMPT = "prompt"
 NO_PRESET = (
@@ -91,8 +93,17 @@ def _flag(name, value):
     return value
 
 
+def _speed_lora(profile):
+    speed = profile.get(SPEED_LORA)
+    return None if speed is None else weights.speed_lora(speed["sha256"])
+
+
+def profiles(adapter) -> dict:
+    return {name: profile for name, profile in adapter.sample_profiles.items() if SPEED_LORA not in profile or _speed_lora(profile)}
+
+
 def choices(adapter) -> dict:
-    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(adapter.sample_profiles), SAMPLE_SIDE: list(adapter.resolutions)}
+    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)), SAMPLE_SIDE: list(adapter.resolutions)}
 
 
 def settle(recipe, adapter, dataset, raw) -> dict:
@@ -171,6 +182,13 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
     chosen = {role: {"model_id": found[role]["model_id"], "sha256": found[role]["sha256"]} for role in weights.ROLES}
     chosen[weights.DENOISER][FORMAT] = denoiser_format
     prompts = list(options["sample_prompts"])
+    profile = adapter.sample_profiles[options[SAMPLE_QUALITY]]
+    speed = {}
+    if SPEED_LORA in profile:
+        found_speed = _speed_lora(profile)
+        if found_speed is None:
+            raise Invalid(*SPEED_LORA_GONE, items=[SAMPLE_QUALITY])
+        speed = {SPEED_LORA: {**found_speed, "strength": profile[SPEED_LORA]["strength"]}}
     return {
         "schema": CONFIG_SCHEMA,
         "seed": options["seed"],
@@ -203,18 +221,21 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
         "samples": {
             "every_steps": options[SAMPLE_EVERY],
-            **sample_settings(adapter.sample_profiles[options[SAMPLE_QUALITY]]),
+            **sample_settings(profile),
             "profile": options[SAMPLE_QUALITY],
             "at_start": options[SAMPLES_AT_START],
             "side": options[SAMPLE_SIDE],
             "prompts": prompts,
             "seeds": list(range(1, len(prompts) + 1)),
+            **speed,
         },
     }
 
 
-def document(run, weight_paths, version_dir) -> dict:
+def document(run, weight_paths, version_dir, speed_path=None) -> dict:
     full = deepcopy(run["config"])
+    if speed_path is not None:
+        full["samples"][SPEED_LORA]["path"] = str(Path(speed_path).absolute())
     full["run_id"] = run["id"]
     for role, path in weight_paths.items():
         full["weights"][role]["path"] = str(Path(path).absolute())
@@ -253,6 +274,8 @@ def version_folder(version_id):
 def write(run, run_dir) -> None:
     chosen = run["config"]["weights"]
     weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
-    full = document(run, weight_paths, version_folder(run["dataset_version_id"]))
+    speed = run["config"]["samples"].get(SPEED_LORA)
+    speed_path = None if speed is None else weights.locate(speed["model_id"], speed["sha256"])
+    full = document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path)
     full["cache_dir"] = str(paths.roots().cache.absolute())
     parse(full, run_dir)

@@ -122,6 +122,14 @@ class Checkpoints:
 
 
 @dataclass(frozen=True)
+class SpeedLora:
+    model_id: str
+    sha256: str
+    strength: float
+    path: str | None = None
+
+
+@dataclass(frozen=True)
 class Samples:
     every_steps: int
     steps: int
@@ -132,6 +140,7 @@ class Samples:
     profile: str | None = None
     at_start: bool = True
     side: int | None = None
+    speed_lora: SpeedLora | None = None
 
 
 @dataclass(frozen=True)
@@ -382,6 +391,9 @@ SECTIONS = {
             "profile": _text,
             "at_start": _flag,
             "side": _POSITIVE_WHOLE,
+            "speed_lora": _section(
+                SpeedLora, {"model_id": _text, "sha256": _sha256, "strength": _POSITIVE_REAL, "path": _absolute_path},
+            ),
         },
         _check_sample_pairs,
     ),

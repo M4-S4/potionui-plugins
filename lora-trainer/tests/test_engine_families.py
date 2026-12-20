@@ -62,6 +62,9 @@ def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_
 
 
 MEASURE = {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024}
+TURBO = "915f15f9720849ec8bc63f314eec9cc822dd6009db7d67d1fe8abb91fac51a59"
+SFT_TURBO = "632ff58fba4b09893ba591c043f447240768cf9ac989e12bffa25f5d684b6616"
+SPEED = {"file": "turbo.safetensors", "sha256": TURBO, "strength": 1.0}
 
 
 @pytest.mark.parametrize("profile", [
@@ -79,6 +82,10 @@ MEASURE = {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "sid
     pytest.param({"steps": 4, "cfg": 1.0, "shift": 1.0, "measured": {"seconds_per_image": 3.0}}, id="measure_without_its_context"),
     pytest.param({"steps": 4, "cfg": 1.0, "shift": 1.0, "measured": {**MEASURE, "gpu": "x"}}, id="measure_with_unknown_key"),
     pytest.param("fast", id="not_a_mapping"),
+    pytest.param({"steps": 8, "cfg": 1.0, "shift": 5.0, "speed_lora": {**SPEED, "sha256": "abc"}}, id="short_speed_sha"),
+    pytest.param({"steps": 8, "cfg": 1.0, "shift": 5.0, "speed_lora": {**SPEED, "strength": 0}}, id="zero_speed_strength"),
+    pytest.param({"steps": 8, "cfg": 1.0, "shift": 5.0, "speed_lora": {**SPEED, "file": ""}}, id="no_speed_file"),
+    pytest.param({"steps": 8, "cfg": 1.0, "shift": 5.0, "speed_lora": {"sha256": TURBO, "strength": 1.0}}, id="speed_without_file"),
 ])
 def test_register_refuses_a_malformed_sample_profile_and_names_it(profile):
     namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "sample_profiles": {"broken": profile}}
@@ -238,21 +245,37 @@ def test_layout_refuses_a_projection_whose_weight_is_not_a_matrix(tmp_path, shap
     assert "layers.1.proj.o" in refusal(get("moss_image").layout, path).message
 
 
-def test_the_sample_profiles_of_moss_image_are_faithful_first_then_fast_with_half_the_steps():
+def test_the_sample_profiles_of_moss_image_are_faithful_first_then_fast_then_the_two_speed_loras():
     profiles = get("moss_image").sample_profiles
 
     assert profiles == {
         "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0, "measured": MEASURE},
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+        "turbo": {
+            "steps": 8, "cfg": 1.0, "shift": 5.0,
+            "speed_lora": {"file": "HaDeS-MOSS-Turbo-8steps-v2.0.safetensors", "sha256": TURBO, "strength": 1.0},
+        },
+        "turbo_sft": {
+            "steps": 4, "cfg": 1.0, "shift": 5.0,
+            "speed_lora": {"file": "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors", "sha256": SFT_TURBO, "strength": 1.0},
+        },
     }
-    assert list(profiles) == ["faithful", "fast"]
+    assert list(profiles) == ["faithful", "fast", "turbo", "turbo_sft"]
+
+
+def test_register_accepts_a_sample_profile_drawn_with_a_speed_lora(monkeypatch):
+    monkeypatch.setattr(families, "_ADAPTERS", dict(families._ADAPTERS))
+    profile = {"steps": 8, "cfg": 1.0, "shift": 5.0, "speed_lora": SPEED}
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "family": "speed_family", "sample_profiles": {"t": profile}}
+
+    assert register(type("SpeedAdapter", (FamilyAdapter,), namespace)).sample_profiles == {"t": profile}
 
 
 def test_the_sample_settings_of_a_profile_are_its_steps_cfg_and_shift_only():
     assert sample_settings({"steps": 4, "cfg": 2.0, "shift": 3.0, "measured": MEASURE}) == {"steps": 4, "cfg": 2.0, "shift": 3.0}
 
 
-@pytest.mark.parametrize("profile", ["faithful", "fast"])
+@pytest.mark.parametrize("profile", ["faithful", "fast", "turbo", "turbo_sft"])
 def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_accepts(tmp_path, profile):
     adapter = get("moss_image")
     sampling = adapter.sample_profiles[profile]

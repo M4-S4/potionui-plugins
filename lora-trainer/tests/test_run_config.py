@@ -27,6 +27,11 @@ MAX_HOURS = 12
 PROMPT = "zxq woman, reading a book"
 
 
+@pytest.fixture(autouse=True)
+def no_speed_lora(catalogue):  # noqa: F811
+    return catalogue
+
+
 def settle(raw):
     return run_config.settle(CHARACTER, get("moss_image"), DATASET, raw)
 
@@ -428,3 +433,50 @@ def test_a_sample_prompt_that_is_blank_too_long_on_several_lines_or_not_text_is_
         run_config.sample_prompt(value)
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", ("prompt",))
+
+
+TURBO = get("moss_image").sample_profiles["turbo"]["speed_lora"]["sha256"]
+
+
+def test_a_speed_lora_profile_is_offered_only_while_its_file_is_on_the_server_as_a_lora(catalogue):  # noqa: F811
+    adapter = get("moss_image")
+    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    catalogue.add("not-a-lora", "diffusion_model", TURBO)
+    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    catalogue.models["not-a-lora"]["path"] = None
+    catalogue.add("turbo", "lora", TURBO)
+    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast", "turbo"]
+    assert list(run_config.profiles(adapter)) == ["faithful", "fast", "turbo"]
+
+
+def test_a_speed_lora_profile_composes_samples_with_its_steps_and_the_file_it_found(catalogue):  # noqa: F811
+    catalogue.add("turbo", "lora", TURBO)
+
+    samples = compose({"sample_prompts": [PROMPT], "sample_quality": "turbo"})["samples"]
+
+    assert (samples["steps"], samples["cfg"], samples["shift"], samples["profile"]) == (8, 1.0, 5.0, "turbo")
+    assert samples["speed_lora"] == {"model_id": "turbo", "sha256": TURBO, "strength": 1.0}
+    assert "speed_lora" not in compose({"sample_prompts": [PROMPT]})["samples"]
+
+
+def test_a_speed_lora_gone_between_the_check_and_the_launch_refuses_the_launch(catalogue):  # noqa: F811
+    catalogue.add("turbo", "lora", TURBO)
+    options = settle({"sample_prompts": [PROMPT], "sample_quality": "turbo"})
+    catalogue.models["turbo"]["path"] = None
+
+    with pytest.raises(Invalid) as caught:
+        run_config.compose(get("moss_image"), CHARACTER, DATASET, options, FOUND, MAX_HOURS)
+
+    assert caught.value.code == "speed_lora_not_available"
+
+
+def test_write_gives_the_engine_the_present_path_of_the_speed_lora(stored_run, catalogue):  # noqa: F811
+    run, run_dir, _ = stored_run
+    path = catalogue.add("turbo", "lora", TURBO)
+    speed = {"model_id": "turbo", "sha256": TURBO, "strength": 1.0}
+    stored = {**run, "config": {**run["config"], "samples": {**run["config"]["samples"], "speed_lora": speed}}}
+
+    run_config.write(stored, run_dir)
+
+    assert load_config(run_dir / run_config.CONFIG_FILE).samples.speed_lora.path == str(path)
+    assert "path" not in stored["config"]["samples"]["speed_lora"]

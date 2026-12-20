@@ -39,8 +39,17 @@ function companionOf(value) {
 	return { files: names(value?.files), recommended: names(value?.recommended_ids) };
 }
 
-function share(steps, most) {
-	return steps * 2 === most ? 'half' : `${Math.round((steps / most) * 100)}% of`;
+function share(passes, most) {
+	return passes * 2 === most ? 'half' : `${Math.round((passes / most) * 100)}% of`;
+}
+
+function passes(profile) {
+	return profile.steps * (typeof profile.cfg === 'number' && profile.cfg <= 1 ? 1 : 2);
+}
+
+function speedNote(profile) {
+	const file = profile.speed_lora?.file;
+	return filled(file) ? ` These samples are drawn with the speed LoRA ${file} of the server: they follow the training, but look different from a full render.` : '';
 }
 
 function measureOf(profile) {
@@ -57,11 +66,12 @@ function measureOf(profile) {
 function qualities(data) {
 	const steps = (name) => data?.sample_profiles?.[name]?.steps;
 	const offered = names(data?.choices?.[QUALITY]).filter((name) => count(steps(name)));
-	const most = steps(offered[0]);
+	const first = data?.sample_profiles?.[offered[0]];
 	return offered.map((name) => {
-		const quicker = steps(name) < most ? ` With ${steps(name)} steps instead of ${most}, expect each image in about ${share(steps(name), most)} the time, with less detail. This comes from the step count, not from a measured run.` : '';
-		const { measure, note } = measureOf(data.sample_profiles[name]);
-		return { value: name, label: `${profileName(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}${note}`, measure };
+		const profile = data.sample_profiles[name];
+		const quicker = passes(profile) < passes(first) ? ` With ${steps(name)} steps instead of ${first.steps}, expect each image in about ${share(passes(profile), passes(first))} the time, with less detail. This comes from the step count, not from a measured run.` : '';
+		const { measure, note } = measureOf(profile);
+		return { value: name, label: `${profileName(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}${speedNote(profile)}${note}`, measure };
 	});
 }
 

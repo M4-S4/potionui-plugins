@@ -96,6 +96,20 @@ class MossImageAdapter(FamilyAdapter):
             "measured": {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024},
         },
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+        "turbo": {
+            "steps": 8, "cfg": 1.0, "shift": 5.0,
+            "speed_lora": {
+                "file": "HaDeS-MOSS-Turbo-8steps-v2.0.safetensors",
+                "sha256": "915f15f9720849ec8bc63f314eec9cc822dd6009db7d67d1fe8abb91fac51a59", "strength": 1.0,
+            },
+        },
+        "turbo_sft": {
+            "steps": 4, "cfg": 1.0, "shift": 5.0,
+            "speed_lora": {
+                "file": "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+                "sha256": "632ff58fba4b09893ba591c043f447240768cf9ac989e12bffa25f5d684b6616", "strength": 1.0,
+            },
+        },
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)

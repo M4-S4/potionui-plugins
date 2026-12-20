@@ -97,6 +97,19 @@ test('a quality with fewer steps than the first one says which share of the time
 	assert.equal(more.note, QUALITY_HELP);
 });
 
+test('a quality drawn without guidance counts one pass per step and one drawn with a speed LoRA says so', () => {
+	const [, turbo] = qualities(['faithful', 'turbo'], {
+		faithful: { steps: 50, cfg: 3 },
+		turbo: { steps: 8, cfg: 1, speed_lora: { file: 'turbo.safetensors', sha256: 'a', strength: 1 } }
+	});
+
+	assert.equal(turbo.label, 'Turbo (8 steps)');
+	assert.equal(
+		turbo.note,
+		`${QUALITY_HELP} With 8 steps instead of 50, expect each image in about 8% of the time, with less detail. This comes from the step count, not from a measured run. These samples are drawn with the speed LoRA turbo.safetensors of the server: they follow the training, but look different from a full render.`
+	);
+});
+
 test('a quality whose steps cannot be read is not offered', () => {
 	assert.deepEqual(qualities(['faithful', 'fast', 'lost', 7], { faithful: { steps: 50 }, fast: { steps: '25' }, lost: null }).map(({ value }) => value), ['faithful']);
 	assert.deepEqual(qualities(['faithful'], null), []);

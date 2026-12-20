@@ -8,7 +8,7 @@ import torch
 from PIL import Image
 
 from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
-from test_lora_trainer_support import DEPTH, engine  # noqa: F401
+from test_lora_trainer_support import DEPTH, DIM, engine  # noqa: F401
 from test_lora_trainer_tiny_run import (
     denoiser_128, events, finished, lora_weights, make_run, of_type, run,  # noqa: F401
 )
@@ -239,3 +239,39 @@ def test_the_autoencoder_is_widened_to_float32_before_each_pass_only_when_it_dec
     run_dir = make_run(memory_preset__decode_on_cpu=on_processor, **SAMPLED)
     assert run(run_dir) == 0
     assert len(calls) == widened
+
+
+def speed_lora_file(folder):
+    from safetensors.torch import save_file
+
+    generator = torch.Generator().manual_seed(5)
+    stem = "diffusion_model.layers.1.proj.qkv"
+    state = {
+        f"{stem}.lora_down.weight": torch.randn(2, DIM, generator=generator).to(torch.float16),
+        f"{stem}.lora_up.weight": torch.randn(3 * DIM, 2, generator=generator).to(torch.float16),
+        f"{stem}.alpha": torch.tensor(2.0),
+    }
+    path = folder / "turbo.safetensors"
+    save_file(state, str(path))
+    return path
+
+
+def sample_pixels(run_dir):
+    found = {}
+    for event in of_type(events(run_dir), "sample"):
+        with Image.open(run_dir / event["path"]) as image:
+            found[event["path"]] = torch.tensor(list(image.getdata()))
+    return found
+
+
+def test_a_speed_lora_changes_the_samples_and_leaves_the_training_untouched(make_run, tmp_path):
+    speed = {"model_id": "m9", "sha256": "a" * 64, "strength": 1.0, "path": str(speed_lora_file(tmp_path))}
+    plain = make_run("plain", **SAMPLED)
+    fast = make_run("fast", samples__speed_lora=speed, **SAMPLED)
+    assert run(plain) == 0
+    assert run(fast) == 0
+    plain_pixels, fast_pixels = sample_pixels(plain), sample_pixels(fast)
+    assert plain_pixels.keys() == fast_pixels.keys()
+    assert all(not torch.equal(plain_pixels[name], fast_pixels[name]) for name in plain_pixels)
+    for name, tensor in lora_weights(plain, STEPS).items():
+        torch.testing.assert_close(lora_weights(fast, STEPS)[name], tensor, atol=0, rtol=0)

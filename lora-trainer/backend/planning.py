@@ -149,7 +149,7 @@ def base_models(user, request) -> dict:
         FAMILY: family,
         "models": offered,
         "choices": run_config.choices(adapter),
-        "sample_profiles": adapter.sample_profiles,
+        "sample_profiles": run_config.profiles(adapter),
         "companions": companions.fit(user, adapter, asked),
         "free_vram_mib": gpu_guard.free_mib(),
     }

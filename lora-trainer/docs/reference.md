@@ -88,7 +88,7 @@ The New run screen fills every option from the recipe; **Advanced options** show
 | Seed | drawn at random | 0 to 2 147 483 647 |
 | Checkpoint every | 300 steps | 1 to Steps |
 | Samples every | 300 steps | 0 (no samples) to Steps |
-| Sample quality | Faithful, 50 steps | Faithful, 50 steps, or Fast, 25 steps |
+| Sample quality | Faithful, 50 steps | Faithful, 50 steps, Fast, 25 steps, and Turbo, 8 steps, when its speed LoRA file is on the server |
 | Samples before training | on | on or off |
 | Sample size | 1024 | 512, 768 or 1024 pixels of side |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
@@ -98,6 +98,8 @@ When you lower Steps under one of the periods or the warmup, that field is lower
 The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
 
 Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet. Faithful was measured at about 163 seconds per image at 1024 pixels on a 12 GB card, with the samples decoded on the processor to keep the card under the peak of the training; at that size, New run adds the expected time of the samples to the training time.
+
+Turbo draws the samples in 8 steps without guidance, with a small speed LoRA made for the base model (HaDeS MOSS Turbo v2.0, Apache 2.0) added only while the samples are drawn: the training never sees it. New run offers Turbo only when an administrator has added that file to the models of the server; the plugin finds it by its sha256. Turbo samples follow the training but look different from a full render: draw the final choice with Faithful. A second trial profile, Turbo sft, uses a 4-step speed LoRA made for the SFT model, offered the same way.
 
 Sample size sets the side of each sample image, apart from the training resolution. In one measured run at 768 pixels, each image took about half the time of 1024 pixels, the average likeness score stayed close and the best checkpoint was the same; with two images per checkpoint, treat this as a hint. New run shows the expected sample time only at the measured size.
 

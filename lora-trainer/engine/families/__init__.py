@@ -20,6 +20,9 @@ REQUIRED_METHODS = (
 SAMPLE_SETTINGS = ("steps", "cfg", "shift")
 PROFILE_MEASURED = "measured"
 MEASURE_KEYS = ("seconds_per_image", "date", "card_gb", "side")
+PROFILE_SPEED_LORA = "speed_lora"
+SPEED_LORA_KEYS = ("file", "sha256", "strength")
+SHA256_HEX = 64
 _ADAPTERS = {}
 _INSTANCES = {}
 
@@ -153,7 +156,7 @@ def _number(value):
 def _profile_problem(profile):
     if not isinstance(profile, dict):
         return "is not a mapping"
-    unknown = sorted(set(profile) - {*SAMPLE_SETTINGS, PROFILE_MEASURED})
+    unknown = sorted(set(profile) - {*SAMPLE_SETTINGS, PROFILE_MEASURED, PROFILE_SPEED_LORA})
     if unknown:
         return f"has the unknown key {unknown[0]}"
     steps, cfg, shift = (profile.get(name) for name in SAMPLE_SETTINGS)
@@ -169,7 +172,19 @@ def _profile_problem(profile):
         and _number(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
     ):
         return f"needs a measure with exactly {', '.join(MEASURE_KEYS)} and seconds_per_image above 0"
+    speed = profile.get(PROFILE_SPEED_LORA)
+    if speed is not None and not _speed_lora(speed):
+        return f"needs a speed LoRA with exactly {', '.join(SPEED_LORA_KEYS)}: a file name, its sha256 and a strength above 0"
     return None
+
+
+def _speed_lora(speed):
+    if not isinstance(speed, dict) or set(speed) != set(SPEED_LORA_KEYS):
+        return False
+    digest = speed["sha256"]
+    named = isinstance(speed["file"], str) and speed["file"]
+    hashed = isinstance(digest, str) and len(digest) == SHA256_HEX and all(char in "0123456789abcdef" for char in digest)
+    return bool(named) and hashed and _number(speed["strength"]) and speed["strength"] > 0
 
 
 def sample_settings(profile):

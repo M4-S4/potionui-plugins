@@ -158,6 +158,7 @@ def test_the_mounted_routes_list_no_run_for_a_signed_in_user_and_the_socket_is_m
 def test_the_mounted_route_answers_for_the_family_the_engine_the_core_loaded_knows(server, monkeypatch):
     monkeypatch.setattr(backends, "list_backends", lambda: [LOCAL_BACKEND])
     monkeypatch.setattr(presets, "preset_template", lambda preset_id: None)
+    monkeypatch.setattr(models, "model_for_sha256", lambda sha256, **options: None)
     with TestClient(server.app) as client:
         response = client.post(BASE_MODELS_URL, json={"model_ids": []})
 

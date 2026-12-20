@@ -10,6 +10,7 @@ from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
 from backend.recipes import CHARACTER
 from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
+from engine.families import get
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
@@ -429,6 +430,17 @@ def test_the_base_models_come_with_the_sample_profiles_of_the_family(world):
         },
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
     }
+
+
+def test_the_base_models_add_a_speed_lora_profile_once_its_file_is_on_the_server(world, catalogue):  # noqa: F811
+    turbo = get("moss_image").sample_profiles["turbo"]
+    catalogue.add("turbo", "lora", turbo["speed_lora"]["sha256"])
+
+    answer = base_models(world, [])
+
+    assert answer["sample_profiles"]["turbo"] == turbo
+    assert "turbo_sft" not in answer["sample_profiles"]
+    assert answer["choices"]["sample_quality"] == ["faithful", "fast", "turbo"]
 
 
 def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unknown_family(world):
