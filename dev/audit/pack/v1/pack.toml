@@ -1,11 +1,11 @@
 schema = 1
 id = "potion-v1"
-version = "1.3.0"
+version = "1.4.0"
 seed = 12345
 
 [cases]
-file = "../../cases/c2c9e8895.json"
-sha256 = "66a16d0ef04c887cdc330d41432f4b0adab9195cb50519615498827015a2aac3"
+file = "../../cases/9a8cb8d40.json"
+sha256 = "a48c599294121c8f05e59d8a34f216963f2b5fa0e8099e578b4fc523cf21f9f3"
 
 [profiles.full]
 beyond_tier = "last"
@@ -332,6 +332,37 @@ negative = "anima"
 profiles = ["smoke", "full"]
 
 [[cells]]
+preset = "core/Anima"
+mode = "img2img"
+prompt = "img2img"
+seed = 12345
+profiles = ["full"]
+models_from = "anima-draft-baseline-fast"
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/img2img at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case anima-draft-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/Anima"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "anima-draft-baseline-fast"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case anima-draft-baseline-fast, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/Anima"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "anima-draft-baseline-fast"
+models = {fix_face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case anima-draft-baseline-fast, and fix_face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
+
+[[cells]]
 preset = "core/Flux1"
 mode = "txt2img"
 case = "flux1-baseline-fast"
@@ -350,6 +381,37 @@ bind = {source_image = "bottle"}
 sources = {form = "GET /api/presets/01M0J6CPKRJZW0SVEXMZ90CM7K/form?mode=img2img on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux1-baseline-fast", prompt = "pack"}
 
 [[cells]]
+preset = "core/Flux1"
+mode = "inpaint"
+prompt = "inpaint"
+seed = 12345
+profiles = ["full"]
+models_from = "flux1-baseline-fast"
+bind = {source_image = "bottle", source_image_inpaint_mask = "mask:path"}
+sources = {form = "the form files of modes/inpaint at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux1-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/Flux1"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "flux1-baseline-fast"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux1-baseline-fast, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/Flux1"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "flux1-baseline-fast"
+models = {face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux1-baseline-fast, and face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
+
+[[cells]]
 preset = "core/Flux2"
 mode = "txt2img"
 case = "flux-klein-baseline-fast"
@@ -363,9 +425,50 @@ prompt = "img2img"
 seed = 12345
 profiles = ["full"]
 models_from = "flux-klein-baseline-fast"
-form = {denoise = 0.55, steps = 30, guidance = 3.5}
+form = {denoise = 0.55, steps = 30}
 bind = {source_image = "bottle"}
-sources = {form = "GET /api/presets/01KX46YCC5RB5EGYY38SBMVKR5/form?mode=img2img on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux-klein-baseline-fast", prompt = "pack"}
+sources = {form = "GET /api/presets/01KX46YCC5RB5EGYY38SBMVKR5/form?mode=img2img on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14, and the form files of modes/img2img at core 0.4.0 (9a8cb8d40), which no longer declare guidance, read on 2026-12-19: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux-klein-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/Flux2"
+mode = "inpaint"
+prompt = "inpaint"
+seed = 12345
+profiles = ["full"]
+models_from = "flux-klein-baseline-fast"
+bind = {source_image = "bottle", source_image_inpaint_mask = "mask:path"}
+sources = {form = "the form files of modes/inpaint at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux-klein-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/Flux2"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "flux-klein-baseline-fast"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux-klein-baseline-fast, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/Flux2"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "flux-klein-baseline-fast"
+models = {face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux-klein-baseline-fast, and face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
+
+[[cells]]
+preset = "core/Flux2"
+mode = "edit"
+prompt = "edit"
+seed = 12345
+profiles = ["full"]
+models_from = "flux-klein-baseline-fast"
+bind = {"source_image[0]" = "bottle"}
+sources = {form = "the form files of modes/edit at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case flux-klein-baseline-fast", prompt = "pack"}
 
 [[cells]]
 preset = "core/Flux3"
@@ -381,6 +484,23 @@ case = "flux3-edit-fast"
 prompt = "edit"
 profiles = ["full"]
 bind = {"source_image[0]" = "bottle"}
+
+[[cells]]
+preset = "core/Ideogram-4.6"
+mode = "txt2img"
+case = "ideogram46-txt2img"
+prompt = "image"
+profiles = ["smoke", "full"]
+
+[[cells]]
+preset = "core/Ideogram-4.6"
+mode = "edit"
+prompt = "edit"
+seed = 12345
+profiles = ["full"]
+models_from = "ideogram46-txt2img"
+bind = {"references[0]" = "bottle"}
+sources = {form = "the form files of modes/edit at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case ideogram46-txt2img", prompt = "pack"}
 
 [[cells]]
 preset = "core/ImageTools"
@@ -450,6 +570,26 @@ case = "krea2-upscale-fast"
 prompt = "enhance"
 profiles = ["full"]
 bind = {source_image = "bottle"}
+
+[[cells]]
+preset = "core/Krea2"
+mode = "inpaint"
+prompt = "inpaint"
+seed = 12345
+profiles = ["full"]
+models_from = "krea2-turbo-baseline-fast"
+bind = {source_image = "bottle", source_image_inpaint_mask = "mask:path"}
+sources = {form = "the form files of modes/inpaint at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case krea2-turbo-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/Krea2"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "krea2-turbo-baseline-fast"
+models = {fix_mediapipe_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case krea2-turbo-baseline-fast, and fix_mediapipe_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
 
 [[cells]]
 preset = "core/LTX-2"
@@ -620,8 +760,9 @@ seed = 12345
 profiles = ["full"]
 models_from = "ltx25-video-distilled-t2v-fast"
 drop_models = ["audio_vae"]
+models = {face_detector_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", hand_detector_model = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"}
 bind = {input_video = "lumi-clip"}
-sources = {form = "GET /api/presets/01KX47LTX25VIDEO00000000TV/form?mode=refine_faces on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case ltx25-video-distilled-t2v-fast but its audio_vae, which this mode does not declare", prompt = "none"}
+sources = {form = "GET /api/presets/01KX47LTX25VIDEO00000000TV/form?mode=refine_faces on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case ltx25-video-distilled-t2v-fast but its audio_vae, which this mode does not declare, and the face and hand detectors, the first recommendations of the form (MediaPipe Face and Hand Landmarker): from core 0.4.0 the mode fails when it finds no detector (require_detectors)", prompt = "none"}
 
 [[cells]]
 preset = "core/LTX-2.5"
@@ -698,6 +839,37 @@ case = "moss-image-inpaint"
 prompt = "inpaint"
 profiles = ["full"]
 bind = {source_image = "bottle", source_image_inpaint_mask = "mask:path"}
+
+[[cells]]
+preset = "core/MOSS-Image"
+mode = "img2img"
+prompt = "img2img"
+seed = 12345
+profiles = ["full"]
+models_from = "moss-image-sft-base-profile"
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/img2img at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case moss-image-sft-base-profile", prompt = "pack"}
+
+[[cells]]
+preset = "core/MOSS-Image"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "moss-image-sft-base-profile"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case moss-image-sft-base-profile, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/MOSS-Image"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "moss-image-sft-base-profile"
+models = {face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case moss-image-sft-base-profile, and face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
 
 [[cells]]
 preset = "core/MiniMax-H3"
@@ -819,9 +991,10 @@ mode = "refine_faces"
 seed = 12345
 profiles = ["full"]
 models_from = "minimax-h3-t2va-fast"
+models = {face_detector_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", hand_detector_model = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"}
 form = {speed_profile = "custom", steps = 6}
 bind = {input_video = "lumi-clip"}
-sources = {form = "GET /api/presets/01KX47H3MINIMAX000000000VA/form?mode=refine_faces on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-t2va-fast", prompt = "none"}
+sources = {form = "GET /api/presets/01KX47H3MINIMAX000000000VA/form?mode=refine_faces on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-t2va-fast, and the face and hand detectors, the first recommendations of the form (MediaPipe Face and Hand Landmarker): from core 0.4.0 the mode fails when it finds no detector (require_detectors)", prompt = "none"}
 
 [[cells]]
 preset = "core/MiniMax-H3"
@@ -875,9 +1048,10 @@ mode = "refine_faces"
 seed = 12345
 profiles = ["full"]
 models_from = "minimax-h3-fast-t2va-fast"
+models = {face_detector_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", hand_detector_model = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"}
 form = {speed_profile = "custom", steps = 4}
 bind = {input_video = "lumi-clip"}
-sources = {form = "GET /api/presets/01KX47H3FASTH30000000000VA/form?mode=refine_faces on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-fast-t2va-fast", prompt = "none"}
+sources = {form = "GET /api/presets/01KX47H3FASTH30000000000VA/form?mode=refine_faces on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-fast-t2va-fast, and the face and hand detectors, the first recommendations of the form (MediaPipe Face and Hand Landmarker): from core 0.4.0 the mode fails when it finds no detector (require_detectors)", prompt = "none"}
 
 [[cells]]
 preset = "core/MiniMax-H3-Image"
@@ -1013,6 +1187,48 @@ bind = {source_image = "bottle"}
 sources = {form = "GET /api/presets/01K0W24A3RADXXABH16YQ7KF00/form?mode=img2img on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-baseline-fast", prompt = "pack"}
 
 [[cells]]
+preset = "core/QwenImage"
+mode = "inpaint"
+prompt = "inpaint"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-baseline-fast"
+bind = {source_image = "bottle", source_image_inpaint_mask = "mask:path"}
+sources = {form = "the form files of modes/inpaint at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/QwenImage"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-baseline-fast"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-baseline-fast, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/QwenImage"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-baseline-fast"
+models = {face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-baseline-fast, and face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
+
+[[cells]]
+preset = "core/QwenImage"
+mode = "control"
+prompt = "image"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-baseline-fast"
+models = {control_lora = "8683edcfe741277155989d505995314e0191c21b77c67a0dbc2980103bddbdd5"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/control at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-baseline-fast, and control_lora, the first recommendation of the form (qwen_image_in_context_control_union.safetensors); guide_extract keeps its default, so the server extracts the canny guide from the picture", prompt = "pack"}
+
+[[cells]]
 preset = "core/QwenImage-2.1"
 mode = "txt2img"
 case = "qwen-image-21-baseline-fast"
@@ -1079,6 +1295,37 @@ models_from = "qwen-image-21-edit-fast"
 form = {speed_profile = "balanced", steps = 40, cfg = 4.0}
 bind = {source_image = "bottle"}
 sources = {form = "GET /api/presets/01M31Y6WNM07EHAXXCDV1QVJVX/form?mode=text on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-21-edit-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/QwenImage-2.1"
+mode = "img2img"
+prompt = "img2img"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-21-baseline-fast"
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/img2img at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-21-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/QwenImage-2.1"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-21-baseline-fast"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-21-baseline-fast, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/QwenImage-2.1"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "qwen-image-21-baseline-fast"
+models = {face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case qwen-image-21-baseline-fast, and face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
 
 [[cells]]
 preset = "core/SDXL"
@@ -1152,6 +1399,25 @@ bind = {source_image = "object"}
 sources = {form = "GET /api/presets/01M1ERSFQTVP21KDSRF81CXEZY/form?mode=img2mesh on potionui-dev, core 0.2.0 (dev 54c51e21d), read again on 2026-11-14: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "diffusion_model from the trellis2-starter recipe; shape_vae from the trellis2-starter recipe; texture_vae from the trellis2-starter recipe; image_encoder from the trellis2-starter recipe", prompt = "none"}
 
 [[cells]]
+preset = "core/UnlimitedSVG"
+mode = "trace"
+seed = 12345
+profiles = ["smoke", "full"]
+bind = {source_image = "object"}
+checks = {min_outputs = 1, svg = true}
+sources = {form = "the form files of modes/trace at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "none: the mode loads no model", prompt = "none"}
+
+[[cells]]
+preset = "core/UnlimitedSVG"
+mode = "vectorize"
+seed = 12345
+profiles = ["full"]
+models = {model = "50b172bc0f6537cb5c941f3fd0e449e0a96758f2dafde79d42799c648f818cdc"}
+bind = {source_image = "bottle-edges"}
+checks = {min_outputs = 1, svg = true}
+sources = {form = "the form files of modes/vectorize at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "model, the first recommendation of the form (unlimited_svg_bf16.safetensors)", prompt = "none"}
+
+[[cells]]
 preset = "core/VideoTools"
 mode = "interpolate"
 case = "videotools-interpolate-2x-fast"
@@ -1209,6 +1475,37 @@ case = "zimage-inpaint-fast"
 prompt = "inpaint"
 profiles = ["full"]
 bind = {source_image = "bottle", source_image_inpaint_mask = "mask:path"}
+
+[[cells]]
+preset = "core/ZImage"
+mode = "img2img"
+prompt = "img2img"
+seed = 12345
+profiles = ["full"]
+models_from = "zimage-turbo-baseline-fast"
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/img2img at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case zimage-turbo-baseline-fast", prompt = "pack"}
+
+[[cells]]
+preset = "core/ZImage"
+mode = "upscale"
+prompt = "enhance"
+seed = 12345
+profiles = ["full"]
+models_from = "zimage-turbo-baseline-fast"
+models = {upscale_model = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"}
+bind = {source_image = "bottle"}
+sources = {form = "the form files of modes/upscale at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case zimage-turbo-baseline-fast, and upscale_model, the first recommendation of the form (RealESRGAN_x4.pth)", prompt = "pack"}
+
+[[cells]]
+preset = "core/ZImage"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "zimage-turbo-baseline-fast"
+models = {face_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"}
+bind = {source_image = "lumi"}
+sources = {form = "the form files of modes/refine_faces at core 0.4.0 (9a8cb8d40), read on 2026-12-19: every field left out keeps its form default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case zimage-turbo-baseline-fast, and face_model, the first recommendation of the form (MediaPipe Face Landmarker), which the mode requires", prompt = "none"}
 
 [[cells]]
 preset = "plugin:comfyui-backend/FluxKlein9b"
@@ -1292,6 +1589,29 @@ checks = {min_outputs = 1, not_black = true, resolution = "832x480"}
 sources = {form = "GET /api/presets/01M54HN72B0KY7H63BKQ16T253/form?mode=extend on potionui-dev, core 0.2.0 (dev 54c51e21d): the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-12gb-t2va", prompt = "pack"}
 
 [[cells]]
+preset = "plugin:video-producer/MiniMax-H3-12GB"
+mode = "remix"
+prompt = "remix"
+seed = 12345
+profiles = ["full"]
+models_from = "minimax-h3-12gb-ref2va"
+form = {speed_profile = "custom", resolution = "832x480", steps = 20}
+bind = {source_video = "clip"}
+checks = {min_outputs = 1, not_black = true}
+sources = {form = "the form files of modes/remix of the Video Producer plugin at d999bf3 and the core files they include at 0.4.0 (9a8cb8d40), read on 2026-12-19: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-12gb-ref2va, whose ref2va model the mode recommends first", prompt = "pack"}
+
+[[cells]]
+preset = "plugin:video-producer/MiniMax-H3-12GB"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "minimax-h3-12gb-t2va"
+models = {face_detector_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", hand_detector_model = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"}
+form = {speed_profile = "custom", steps = 6}
+bind = {input_video = "lumi-clip"}
+sources = {form = "the form files of modes/refine_faces of the Video Producer plugin at d999bf3 and the core files they include at 0.4.0 (9a8cb8d40), read on 2026-12-19: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-12gb-t2va, and the face and hand detectors, the first recommendations of the form (MediaPipe Face and Hand Landmarker): from core 0.4.0 the mode fails when it finds no detector (require_detectors)", prompt = "none"}
+
+[[cells]]
 preset = "plugin:video-producer/MiniMax-H3-Fast-12GB"
 mode = "video"
 case = "minimax-h3-fast-12gb-t2va"
@@ -1310,6 +1630,17 @@ form = {speed_profile = "distilled", resolution = "832x480", steps = 8}
 bind = {source_video = "clip"}
 checks = {min_outputs = 1, not_black = true, resolution = "832x480"}
 sources = {form = "GET /api/presets/01M54HN72PABVRE54YNQA2Q7ZT/form?mode=extend on potionui-dev, core 0.2.0 (dev 54c51e21d): the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-fast-12gb-t2va", prompt = "pack"}
+
+[[cells]]
+preset = "plugin:video-producer/MiniMax-H3-Fast-12GB"
+mode = "refine_faces"
+seed = 12345
+profiles = ["full"]
+models_from = "minimax-h3-fast-12gb-t2va"
+models = {face_detector_model = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff", hand_detector_model = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"}
+form = {speed_profile = "custom", steps = 4}
+bind = {input_video = "lumi-clip"}
+sources = {form = "the form files of modes/refine_faces of the Video Producer plugin at d999bf3 and the core files they include at 0.4.0 (9a8cb8d40), read on 2026-12-19: the values set here are the form defaults; every field left out keeps its default, which the server applies (src/features/forms/binding.py, step 4)", models = "the models of case minimax-h3-fast-12gb-t2va, and the face and hand detectors, the first recommendations of the form (MediaPipe Face and Hand Landmarker): from core 0.4.0 the mode fails when it finds no detector (require_detectors)", prompt = "none"}
 
 [[cells]]
 preset = "plugin:video-producer/Wan2.1-T2V-1.3B-8GB"

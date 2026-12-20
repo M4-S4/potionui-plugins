@@ -9,11 +9,12 @@ from pathlib import Path
 from .cases import Case, CaseSet
 from .check import lookup_model, runner_info
 from .client import ApiClient, ApiError, ApiUnreachable, unwrap
-from .media import probe_image, probe_video
+from .media import probe_image, probe_vector, probe_video
 
 TERMINAL = {"completed", "failed", "cancelled"}
 VIDEO_SUFFIXES = {".mp4", ".webm", ".mov", ".mkv"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+VECTOR_SUFFIXES = {".svg"}
 DEFAULT_TIMEOUT = 1800.0
 DEFAULT_DURATION = 5.0
 CANCEL_WAIT_SECONDS = 300.0
@@ -95,6 +96,9 @@ def evaluate(checks: dict, outputs: list[dict]) -> list[dict]:
     if checks.get("not_black"):
         values = [item.get("not_black") for item in outputs]
         results.append({"check": "not_black", "expected": True, "actual": values, "ok": bool(values) and all(values)})
+    if checks.get("svg"):
+        values = [bool(item.get("kind") == "vector" and item.get("svg_valid") and item.get("shapes")) for item in outputs]
+        results.append({"check": "svg", "expected": True, "actual": values, "ok": bool(values) and all(values)})
     return results
 
 
@@ -320,6 +324,8 @@ def read_outputs(bundle: Path, out_dir: Path) -> list[dict]:
                 outputs.append({"file": target.name, "kind": "video", **probe_video(target)})
             elif suffix in IMAGE_SUFFIXES:
                 outputs.append({"file": target.name, "kind": "image", **probe_image(target)})
+            elif suffix in VECTOR_SUFFIXES:
+                outputs.append({"file": target.name, "kind": "vector", **probe_vector(target)})
             else:
                 outputs.append({"file": target.name, "kind": "other", "size": target.stat().st_size})
     return outputs

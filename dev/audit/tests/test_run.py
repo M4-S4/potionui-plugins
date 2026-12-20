@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import pytest
@@ -319,3 +320,25 @@ def test_a_state_that_is_not_terminal_is_polled_up_to_the_bound_and_no_longer(fa
     result = execute(logged_in(fake_api), case_set, select_case(case_set, "SDXL:txt2img"), tmp_path, "run-1", timeout=5, clock=clock, sleep=clock.sleep, log=lambda line: None)
     assert result["verdict"] == "TIMEOUT"
     assert (result["cancel"]["settled"], result["cancel"]["status"], result["cancel"]["waited_seconds"]) == (False, state, 300.0)
+
+
+SVG_DRAWING = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0L8 8"/></svg>'
+
+
+@pytest.mark.parametrize(("content", "verdict"), [(SVG_DRAWING, "PASS"), (b'<svg xmlns="http://www.w3.org/2000/svg"/>', "FAIL"), (b"not xml", "FAIL")])
+def test_an_svg_output_is_read_as_a_vector_and_checked(fake_api, case_set, tmp_path, content, verdict):
+    fake_api.outputs = {"0.svg": content}
+    case = dataclasses.replace(select_case(case_set, "SDXL:txt2img"), checks={"min_outputs": 1, "svg": True})
+    clock = FakeClock()
+    result = execute(logged_in(fake_api), case_set, case, tmp_path, "run-1", clock=clock, sleep=clock.sleep, log=lambda line: None)
+    assert result["outputs"][0]["kind"] == "vector"
+    assert result["verdict"] == verdict
+    assert [check["check"] for check in result["checks"] if not check["ok"]] == ([] if verdict == "PASS" else ["svg"])
+
+
+def test_the_svg_check_fails_a_raster_output(fake_api, case_set, tmp_path):
+    case = dataclasses.replace(select_case(case_set, "SDXL:txt2img"), checks={"min_outputs": 1, "svg": True})
+    clock = FakeClock()
+    result = execute(logged_in(fake_api), case_set, case, tmp_path, "run-1", clock=clock, sleep=clock.sleep, log=lambda line: None)
+    assert result["verdict"] == "FAIL"
+    assert [check["check"] for check in result["checks"] if not check["ok"]] == ["svg"]

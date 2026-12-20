@@ -1,3 +1,4 @@
+import xml.etree.ElementTree as ElementTree
 from fractions import Fraction
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from PIL import Image
 
 PREVIEW_ENCODERS = ("libx264", "h264", "libopenh264", "mpeg4")
 BLACK_MEAN = 4.0
+SVG_SHAPES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
 
 
 def video_encoders() -> list[str]:
@@ -105,6 +107,27 @@ def probe_image(path: Path) -> dict:
             "mean": float(pixels.mean()),
             "not_black": float(pixels.mean()) > BLACK_MEAN,
         }
+
+
+def _local(tag) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def probe_vector(path: Path) -> dict:
+    size = path.stat().st_size
+    try:
+        root = ElementTree.parse(path).getroot()
+    except ElementTree.ParseError as error:
+        return {"size": size, "svg_valid": False, "shapes": 0, "error": str(error)}
+    shapes = sum(1 for element in root.iter() if _local(element.tag) in SVG_SHAPES)
+    return {
+        "size": size,
+        "svg_valid": _local(root.tag) == "svg",
+        "shapes": shapes,
+        "width": root.get("width"),
+        "height": root.get("height"),
+        "view_box": root.get("viewBox"),
+    }
 
 
 THUMB_SIDE = 320

@@ -8,7 +8,7 @@ timeout_seconds = 60
 [run]
 output_dir = "out"
 machine = "workstation"
-cases = "cases/c2c9e8895.json"
+cases = "cases/9a8cb8d40.json"
 
 [probe]
 source = "none"
