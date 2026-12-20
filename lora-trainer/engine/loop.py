@@ -5,6 +5,7 @@ import importlib.util
 import logging
 import os
 import shutil
+import sysconfig
 import threading
 import time
 from dataclasses import replace
@@ -61,6 +62,9 @@ NOT_ON_CARD = "the run is not on a graphics card"
 NO_TRITON = "Triton is not installed"
 NO_C_COMPILER = "no C compiler is installed"
 C_COMPILERS = ("clang", "gcc")
+NO_PYTHON_HEADERS = "the Python headers are not installed"
+PYTHON_HEADER = "Python.h"
+INCLUDE_VARIABLES = ("CPATH", "C_INCLUDE_PATH")
 COMPILE_SKIPPED = "the blocks are not compiled: {reason}; the run goes on without compilation"
 COMPILE_FAILED = "the compiled blocks failed at the first step ({error}); the run goes on without compilation"
 
@@ -125,7 +129,16 @@ def compile_ready(device):
         return NO_TRITON
     if not os.environ.get("CC") and not any(shutil.which(name) for name in C_COMPILERS):
         return NO_C_COMPILER
+    if not any((Path(folder) / PYTHON_HEADER).is_file() for folder in include_folders()):
+        return NO_PYTHON_HEADERS
     return None
+
+
+def include_folders():
+    folders = [sysconfig.get_paths()["include"]]
+    for name in INCLUDE_VARIABLES:
+        folders += [folder for folder in os.environ.get(name, "").split(os.pathsep) if folder]
+    return folders
 
 
 def empty_cache(device):

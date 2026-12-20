@@ -1,6 +1,7 @@
 import functools
 import importlib
 import shutil
+import sysconfig
 
 import pytest
 import torch
@@ -173,8 +174,10 @@ def test_without_triton_the_compile_check_names_it(engine, monkeypatch):
     assert loop().compile_ready(PROCESSOR) == loop().NOT_ON_CARD
 
 
-def test_without_a_c_compiler_the_compile_check_names_it(engine, monkeypatch):
+def test_without_a_c_compiler_the_compile_check_names_it(engine, monkeypatch, tmp_path):
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    (tmp_path / "Python.h").write_text("")
+    monkeypatch.setattr(sysconfig, "get_paths", lambda: {"include": str(tmp_path)})
     monkeypatch.delenv("CC", raising=False)
     monkeypatch.setattr(shutil, "which", lambda name: None)
     assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_C_COMPILER
@@ -182,6 +185,21 @@ def test_without_a_c_compiler_the_compile_check_names_it(engine, monkeypatch):
     assert loop().compile_ready(GRAPHICS_CARD) is None
     monkeypatch.delenv("CC")
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/gcc" if name == "gcc" else None)
+    assert loop().compile_ready(GRAPHICS_CARD) is None
+
+
+def test_without_python_headers_the_compile_check_names_them(engine, monkeypatch, tmp_path):
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setenv("CC", "/opt/cc")
+    monkeypatch.delenv("CPATH", raising=False)
+    monkeypatch.delenv("C_INCLUDE_PATH", raising=False)
+    monkeypatch.setattr(sysconfig, "get_paths", lambda: {"include": str(tmp_path / "none")})
+    assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_PYTHON_HEADERS
+    (tmp_path / "Python.h").write_text("")
+    monkeypatch.setenv("C_INCLUDE_PATH", f"/nowhere:{tmp_path}")
+    assert loop().compile_ready(GRAPHICS_CARD) is None
+    monkeypatch.delenv("C_INCLUDE_PATH")
+    monkeypatch.setattr(sysconfig, "get_paths", lambda: {"include": str(tmp_path)})
     assert loop().compile_ready(GRAPHICS_CARD) is None
 
 
