@@ -1,0 +1,169 @@
+# LoRA Trainer: reference
+
+Every setting, every option of a run, every finding of the Check, the states of a run, what an export writes and what Clean up deletes. The [README](https://github.com/M4-S4/potionui-plugins/blob/main/lora-trainer/README.md), also in Admin › Documentation as "LoRA Trainer", gives the short version.
+
+## Admin settings
+
+In **Admin › Plugins › LoRA Trainer › Settings**:
+
+| Setting | Values |
+|---|---|
+| Group allowed to train | The identifier of a group whose members may train. Empty by default: only admins may train. |
+| When a generation starts during a training run | **Generation first** (default): the run saves a checkpoint and pauses, the generation goes through, then the run resumes from that checkpoint. **Protected run**: generations wait until the run ends. |
+| Longest training run | 24 hours by default, from 1 to 168. A run that reaches it stops and keeps its last checkpoint. Only the training steps count, not the time spent waiting or paused. |
+| Wait before a paused run resumes | 30 seconds by default, from 5 to 600: how long the server must stay free of generations before a paused run takes the graphics card again. |
+| Disk space for datasets and runs | 100 GB by default, from 1 to 10 000. A new run is refused once the datasets and runs of LoRA Trainer hold this much. |
+| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
+
+An admin also sees a **Training cache** block on the home page of LoRA Trainer, with the size of the cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
+
+The home page lists the runs with the name of their dataset. The address of the page names the screen you are on, such as a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
+
+## Who can train
+
+Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not train gets "You are not allowed to train on this server" on the page. A user who may train sees only their own datasets and runs; an admin sees those of every user. An API key needs the `content` scope to change datasets and runs, and the `generate` scope to act on a running run or start a test generation.
+
+## Datasets
+
+| Field | Rule |
+|---|---|
+| Name | 1 to 80 characters, unique among your datasets. |
+| Recipe | Character, the only recipe in this version. |
+| Trigger word | 2 to 32 letters, digits, underscores or hyphens: the made-up word that calls the person in a prompt. |
+| Class word | One line of 1 to 40 characters, such as `woman`, `man` or `person`. |
+| Consent | A box to tick: the person shown in the images agreed to have a LoRA trained on their likeness. The page does not create a dataset without it. |
+| Images | 200 at most, PNG, JPEG or WebP, from your Library, your History or your Kits, or uploaded from your computer into your Library. |
+| Caption | 2000 characters at most, plus up to three variants of the same length. |
+
+An image can be excluded from the next runs without being removed from the dataset. A dataset that a run uses cannot be deleted; each run trains on a frozen version of the dataset, so changing the dataset later does not change a run that was launched.
+
+### Captions
+
+**Write captions automatically** sends each image without a caption to a language model with vision that PotionUI lends you: your default model, or one an admin assigned to you. The model is asked for three captions of the image that describe the pose, the framing, the clothing, the setting and the light, never the face nor any permanent feature, and without a name or a trigger word. The first becomes the caption, the others its variants. **Cancel captioning** stops the job, and **Resume captioning** goes on with the images still without a caption.
+
+Training puts the trigger word and the class word at the start of every caption by itself. At each step it picks one of the captions of the image at random, when the image has variants.
+
+## The Check
+
+The Check runs when you open **Check and launch**. A blocking finding keeps the run from starting; a warning does not. The result of the last Check is kept in your browser and shown again while the dataset has not changed.
+
+| Finding | Kind | When |
+|---|---|---|
+| Too few images | Blocking | Fewer than 10 active images. |
+| Few images | Warning | Fewer than 15 active images. |
+| No caption | Blocking | An active image has no caption. |
+| Trigger word in a caption | Warning | A caption or variant already holds the trigger word, which training adds itself. |
+| Image too small | Blocking | A side under 64 pixels. |
+| Low resolution | Warning | An image with less than 9/10 of the area of the training size. It trains at a lower resolution, or is enlarged when **Upscale small images** is on. |
+| Blurry image | Warning | The sharpness of the image (variance of the Laplacian) is under 100. |
+| Near-duplicate images | Warning | Two images whose embeddings are 95 % alike or more. Needs an image embedder among the models of the server, else a warning says they were not looked for. |
+| No face | Warning | No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
+| Unreadable image | Blocking | The image is missing or cannot be read. |
+| Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file. |
+| Not enough disk space | Blocking | Less free disk than the run needs. |
+| Over the disk quota | Blocking | The run would bring LoRA Trainer over its quota. |
+| No graphics card | Blocking | The server has no graphics card that training can use. |
+| Version not tested | Blocking | The PotionUI version is not one the model family was tested on, and the admin setting is off. |
+
+Each finding on an image shows the image, with **Exclude** and **Remove**.
+
+The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than about 10 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
+
+On a server without a graphics card that training can use, the page says "This server has no graphics card that training can use" instead of "Training is available on this server", and the Check blocks with the same words.
+
+## Options of a run
+
+The New run screen fills every option from the recipe; **Advanced options** shows them all.
+
+| Option | Default | Range |
+|---|---|---|
+| Steps | 1800 | 1 to 20 000 |
+| Rank | 16 | 1 to 128 |
+| Alpha | 1.0 | above 0, at most 128 |
+| Learning rate | 0.0001 | 0.000001 to 0.01 |
+| Scheduler | constant | constant, constant with warmup, cosine |
+| Warmup steps | 0 | 0 to Steps |
+| Resolution | 1024 | 512, 768 or 1024 pixels of side, as an area: images keep their shape |
+| Upscale small images | off | on or off |
+| Seed | drawn at random | 0 to 2 147 483 647 |
+| Checkpoint every | 300 steps | 1 to Steps |
+| Samples every | 300 steps | 0 (no samples) to Steps |
+| Sample quality | Faithful, 50 steps | Faithful, 50 steps, or Fast, 25 steps |
+| Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
+
+When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
+
+The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
+
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet.
+
+The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
+
+## The states of a run
+
+| State | Meaning |
+|---|---|
+| Waiting in the queue | Another run trains; one run trains at a time. |
+| Preparing | The engine starts and loads the models. |
+| Preparing the images and captions | The images and captions are encoded once and kept in the training cache, which the next runs of the same images reuse. |
+| Training | The steps run. |
+| Paused for a generation | A generation took the graphics card; the run resumes by itself. |
+| Interrupted | You stopped the run, the server stopped, a generation needed the graphics card, or the graphics card had too little free memory to start. The page says which. A run stopped by the server or by a generation goes back to its place in the queue by itself; one you stopped waits for **Resume**. |
+| Training finished | The run waits for you to choose a checkpoint. |
+| Exporting | The chosen checkpoint is being written to the models of the server. |
+| Done | Exported. Another checkpoint can still be exported until Clean up. |
+| Failed | The engine stopped on an error. The page shows it; the engine log of the run has the detail. |
+| Cancelled | You cancelled the run. |
+
+**Stop** saves a checkpoint at the current step and ends the run as Interrupted. **Resume** continues from the last checkpoint and may change the learning rate. **Cancel** ends the run for good.
+
+### During the run
+
+The Run screen shows the stages with their progress and the time left, the step, the speed, the loss curve and the samples. While the run trains:
+
+- **Draw samples now** draws the samples at the current step, with the prompts of the run or a prompt you write. A sample with your own prompt is kept but gets no likeness score.
+- **Save a checkpoint now** writes a checkpoint at the current step.
+- **Apply periods** changes how often checkpoints and samples are made.
+
+**Images that learn slowly** lists the images whose loss stays at 1.2 times the average or more, measured over at least 3 steps and compared at the same noise level. Such an image may be blurry, badly captioned or unlike the others.
+
+## The result
+
+When training ends, the Result screen lists one row per checkpoint with all its samples. An export card at the top, which stays in view on a wide screen, names the picked checkpoint and holds the export name, **Export**, **Test**, the last test and **Clean up**. Below it, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. The score compares the faces of the samples to the faces of the dataset and gives each checkpoint a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
+
+Each score comes with a margin of error, shown as `± 0.06` and as a light band on its bar: two rows whose bands overlap cannot be told apart. With the 2 samples of a run the margin comes from a measured spread of the score between images; from 5 images on, it comes from the images of that checkpoint. **Refine +8**, on a row, draws 8 more images of that checkpoint, with the prompts of the run and new seeds, and scores them: the score becomes the mean of all its images and the margin narrows. Refine it again for 8 more. It uses the graphics card like **Draw samples** below, and needs the checkpoint to have samples first. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It can be exported like the others.
+
+To merge other checkpoints, tick **merge** on two steps or more and click **Merge N steps** in the export card: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and the steps removed by **Clean up** can no longer be ticked. A merge is possible until the run is cleaned up, also after an export.
+
+A merged checkpoint starts with no samples and no score. **Draw samples**, on any checkpoint without samples, draws them with the prompts and seeds of the run, then scores it like the steps. Drawing uses the graphics card: it is refused while a training run waits or runs, while a generation holds the card, or with less than about 9 500 MiB free. One checkpoint is drawn at a time. A generation that starts on the same card stops the drawing, which then says so; click **Draw samples** again once the card is free.
+
+### Export
+
+Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word and the base model it was trained on; the other training settings stay in the run.
+
+After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
+
+**Test** starts a generation with the last exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
+
+### Clean up
+
+**Clean up** deletes every checkpoint but the last exported one, the optimizer state, and the text and image caches of the run, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the list and can no longer be exported.
+
+## Files on the server
+
+Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.
+
+## Limits
+
+- One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
+- Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, if a process started by the engine outlives a forced stop, it can stay behind.
+- The text encoder runs on the processor during training to keep the graphics memory for the model: preparing the captions takes about 25 seconds a caption the first time, then the training cache serves them.
+- Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
+- The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
+- **Test** proves that a generation with the LoRA finished, not that every key of the file was applied: the count of applied and rejected keys is written only to the log of the server.
+- The engine reads commands between two steps and between two captions, and reads Stop and the graphics card requests of a generation at every denoising step of a sample. A generation that starts while samples are being drawn waits a few seconds: the run saves a checkpoint at its current step and resumes from it once the server is free. The samples of that step can stay incomplete; **Refine +8** draws more on the Result screen.
+- With **Protected run**, the generation request stays open until the run ends. How long the app keeps waiting for it was not measured.
+- Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
+- The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
+- A restart of the server container during a run was played on a real run: the run resumed on its own from its last checkpoint and redid the steps after it. Re-creating the container during a run was not played.
+- Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.

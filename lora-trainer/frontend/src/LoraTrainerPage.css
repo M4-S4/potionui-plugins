@@ -1,0 +1,45 @@
+@tailwind utilities;
+
+.lt-name {
+	width: 12rem;
+	max-width: 100%;
+}
+
+.lt-button > * {
+	min-width: 9.5rem;
+	justify-content: center;
+}
+
+.lt-test {
+	width: 20rem;
+	max-width: 100%;
+	min-height: 6rem;
+}
+
+.lt-samples > li {
+	width: 8rem;
+}
+
+@media (min-width: 640px) {
+	.lt-sticky {
+		position: sticky;
+		top: 0;
+		z-index: 10;
+	}
+
+	.lt-row-head {
+		width: 15rem;
+		flex: none;
+	}
+}
+
+.lt-band {
+	background: rgb(255 255 255 / 0.3);
+	border-top: 2px solid rgb(255 255 255 / 0.85);
+	border-bottom: 2px solid rgb(255 255 255 / 0.85);
+	box-sizing: border-box;
+}
+
+.lt-picked {
+	box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85);
+}

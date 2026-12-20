@@ -1,0 +1,453 @@
+import dataclasses
+import os
+import shutil
+
+import numpy as np
+import pytest
+from PIL import Image, ImageFilter
+
+from backend import compat, preflight
+from backend.recipes import CHARACTER
+from engine.config import Buckets
+
+SIDE = 512
+BUCKETS = Buckets(area=256 * 256, step=64, upscale=False)
+TRAINING_SIZE = "256x256"
+TRIGGER = "kzeya"
+VALIDATED = "0.4.0"
+UNVALIDATED = "9.9.9"
+ORIENTATION_TAG = 0x0112
+CLOCKWISE_ORIENTATION = 6
+MIB_NEEDED = 11000
+BYTES_NEEDED = 3 * 10**9
+
+
+def noise(size):
+    return Image.frombytes("RGB", size, os.urandom(size[0] * size[1] * 3))
+
+
+def checkerboard(side, cell):
+    cells = (np.arange(side)[:, None] // cell + np.arange(side)[None, :] // cell) % 2
+    return Image.fromarray((cells * 255).astype(np.uint8)).convert("RGB")
+
+
+@pytest.fixture
+def sharp_file(tmp_path):
+    path = tmp_path / "sharp.png"
+    noise((SIDE, SIDE)).save(path)
+    return path
+
+
+@pytest.fixture
+def dataset(tmp_path, sharp_file):
+    def build(count=CHARACTER.advised_images, captions=None):
+        images = []
+        for index in range(count):
+            path = tmp_path / f"{index:04d}.png"
+            shutil.copy(sharp_file, path)
+            caption = captions.get(index, "a woman in a park") if captions else "a woman in a park"
+            images.append(preflight.ImageInput(item_id=f"item-{index}", path=path, caption=caption))
+        return images
+
+    return build
+
+
+def replace(images, index, **changes):
+    images[index] = dataclasses.replace(images[index], **changes)
+    return images
+
+
+def distinct_vectors(paths):
+    return [[1.0 if column == row else 0.0 for column in range(len(paths))] for row in range(len(paths))]
+
+
+def one_face_each(paths, min_score):
+    return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9}] for _ in paths]
+
+
+def check(images, embed_images=distinct_vectors, detect_faces=one_face_each):
+    return preflight.check_images(images, CHARACTER, TRIGGER, BUCKETS, embed_images, detect_faces)
+
+
+def codes(findings):
+    return [finding.code for finding in findings]
+
+
+def only(findings, code):
+    found = [finding for finding in findings if finding.code == code]
+    assert len(found) == 1, codes(findings)
+    return found[0]
+
+
+def test_a_clean_dataset_has_no_finding_and_can_be_launched(dataset):
+    findings = check(dataset())
+
+    assert findings == []
+    assert preflight.summarize(findings).can_launch is True
+
+
+def test_fewer_images_than_the_recipe_minimum_block_the_launch(dataset):
+    finding = only(check(dataset(CHARACTER.min_images - 1)), "too_few_images")
+
+    assert finding.severity == preflight.BLOCKING
+    assert finding.item_id is None
+    assert finding.detail == {"count": CHARACTER.min_images - 1, "minimum": CHARACTER.min_images}
+    assert str(CHARACTER.min_images) in finding.message
+
+
+def test_fewer_images_than_the_advice_level_give_a_warning_only(dataset):
+    findings = check(dataset(CHARACTER.min_images))
+    finding = only(findings, "few_images")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.detail == {"count": CHARACTER.min_images, "advised": CHARACTER.advised_images}
+    assert "too_few_images" not in codes(findings)
+    assert preflight.summarize(findings).can_launch is True
+
+
+@pytest.mark.parametrize("broken", ["missing", "not_an_image", "not_fetched"])
+def test_an_unreadable_or_missing_image_blocks_the_launch(dataset, tmp_path, broken):
+    images = dataset()
+    if broken == "missing":
+        images = replace(images, 3, path=tmp_path / "gone.png")
+    elif broken == "not_an_image":
+        images[3].path.write_bytes(b"not an image")
+    else:
+        images = replace(images, 3, path=None)
+
+    finding = only(check(images), "unreadable_image")
+
+    assert finding.severity == preflight.BLOCKING
+    assert finding.item_id == "item-3"
+
+
+@pytest.mark.parametrize("caption", ["", "   \n"])
+def test_an_empty_caption_blocks_the_launch(dataset, caption):
+    finding = only(check(dataset(captions={2: caption})), "empty_caption")
+
+    assert finding.severity == preflight.BLOCKING
+    assert finding.item_id == "item-2"
+
+
+def test_an_image_too_small_for_any_bucket_blocks_the_launch(dataset):
+    images = dataset()
+    noise((BUCKETS.step - 1, SIDE)).save(images[4].path)
+
+    finding = only(check(images), "image_too_small")
+
+    assert finding.severity == preflight.BLOCKING
+    assert finding.item_id == "item-4"
+    assert finding.detail == {"width": BUCKETS.step - 1, "height": SIDE, "step": BUCKETS.step}
+
+
+def test_one_unreadable_image_and_one_empty_caption_are_both_listed_and_block_the_launch(dataset):
+    images = dataset(captions={5: ""})
+    images[1].path.write_bytes(b"truncated")
+    seen = []
+
+    def embed(paths):
+        seen.extend(paths)
+        return distinct_vectors(paths)
+
+    summary = preflight.summarize(check(images, embed_images=embed))
+
+    assert summary.can_launch is False
+    assert {(finding.code, finding.item_id) for finding in summary.findings if finding.severity == preflight.BLOCKING} == {
+        ("unreadable_image", "item-1"),
+        ("empty_caption", "item-5"),
+    }
+    assert images[1].path not in seen
+
+
+def test_an_image_under_the_bucket_area_trains_at_a_lower_resolution_and_gives_a_warning(dataset):
+    images = dataset()
+    noise((SIDE, BUCKETS.step)).save(images[6].path)
+
+    finding = only(check(images), "low_resolution")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.item_id == "item-6"
+    assert finding.detail == {"width": SIDE, "height": BUCKETS.step, "area": BUCKETS.area, "upscale": False}
+    assert finding.message == (
+        f"This image is {SIDE}x{BUCKETS.step} pixels, under the training size of {TRAINING_SIZE} pixels, "
+        "so it trains at a lower resolution. Use a larger image if you have one, or turn on Upscale small images."
+    )
+
+
+def test_an_image_at_nine_tenths_of_the_training_area_or_more_is_not_low_resolution(dataset):
+    images = dataset()
+    noise((500, 450)).save(images[6].path)
+    near = dataclasses.replace(BUCKETS, area=250000)
+
+    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+
+    assert "low_resolution" not in codes(findings)
+
+
+def test_an_image_just_under_nine_tenths_of_the_training_area_is_low_resolution(dataset):
+    images = dataset()
+    noise((500, 449)).save(images[6].path)
+    near = dataclasses.replace(BUCKETS, area=250000)
+
+    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+
+    assert only(findings, "low_resolution").item_id == "item-6"
+
+
+def test_a_small_image_that_is_enlarged_says_so_instead_of_training_at_a_lower_resolution(dataset):
+    images = dataset()
+    noise((SIDE, BUCKETS.step)).save(images[6].path)
+    enlarged = dataclasses.replace(BUCKETS, upscale=True)
+
+    finding = only(preflight.check_images(images, CHARACTER, TRIGGER, enlarged, distinct_vectors, one_face_each), "low_resolution")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.message == (
+        f"This image is {SIDE}x{BUCKETS.step} pixels and is enlarged to the training size of {TRAINING_SIZE} pixels, "
+        "which adds no detail. Use a larger image if you have one."
+    )
+    assert finding.detail == {"width": SIDE, "height": BUCKETS.step, "area": BUCKETS.area, "upscale": True}
+
+
+def test_image_sizes_are_read_with_their_exif_orientation_applied(dataset):
+    images = dataset()
+    exif = Image.Exif()
+    exif[ORIENTATION_TAG] = CLOCKWISE_ORIENTATION
+    path = images[6].path.with_suffix(".jpg")
+    noise((SIDE, BUCKETS.step)).save(path, exif=exif)
+    images = replace(images, 6, path=path)
+
+    finding = only(check(images), "low_resolution")
+
+    assert (finding.detail["width"], finding.detail["height"]) == (BUCKETS.step, SIDE)
+
+
+def test_near_duplicate_images_give_one_warning_for_the_pair(dataset):
+    images = dataset()
+
+    def embed(paths):
+        vectors = distinct_vectors(paths)
+        vectors[7] = vectors[2]
+        return vectors
+
+    findings = check(images, embed_images=embed)
+    finding = only(findings, "near_duplicates")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.item_id == "item-7"
+    assert finding.detail == {"duplicate_of": "item-2", "cosine": 1.0}
+    assert preflight.summarize(findings).can_launch is True
+
+
+def test_images_just_under_the_duplicate_threshold_are_not_reported(dataset):
+    images = dataset()
+    below = CHARACTER.duplicate_cosine - 0.01
+
+    def embed(paths):
+        vectors = distinct_vectors(paths)
+        vectors[7] = [below if column == 2 else 0.0 for column in range(len(paths))]
+        vectors[7][7] = (1 - below**2) ** 0.5
+        return vectors
+
+    assert "near_duplicates" not in codes(check(images, embed_images=embed))
+
+
+def test_images_exactly_at_the_duplicate_threshold_are_reported(dataset):
+    images = dataset()
+    recipe = dataclasses.replace(CHARACTER, duplicate_cosine=1.0)
+
+    def embed(paths):
+        vectors = distinct_vectors(paths)
+        vectors[7] = vectors[2]
+        return vectors
+
+    findings = preflight.check_images(images, recipe, TRIGGER, BUCKETS, embed, one_face_each)
+
+    assert only(findings, "near_duplicates").item_id == "item-7"
+
+
+def test_an_image_exactly_at_the_training_area_is_not_low_resolution(dataset):
+    images = dataset()
+    exact = dataclasses.replace(BUCKETS, area=SIDE * SIDE)
+
+    findings = preflight.check_images(images, CHARACTER, TRIGGER, exact, distinct_vectors, one_face_each)
+
+    assert "low_resolution" not in codes(findings)
+
+
+def test_an_image_exactly_at_the_blur_threshold_is_not_blurry(dataset, sharp_file):
+    images = dataset()
+    with Image.open(sharp_file) as picture:
+        recipe = dataclasses.replace(CHARACTER, blur_variance=preflight.sharpness(picture))
+
+    findings = preflight.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each)
+
+    assert "blurry_image" not in codes(findings)
+
+
+def test_an_image_without_a_detected_face_gives_a_warning(dataset):
+    images = dataset()
+    asked = []
+
+    def detect(paths, min_score):
+        asked.append(min_score)
+        faces = one_face_each(paths, min_score)
+        faces[8] = []
+        return faces
+
+    finding = only(check(images, detect_faces=detect), "no_face")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.item_id == "item-8"
+    assert asked == [CHARACTER.face_min_score]
+
+
+@pytest.mark.parametrize(
+    "caption, doubled",
+    [("Kzeya smiling in a park", True), ("a portrait of kzeya, outdoors", True), ("kzeyas in a park", False)],
+)
+def test_a_caption_that_already_holds_the_trigger_word_gives_a_warning(dataset, caption, doubled):
+    findings = check(dataset(captions={9: caption}))
+
+    if doubled:
+        finding = only(findings, "trigger_in_caption")
+        assert finding.severity == preflight.WARNING
+        assert finding.item_id == "item-9"
+        assert finding.detail == {}
+        assert TRIGGER in finding.message
+    else:
+        assert "trigger_in_caption" not in codes(findings)
+
+
+def test_a_blurry_image_gives_a_warning(dataset):
+    images = dataset()
+    noise((SIDE, SIDE)).filter(ImageFilter.GaussianBlur(4)).save(images[10].path)
+
+    finding = only(check(images), "blurry_image")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.item_id == "item-10"
+    assert finding.detail["threshold"] == CHARACTER.blur_variance
+    assert finding.detail["sharpness"] < CHARACTER.blur_variance
+
+
+def test_sharpness_does_not_depend_on_the_resolution_of_the_image():
+    small = preflight.sharpness(checkerboard(SIDE, 8))
+    large = preflight.sharpness(checkerboard(SIDE * 4, 32))
+
+    assert small > CHARACTER.blur_variance
+    assert large == pytest.approx(small, rel=0.05)
+
+
+@pytest.mark.parametrize("model, code", [("embed_images", "image_embedder_missing"), ("detect_faces", "face_model_missing")])
+def test_a_missing_model_skips_its_check_with_one_informative_warning(dataset, model, code):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("the weights are not on this server")
+
+    findings = check(dataset(), **{model: missing})
+
+    assert codes(findings) == [code]
+    assert findings[0].severity == preflight.WARNING
+    assert findings[0].item_id is None
+    assert preflight.summarize(findings).can_launch is True
+
+
+def test_base_weights_the_family_adapter_refuses_block_the_launch(tmp_path):
+    def refuse(path):
+        raise ValueError(f"{path.name} is not a MOSS-Image diffusion model")
+
+    finding = only(preflight.check_weights(refuse, tmp_path / "dit.safetensors"), "weights_refused")
+
+    assert finding.severity == preflight.BLOCKING
+    assert "dit.safetensors is not a MOSS-Image diffusion model" in finding.message
+
+
+def test_base_weights_the_family_adapter_accepts_pass(tmp_path):
+    assert preflight.check_weights(lambda path: None, tmp_path / "dit.safetensors") == []
+
+
+def test_free_disk_space_under_the_estimate_blocks_the_launch():
+    finding = only(preflight.check_disk(BYTES_NEEDED - 1, BYTES_NEEDED), "not_enough_disk")
+
+    assert finding.severity == preflight.BLOCKING
+    assert finding.detail == {"free_bytes": BYTES_NEEDED - 1, "needed_bytes": BYTES_NEEDED}
+    assert preflight.check_disk(BYTES_NEEDED, BYTES_NEEDED) == []
+
+
+def test_free_graphics_memory_under_the_preset_need_blocks_the_launch():
+    finding = only(preflight.check_vram(MIB_NEEDED - 1, MIB_NEEDED), "not_enough_vram")
+
+    assert finding.severity == preflight.BLOCKING
+    assert finding.detail == {"free_mib": MIB_NEEDED - 1, "needed_mib": MIB_NEEDED}
+    assert preflight.check_vram(MIB_NEEDED, MIB_NEEDED) == []
+
+
+def test_no_graphics_card_blocks_the_launch_with_its_own_code():
+    finding = only(preflight.check_vram(None, MIB_NEEDED), "no_gpu")
+
+    assert finding.severity == preflight.BLOCKING
+
+
+@pytest.mark.parametrize("version, forced, blocked", [(VALIDATED, False, False), (UNVALIDATED, False, True), (None, False, True), (UNVALIDATED, True, False)])
+def test_a_core_version_not_validated_blocks_the_launch_unless_an_administrator_forced_it(version, forced, blocked):
+    findings = preflight.check_core(version, forced)
+
+    assert codes(findings) == (["core_not_validated"] if blocked else [])
+    if blocked:
+        assert findings[0].severity == preflight.BLOCKING
+        assert "administrator" in findings[0].message
+
+
+def test_warnings_alone_do_not_block_the_launch():
+    warning = preflight.Finding(code="few_images", severity=preflight.WARNING, message="m")
+    blocking = preflight.Finding(code="no_gpu", severity=preflight.BLOCKING, message="m")
+
+    assert preflight.summarize([warning]).can_launch is True
+    assert preflight.summarize([warning, blocking]).can_launch is False
+
+
+@pytest.mark.parametrize("families, blocked", [(("moss_image",), False), (("another_family",), True)])
+def test_a_family_not_validated_on_this_core_blocks_the_launch(families, blocked):
+    availability = compat.TrainingAvailability(True, "", VALIDATED, families)
+
+    findings = preflight.check_family("moss_image", availability)
+
+    assert codes(findings) == (["core_not_validated"] if blocked else [])
+    if blocked:
+        assert findings[0].severity == preflight.BLOCKING
+        assert VALIDATED in findings[0].message
+
+
+def test_a_core_already_refused_as_a_whole_gives_no_second_family_finding():
+    availability = compat.training_availability(UNVALIDATED, False)
+
+    assert preflight.check_family("moss_image", availability) == []
+
+
+def test_a_run_that_would_take_the_plugin_over_its_disk_quota_blocks_the_launch():
+    quota_gb = 2
+    used = 10**9
+
+    finding = only(preflight.check_quota(used, quota_gb * 10**9 - used + 1, quota_gb), "over_disk_quota")
+
+    assert finding.severity == preflight.BLOCKING
+    assert "2 GB" in finding.message and "1.0 GB" in finding.message
+    assert finding.detail == {"used_bytes": used, "needed_bytes": quota_gb * 10**9 - used + 1, "quota_gb": quota_gb}
+    assert preflight.check_quota(used, quota_gb * 10**9 - used, quota_gb) == []
+
+
+def test_a_variant_that_holds_the_trigger_word_gives_its_own_warning_naming_the_variant(dataset):
+    images = replace(dataset(), 3, variants=("sitting outdoors", "KZEYA on a bench"))
+
+    finding = only(check(images), "trigger_in_caption")
+
+    assert finding.severity == preflight.WARNING
+    assert finding.item_id == "item-3"
+    assert finding.detail == {"variant": 2}
+    assert "Variant 2" in finding.message and TRIGGER in finding.message
+
+
+def test_variants_without_the_trigger_word_add_no_finding(dataset):
+    images = replace(dataset(), 3, variants=("sitting outdoors", "on a bench"))
+
+    assert "trigger_in_caption" not in codes(check(images))

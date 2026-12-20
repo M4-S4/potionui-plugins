@@ -1,0 +1,75 @@
+# LoRA Trainer
+
+LoRA Trainer trains a LoRA of a person from your own images on your PotionUI server, follows the run live, lets you pick the best checkpoint from its samples and exports it to the models of the server, ready to use in a generation. Install it from this catalogue:
+```text
+https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
+```
+
+Version 0.1.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
+
+1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
+2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
+3. Turn it on with its switch. **LoRA Trainer** appears in the sidebar at once, without a restart.
+
+![The Result screen of LoRA Trainer in the dark theme, for Lumi, a fictional witch: the export card with the name, Export, Test and the image of the last test, the likeness bars by step, then the merged checkpoint and step 1800 with their ten samples and their scores](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/result-dark.webp)
+
+## What it needs on the server
+
+- **A graphics card with 12 GB or more**, of which about 10 000 MiB must be free when a run starts, and 24 GB of memory on the server. On a server without such a card, the page says that training is not available and the Check refuses to launch. When less memory is free as a run starts, the run stops at once with a message and waits for you to resume it; nothing is trained on the processor.
+- **The MOSS-Image Base model in int8**, its text encoder and its VAE, the files the MOSS-Image preset of PotionUI recommends. The New run screen lists them under **What this run needs** and marks the ones the server already has.
+- **A language model with vision** that PotionUI lends you, to write the captions for you. Without one, you write them yourself.
+- **Disk space**: a run of the default length writes about 3 GB (checkpoints, samples and caches). **Clean up** frees most of it once you have exported.
+
+Training opens only on the PotionUI versions it was tested on, 0.4.0 for this version. On another version the page says so; an admin can allow training anyway in the settings, at their own risk.
+
+## Who can train
+
+Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can train by default. In **Admin › Plugins › LoRA Trainer › Settings**, an admin can name a group whose members may train too. Each user sees only their own datasets and runs; admins see all of them.
+
+## Using it
+
+1. **New dataset.** Give it a name, a trigger word (a made-up word such as `kzeya` that will call the person in a prompt) and a class word (`woman`, `man`, `person`...), and tick that the person shown agreed to have a LoRA trained on their likeness. Add 10 images or more of the person, 15 or more for a better likeness: from your Library, your History or your Kits, or with **Upload from this computer**.
+2. **Captions.** Each image needs a caption that describes the pose, the framing, the clothes, the setting and the light, never the face. **Write captions automatically** asks the language model for them; you can edit any of them, and give an image up to three caption variants, of which training picks one at random at each step. Training puts the trigger and class words at the start of every caption by itself, so they are never written into the captions.
+
+   ![The dataset of Lumi: the Captions panel with Write captions automatically, then the images, each with its caption and its caption variants](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/dataset-dark.webp)
+3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which should take about half the time for each sample, with less detail (Fast was not measured on a real run yet).
+
+   ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server, the advanced options and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
+
+4. **Follow the run.** The Run screen shows the stages, the step, the time left, the loss curve, the samples drawn every 300 steps and the images that learn slowly. **Draw samples now**, **Save a checkpoint now** and the periods of checkpoints and samples work during the run. **Stop** saves a checkpoint at the current step and **Resume** continues from it.
+
+   ![A run training at step 166 of 300 on a test server: the Control panel with Draw samples now, Save a checkpoint now and the periods, the stages with the time left, and the loss curve](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/run-dark.webp)
+
+5. **Choose and export.** When training ends, the Result screen lists the checkpoints with all their samples, a likeness score and its margin of error, plus a **Merged** row that averages the last three checkpoints. An export card at the top holds the name, Export, Test, the image of the last test and Clean up; below it, the likeness bars show one bar per checkpoint (click one to pick that checkpoint). **Refine +8** on a row draws 8 more images of that checkpoint to narrow the margin. Tick **merge** on two rows or more and click **Merge N steps** to average your own choice; **Draw samples** draws the samples of a merged checkpoint and scores it. Pick one, give the file a name and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the exported file and shows its image in the export card (**Export and test** exports the picked checkpoint first); **Clean up** deletes the checkpoints that were not exported last and the caches.
+
+The last finished trainings also sit at the top of the home page of LoRA Trainer, with the same choice, export, test and clean up.
+
+![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
+
+A run of 1800 steps, the default, took about 3 hours on a 12 GB card in our tests, samples included.
+
+## Training and generations
+
+One run trains at a time; the others wait in the queue. By default a generation goes first: when someone starts a generation during a run, the run saves a checkpoint and pauses, the generation goes through, and the run resumes from that checkpoint by itself once the server has been free of generations for 30 seconds. With **Protected run**, generations wait until the run ends instead.
+
+Every setting, finding, state and limit is in the [reference](docs/reference.md), which PotionUI also shows in **Admin › Documentation** as "LoRA Trainer: reference".
+
+## Limits worth knowing
+
+- One recipe in this version: a person (character), trained on MOSS-Image. No style or object recipe yet.
+- Only the int8 base model can be trained on 12 GB. The bf16 base model is refused.
+- A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
+- The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.
+- The exported LoRA has no base model tag: set it by hand in the model library, or the app warns at each generation.
+- A generation that starts while samples are being drawn pauses the run for a moment; the samples of that step can stay incomplete.
+- Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
+
+## Changes
+
+### What changed in 0.1.0
+
+- **First version.** Datasets of a person with captions written by a language model, a Check before each run, live follow of the run with samples and loss curve, commands during the run, a result screen with likeness scores, their margin of error and a button to refine them, a merge of the last checkpoints or of the steps you tick and samples drawn for a merge, export to the models of the server, test generation and clean up.
+
+## License
+
+GPL-3.0, like the other plugins of this repository; the text is in the [LICENSE](https://github.com/M4-S4/potionui-plugins/blob/main/LICENSE) of the repository.

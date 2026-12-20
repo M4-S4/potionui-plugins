@@ -1,0 +1,257 @@
+import dataclasses
+from functools import partial
+
+import pytest
+import torch
+
+from engine import ENGINE_VERSION
+from engine.config import BF16, INT8_CONVROT, load_config
+from engine.errors import EngineError
+from engine.export import read_lora, save_lora
+from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, get, register
+from engine.families.moss_image import MossImageAdapter
+from engine.noise import sample_sigmas
+
+from .test_disk import ShapedDenoiser
+from .test_engine_config import EXAMPLE, SHA, write
+from .weight_support import DEPTH, DIM, FFN, PUBLISHED, SIGNATURE, int8_file, moss_entries, moss_file, write_header_file
+
+METHODS = {
+    "accepts": 1, "load_text_encoder": 1, "encode_captions": 2, "load_vae": 1, "encode_images": 2, "decode": 2,
+    "load_denoiser": 1, "check_contract": 1, "blocks": 1, "lora_targets": 1, "sample_sigmas": 3, "noisy_input": 3,
+    "target": 2, "forward": 4, "sample": 8, "export_metadata": 1, "move": 2, "latent_shape": 4, "layout": 1,
+}
+
+
+def leave_nothing(*args):
+    return None
+
+
+ATTRIBUTES = {
+    "family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
+    "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sample_profiles": {"only": {}}, "bucket_step": 64, "resolutions": (512,),
+    "precision": "bf16", "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
+}
+
+
+def adapter_class_without(member):
+    namespace = {name: leave_nothing for name in METHODS}
+    namespace.update(ATTRIBUTES)
+    del namespace[member]
+    return type("PartialAdapter", (FamilyAdapter,), namespace)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_every_method_of_the_base_adapter_raises_not_implemented(method):
+    with pytest.raises(NotImplementedError):
+        getattr(FamilyAdapter(), method)(*[None] * METHODS[method])
+
+
+@pytest.mark.parametrize("member", [*METHODS, *ATTRIBUTES])
+def test_register_refuses_an_adapter_class_that_leaves_a_member_undefined_and_names_it(member):
+    with pytest.raises(TypeError, match=member):
+        register(adapter_class_without(member))
+
+
+def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_the_attribute():
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "sample_profiles": {}}
+
+    with pytest.raises(TypeError, match="sample_profiles"):
+        register(type("ProfilelessAdapter", (FamilyAdapter,), namespace))
+
+
+def test_an_unknown_family_is_a_config_error_that_names_it_and_lists_the_known_ones():
+    with pytest.raises(EngineError) as caught:
+        get("sdxl")
+    assert caught.value.error_class == "config"
+    assert "sdxl" in caught.value.message
+    assert "moss_image" in caught.value.message
+
+
+def test_get_returns_the_registered_moss_image_adapter_and_the_same_instance_each_time():
+    adapter = get("moss_image")
+    assert isinstance(adapter, MossImageAdapter)
+    assert adapter.family == "moss_image"
+    assert get("moss_image") is adapter
+    assert register(MossImageAdapter) is MossImageAdapter
+
+
+def test_noisy_input_mixes_latents_and_noise_by_the_sigma_of_each_sample():
+    latents = torch.full((2, 3, 2, 2), 2.0)
+    noise = torch.full((2, 3, 2, 2), 10.0)
+    mixed = get("moss_image").noisy_input(latents, noise, torch.tensor([0.0, 0.25]))
+    assert torch.equal(mixed[0], latents[0])
+    assert torch.equal(mixed[1], torch.full((3, 2, 2), 4.0))
+
+
+def test_the_target_is_the_velocity_from_the_latents_to_the_noise():
+    latents = torch.tensor([[[[1.0, -2.0]]]])
+    noise = torch.tensor([[[[0.5, 3.0]]]])
+    assert torch.equal(get("moss_image").target(latents, noise), torch.tensor([[[[-0.5, 5.0]]]]))
+
+
+def test_sample_sigmas_draws_the_training_noise_levels_with_the_noise_settings_of_the_config(tmp_path):
+    noise = load_config(write(tmp_path, EXAMPLE)).noise
+    drawn = get("moss_image").sample_sigmas(64, torch.Generator().manual_seed(7), noise)
+    expected = sample_sigmas(64, torch.Generator().manual_seed(7), -1.09, 0.95, 0.95, 0.01, 1000)
+    assert torch.equal(drawn, expected)
+
+
+def test_export_metadata_names_the_architecture_and_the_run_settings_and_passes_save_lora(tmp_path):
+    metadata = get("moss_image").export_metadata(load_config(write(tmp_path, EXAMPLE)))
+    assert metadata == {
+        "modelspec.architecture": "moss-image-base",
+        "lora.rank": "16",
+        "lora.alpha": "1.0",
+        "noise.sampler": "truncated_logit_normal",
+        "noise.logit_mean": "-1.09",
+        "noise.logit_std": "0.95",
+        "noise.cutoff": "0.95",
+        "noise.uniform_ratio": "0.01",
+        "noise.grid_steps": "1000",
+        "dataset.trigger": "zxq",
+        "base_model.id": "m1",
+        "base_model.sha256": SHA,
+        "engine.version": ENGINE_VERSION,
+    }
+    path = tmp_path / "lora.safetensors"
+    save_lora(path, {"w": torch.zeros(2)}, metadata)
+    assert read_lora(path)[1] == metadata
+
+
+def without_parent(targets):
+    return [dataclasses.replace(target, parent=None) for target in targets]
+
+
+def refusal(call, path):
+    with pytest.raises(EngineError) as caught:
+        call(path)
+    assert caught.value.error_class == "weights"
+    return caught.value
+
+
+@pytest.mark.parametrize("build, expected", [
+    (moss_file, BF16),
+    (int8_file, INT8_CONVROT),
+    (partial(moss_file, split=True), BF16),
+])
+def test_layout_reads_the_format_and_the_lora_targets_of_the_loaded_model_from_the_header(tmp_path, build, expected):
+    adapter = get("moss_image")
+
+    layout = adapter.layout(build(tmp_path / "dit.safetensors"))
+
+    assert isinstance(layout, Layout)
+    assert layout.format == expected
+    assert list(layout.targets) == without_parent(adapter.lora_targets(ShapedDenoiser(DIM, FFN, DEPTH)))
+    assert all(target.parent is None for target in layout.targets)
+
+
+def test_layout_of_a_file_of_the_published_size_needs_only_its_header(tmp_path):
+    adapter = get("moss_image")
+    path = int8_file(tmp_path / "dit.safetensors", dim=PUBLISHED["dim"], ffn_dim=PUBLISHED["ffn_dim"], depth=PUBLISHED["depth"])
+
+    layout = adapter.layout(path)
+
+    assert layout.format == INT8_CONVROT
+    assert list(layout.targets) == without_parent(adapter.lora_targets(ShapedDenoiser(**PUBLISHED)))
+
+
+def test_layout_refuses_a_file_that_mixes_int8_and_bf16_projections_across_blocks(tmp_path):
+    path = moss_file(tmp_path / "dit.safetensors", int8_blocks=(1,))
+
+    error = refusal(get("moss_image").layout, path)
+
+    assert "dit.safetensors" in error.message
+    assert "MOSS-Image" in error.message
+    assert "bf16" in error.message and "int8" in error.message
+
+
+def no_signature():
+    return {key: entry for key, entry in moss_entries().items() if key != SIGNATURE}
+
+
+def missing_first_block():
+    return {key: entry for key, entry in moss_entries().items() if not key.startswith("layers.0.")}
+
+
+def no_descriptor():
+    entries = moss_entries(int8_blocks=range(DEPTH))
+    del entries["layers.0.proj.o.comfy_quant"]
+    return entries
+
+
+def float32_projection():
+    entries = moss_entries()
+    entries["layers.1.proj.ffn_down.weight"] = ("F32", entries["layers.1.proj.ffn_down.weight"][1])
+    return entries
+
+
+@pytest.mark.parametrize("broken", [no_signature, missing_first_block, no_descriptor, float32_projection])
+def test_layout_refuses_what_accepts_refuses_with_the_same_message(tmp_path, broken):
+    adapter = get("moss_image")
+    path = write_header_file(tmp_path / "dit.safetensors", broken())
+
+    assert refusal(adapter.layout, path).message == refusal(adapter.accepts, path).message
+
+
+@pytest.mark.parametrize("shape", [[DIM * DIM], [0, DIM], [DIM, 0], [DIM, DIM, 1]])
+def test_layout_refuses_a_projection_whose_weight_is_not_a_matrix(tmp_path, shape):
+    entries = moss_entries()
+    entries["layers.1.proj.o.weight"] = ("BF16", shape)
+    path = write_header_file(tmp_path / "dit.safetensors", entries)
+
+    assert "layers.1.proj.o" in refusal(get("moss_image").layout, path).message
+
+
+def test_the_sample_profiles_of_moss_image_are_faithful_first_then_fast_with_half_the_steps():
+    profiles = get("moss_image").sample_profiles
+
+    assert profiles == {
+        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+    }
+    assert list(profiles) == ["faithful", "fast"]
+
+
+@pytest.mark.parametrize("profile", ["faithful", "fast"])
+def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_accepts(tmp_path, profile):
+    adapter = get("moss_image")
+    sampling = adapter.sample_profiles[profile]
+    preset = next(entry for entry in adapter.memory_presets if entry["format"] == INT8_CONVROT)
+    document = {
+        **EXAMPLE,
+        "noise": dict(adapter.noise),
+        "buckets": {"area": max(adapter.resolutions) ** 2, "step": adapter.bucket_step, "upscale": False},
+        "training": {**EXAMPLE["training"], "precision": adapter.precision},
+        "memory_preset": {key: value for key, value in preset.items() if key != "format"},
+        "samples": {**EXAMPLE["samples"], **sampling},
+    }
+
+    config = load_config(write(tmp_path, document))
+
+    assert isinstance(adapter.footprint, Footprint)
+    assert config.memory_preset.id == preset["id"]
+    assert config.memory_preset.measured == preset["measured"]
+    assert config.memory_preset.text_encoder_on_cpu is True
+    assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sampling
+    assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
+
+
+def test_the_load_test_of_moss_image_runs_the_text_to_image_mode_of_the_moss_image_preset():
+    recipe = get("moss_image").load_test
+
+    assert (recipe.preset_id, recipe.preset_name, recipe.mode) == ("01M52YQH5XRAH60J82RY5NTM2V", "MOSS-Image", "txt2img")
+
+
+def test_the_load_test_form_asks_for_a_few_custom_steps_at_512_pixels_with_the_three_models_and_the_lora_at_full_strength():
+    form = get("moss_image").load_test.form_data(denoiser="dit", text_encoder="te", vae="ae", lora="lora-1")
+
+    assert form == {
+        "speed_profile": "custom",
+        "steps": 8,
+        "resolution": "512x512",
+        "diffusion_model": "model:dit",
+        "text_encoder": "model:te",
+        "vae": "model:ae",
+        "loras": [{"model": "model:lora-1", "strength": 1.0}],
+    }

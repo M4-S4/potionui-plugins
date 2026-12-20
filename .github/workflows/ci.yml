@@ -91,6 +91,11 @@ jobs:
             core-tests: ""
             node-tests: ""
             dist: false
+          - id: lora-trainer
+            name: LoRA Trainer
+            core-tests: test_lora_trainer_*.py
+            node-tests: "'frontend/src/lib/*.test.js'"
+            dist: true
     env:
       PLUGIN_ID: ${{ matrix.id }}
       CORE_TESTS: ${{ matrix.core-tests }}
@@ -102,7 +107,7 @@ jobs:
 
       - name: Read the pinned core
         id: core
-        run: echo "ref=$(tr -d '[:space:]' < plugins/dev/core.ref)" >> "$GITHUB_OUTPUT"
+        run: echo "ref=$(sh plugins/dev/scripts/core-ref.sh "$PLUGIN_ID")" >> "$GITHUB_OUTPUT"
 
       - name: Check out the core
         uses: actions/checkout@v4

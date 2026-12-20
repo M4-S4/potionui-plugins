@@ -57,6 +57,25 @@
         "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/media-convert-v0.3.0/media-convert-0.3.0.zip",
         "sha256": "ed52d24cbc4da2f9b516b21f3b0f7a5d3a7e7c9b6309d96b652acf666c328aab"
       }
+    },
+    {
+      "id": "lora-trainer",
+      "name": "LoRA Trainer",
+      "version": "0.1.0",
+      "description": "Train a LoRA of a person from your own images on this server, choose the best checkpoint from its samples and export it to the models",
+      "license": "GPL-3.0",
+      "source": {
+        "repository": "M4-S4/potionui-plugins",
+        "path": "lora-trainer"
+      },
+      "requires": {
+        "core": ">=0.4.0",
+        "plugin_api": null
+      },
+      "release": {
+        "archive": null,
+        "sha256": null
+      }
     }
   ]
 }

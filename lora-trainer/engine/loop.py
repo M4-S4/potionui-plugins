@@ -1,0 +1,667 @@
+import contextlib
+import gc
+import hashlib
+import logging
+import os
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import torch
+
+from . import ENGINE_VERSION, checkpoint, memory, optim
+from .cache import TensorCache, fingerprint
+from .config import load_config
+from .data import epoch_batches, load_pixels, read_dataset
+from .errors import EngineError, classify
+from .families import Conditioning, get
+from .lora import inject
+from .protocol import (
+    CHECKPOINT, DONE, FAILED, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
+)
+from .sampling import denoise, sample_side, write_png
+
+CONFIG_FILE = "config.yaml"
+LOG_FILE = "engine.log"
+LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
+CACHE_DIR = "cache"
+TEXT_KIND = "text"
+LATENT_KIND = "latents"
+TEXT_CACHE = f"{CACHE_DIR}/{TEXT_KIND}"
+LATENT_CACHE = f"{CACHE_DIR}/{LATENT_KIND}"
+SAMPLES_DIR = "samples"
+RENDERS_DIR = "renders"
+PNG_SUFFIX = ".png"
+HEARTBEAT_SECONDS = 0.5
+EMA_DECAY = 0.9
+FLIP_PROBABILITY = 0.5
+UNCONDITIONAL = ""
+GENERATORS = ("data", "noise", "sigma", "augment")
+LORA_SEED = "lora"
+SEED_BYTES = 8
+MEBIBYTE = 2**20
+HOUR = 3600.0
+CUDA = "cuda"
+CPU = "cpu"
+GRADIENT_CHECKPOINTING_ON = "all"
+ENDINGS = {STOP: STOPPED, YIELD: YIELDED}
+NOTHING_TO_SAVE = "no training step was made since the last checkpoint, so no checkpoint was written"
+PROMPT = "prompt"
+FREE_LABEL = "free"
+SEED_STRIDE = 1000003
+SEED_LIMIT = 2**63
+CHECKPOINT_EVERY = "checkpoint_every"
+SAMPLE_EVERY = "sample_every"
+PERIODS_REFUSED = "the new periods were refused: checkpoints need a whole number of steps from 1, samples from 0"
+
+logger = logging.getLogger(__name__)
+
+
+class Ending(Exception):
+    def __init__(self, status):
+        super().__init__(status)
+        self.status = status
+
+
+def whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def derived_seed(seed, name):
+    return int.from_bytes(hashlib.sha256(f"{seed}:{name}".encode("ascii")).digest()[:SEED_BYTES], "little") >> 1
+
+
+def text_encoder_device(config, device):
+    return torch.device(CPU) if config.memory_preset.text_encoder_on_cpu else device
+
+
+def memory_peaks(device):
+    if device.type != CUDA:
+        return None, None
+    return torch.cuda.max_memory_allocated() / MEBIBYTE, torch.cuda.max_memory_reserved() / MEBIBYTE
+
+
+def empty_cache(device):
+    if device.type == CUDA:
+        torch.cuda.empty_cache()
+
+
+def release(device):
+    gc.collect()
+    empty_cache(device)
+
+
+def next_lever(config):
+    if config.memory_preset.gradient_checkpointing != GRADIENT_CHECKPOINTING_ON:
+        return f"turn gradient checkpointing on (memory_preset.gradient_checkpointing: {GRADIENT_CHECKPOINTING_ON})"
+    if config.training.batch_size > 1:
+        accumulation = config.training.batch_size * config.training.grad_accumulation
+        return f"train with batch size 1 and gradient accumulation {accumulation}"
+    return f"choose a bucket area smaller than {config.buckets.area} pixels"
+
+
+def out_of_memory(config, exception):
+    preset = config.memory_preset.id
+    lever = next_lever(config)
+    return EngineError(
+        "out_of_memory",
+        f"the device ran out of memory with the memory preset {preset}; next, {lever}",
+        {"preset": preset, "lever": lever, "type": type(exception).__name__},
+    )
+
+
+class Run:
+    def __init__(self, run_dir, state_dir=None):
+        self.run_dir = run_dir
+        self.state_dir = state_dir or run_dir
+        self.events = EventWriter(self.state_dir)
+        self.control = Control(self.state_dir)
+        self.loss_log = LossLog(run_dir)
+        self.sample_losses = []
+        self.device = torch.device(CUDA if torch.cuda.is_available() else CPU)
+        self.config = None
+        self.phase = None
+        self.step = 0
+        self.saved_step = 0
+        self.sampled_step = None
+        self.wanted = None
+        self.resumed = None
+        self.resumed_step = None
+        self.encoder = None
+        self.vae = None
+        self.module = None
+        self.injection = None
+        self.optimizer = None
+        self.scheduler = None
+        self.batches = ()
+        self.position = 0
+        self.loss_ema = None
+        self.elapsed = 0.0
+        self.session_steps = 0
+        self.session_seconds = 0.0
+        self.stop_beating = threading.Event()
+        self.beating = threading.Thread(target=self.beat, daemon=True)
+
+    def main(self):
+        try:
+            return self.conclude()
+        finally:
+            self.stop_beating.set()
+            if self.beating.is_alive():
+                self.beating.join()
+
+    def conclude(self):
+        try:
+            status = self.execute()
+        except Ending as ending:
+            status = ending.status
+        except BaseException as exception:
+            error = self.describe(exception)
+            logger.error("run failed: %s", error.message, exc_info=exception)
+            self.events.emit("error", **error.as_event())
+            self.events.emit("finished", status=FAILED, step=self.step)
+            return 1
+        if status == YIELDED:
+            self.release_models()
+            self.events.emit("released")
+        logger.info("run %s at step %d", status, self.step)
+        self.events.emit("finished", status=status, step=self.step)
+        return 0
+
+    def describe(self, exception):
+        if isinstance(exception, torch.OutOfMemoryError) and self.config is not None:
+            return out_of_memory(self.config, exception)
+        return classify(exception)
+
+    def beat(self):
+        heartbeat = Heartbeat(self.state_dir)
+        while True:
+            try:
+                heartbeat.beat(self.phase, self.step)
+            except OSError as error:
+                logger.warning("heartbeat not written: %s", error)
+            if self.stop_beating.is_set():
+                return
+            self.stop_beating.wait(HEARTBEAT_SECONDS)
+
+    def execute(self):
+        config = self.config = load_config(self.run_dir / CONFIG_FILE)
+        self.adapter = get(config.family)
+        if config.memory_preset.offloaded_blocks > 0:
+            raise EngineError(
+                "config",
+                "memory_preset.offloaded_blocks: block offloading is not available yet, it must be 0",
+                {"key": "memory_preset.offloaded_blocks"},
+            )
+        self.items = read_dataset(config.dataset, config.buckets)
+        self.adapter.accepts(config.weights.denoiser.path)
+        self.generators = {name: torch.Generator().manual_seed(derived_seed(config.seed, name)) for name in GENERATORS}
+        found = checkpoint.latest_complete(self.run_dir)
+        if found is not None:
+            self.resumed_step = found[0]
+            self.resumed = checkpoint.load_checkpoint(found[1])
+            self.restore_trainer(self.resumed[2])
+        self.loss_log.start(self.resumed_step)
+        self.events.emit(
+            "started", run_id=config.run_id, family=config.family, engine_version=ENGINE_VERSION, pid=os.getpid(),
+            device=self.device.type, resumed_step=self.resumed_step,
+        )
+        logger.info("run %s started on %s at step %d", config.run_id, self.device.type, self.step)
+        self.beating.start()
+        if self.budget_reached():
+            return DONE
+        self.cache_texts()
+        self.cache_latents()
+        self.train()
+        return DONE
+
+    @property
+    def cache_root(self):
+        return Path(self.config.cache_dir) if self.config.cache_dir else self.run_dir / CACHE_DIR
+
+    def enter(self, phase):
+        self.phase = phase
+        logger.info("phase %s", phase)
+        self.events.emit("phase", phase=phase)
+
+    def count(self, done, total):
+        self.events.emit("count", phase=self.phase, done=done, total=total)
+
+    def check_commands(self):
+        commands = self.control.poll()
+        if PERIODS in commands:
+            self.change_periods(commands[PERIODS] or {})
+        if SAMPLE in commands:
+            self.wanted = commands[SAMPLE] or {}
+        if CHECKPOINT in commands and (self.module is None or not self.save()):
+            self.events.emit("warning", message=NOTHING_TO_SAVE)
+        self.end_on(commands)
+        if self.wanted is not None and self.module is not None:
+            prompt = self.wanted.get(PROMPT)
+            self.wanted = None
+            self.render_samples(prompt if isinstance(prompt, str) and prompt.strip() else None)
+            self.enter("training")
+
+    def end_on(self, commands):
+        for command, status in ENDINGS.items():
+            if command in commands:
+                if self.module is not None:
+                    self.save()
+                raise Ending(status)
+
+    def change_periods(self, periods):
+        checkpoints, samples = self.config.checkpoints, self.config.samples
+        checkpoint_every = periods.get(CHECKPOINT_EVERY, checkpoints.every_steps)
+        sample_every = periods.get(SAMPLE_EVERY, samples.every_steps)
+        if not (whole(checkpoint_every) and checkpoint_every >= 1 and whole(sample_every) and sample_every >= 0):
+            self.events.emit("warning", message=PERIODS_REFUSED)
+            return
+        self.config = replace(
+            self.config,
+            checkpoints=replace(checkpoints, every_steps=checkpoint_every),
+            samples=replace(samples, every_steps=sample_every),
+        )
+        logger.info("periods: checkpoints every %d steps, samples every %d steps", checkpoint_every, sample_every)
+
+    def release_models(self):
+        self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
+        release(self.device)
+
+    @property
+    def sampling(self):
+        return self.config.samples.every_steps > 0
+
+    def cache_texts(self):
+        self.enter("caching_text")
+        config, adapter = self.config, self.adapter
+        captions = [text for item in self.items for text in (item.caption, *item.variants)]
+        texts = dict.fromkeys(captions + [UNCONDITIONAL] + list(config.samples.prompts))
+        store = TensorCache(self.cache_root / TEXT_KIND)
+        keys = {
+            text: fingerprint("text", adapter.family, adapter.adapter_version, config.weights.text_encoder.sha256, text)
+            for text in texts
+        }
+        entries = {text: store.get(key) for text, key in keys.items()}
+        missing = [text for text, entry in entries.items() if entry is None]
+        logger.info("text cache: %d of %d entries to compute", len(missing), len(entries))
+        self.count(0, len(missing))
+        if missing:
+            self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), text_encoder_device(config, self.device))
+            for done, text in enumerate(missing, 1):
+                self.check_commands()
+                conditioning = adapter.encode_captions(self.encoder, [text])
+                entries[text] = {"context": conditioning.context[0][conditioning.mask[0]].cpu()}
+                store.put(keys[text], entries[text])
+                self.count(done, len(missing))
+            self.encoder = None
+            release(self.device)
+        self.contexts = {text: entry["context"] for text, entry in entries.items()}
+        self.check_commands()
+
+    def cache_latents(self):
+        self.enter("caching_latents")
+        config, adapter = self.config, self.adapter
+        store = TensorCache(self.cache_root / LATENT_KIND)
+        flips = (False, True) if config.dataset.flip else (False,)
+        keys = {
+            (position, flipped): fingerprint(
+                "latents", adapter.family, adapter.adapter_version, config.weights.vae.sha256, item.sha256, *item.bucket, flipped,
+            )
+            for position, item in enumerate(self.items)
+            for flipped in flips
+        }
+        entries = {pair: store.get(key) for pair, key in keys.items()}
+        missing = [pair for pair, entry in entries.items() if entry is None]
+        logger.info("latent cache: %d of %d entries to compute", len(missing), len(entries))
+        self.count(0, len(missing))
+        if missing or self.sampling:
+            self.vae = adapter.move(adapter.load_vae(config.weights.vae.path), self.device)
+        for done, (position, flipped) in enumerate(missing, 1):
+            self.check_commands()
+            pixels = load_pixels(self.items[position], flipped)[None]
+            entries[position, flipped] = {"latents": adapter.encode_images(self.vae, pixels)[0].cpu()}
+            store.put(keys[position, flipped], entries[position, flipped])
+            self.count(done, len(missing))
+        if self.sampling:
+            self.vae = adapter.move(self.vae, CPU)
+            empty_cache(self.device)
+        else:
+            self.vae = None
+            release(self.device)
+        self.latents = {pair: entry["latents"] for pair, entry in entries.items()}
+        self.check_commands()
+
+    def prepare(self):
+        self.enter("training")
+        config, adapter = self.config, self.adapter
+        module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
+        self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(derived_seed(config.seed, LORA_SEED))
+            self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+        if config.memory_preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
+            memory.enable_checkpointing(adapter.blocks(module))
+        self.optimizer = optim.build_optimizer(self.injection.parameters(), config.optimizer)
+        self.scheduler = optim.build_scheduler(self.optimizer, config.optimizer, config.training.max_steps)
+        if self.resumed is not None:
+            lora_state, optimizer_state, trainer_state = self.resumed
+            self.injection.load_state_dict(lora_state)
+            self.optimizer.load_state_dict(optimizer_state)
+            self.scheduler.load_state_dict(trainer_state["scheduler"])
+            self.apply_learning_rate()
+            self.resumed = None
+        self.module = module
+
+    def apply_learning_rate(self):
+        lr = self.config.optimizer.lr
+        self.scheduler.base_lrs = [lr for _ in self.scheduler.base_lrs]
+        for group, factor in zip(self.optimizer.param_groups, self.scheduler.lr_lambdas):
+            group["initial_lr"] = lr
+            group["lr"] = lr * factor(self.scheduler.last_epoch)
+
+    def train(self):
+        self.prepare()
+        if self.sampling and self.resumed_step is None:
+            self.render_samples()
+            self.enter("training")
+        self.check_commands()
+        while not self.budget_reached():
+            loss, lr = self.train_step()
+            self.report(loss, lr)
+            last = self.budget_reached()
+            if self.step % self.config.checkpoints.every_steps == 0:
+                self.save()
+            if self.sampling and self.step % self.config.samples.every_steps == 0 and not last:
+                self.render_samples()
+                self.enter("training")
+            if not last:
+                self.check_commands()
+        self.save()
+        if self.sampling and self.sampled_step != self.step:
+            self.render_samples()
+
+    def budget_reached(self):
+        training = self.config.training
+        steps = training.max_steps and self.step >= training.max_steps
+        hours = training.max_hours and self.elapsed >= training.max_hours * HOUR
+        return bool(steps or hours)
+
+    def train_step(self):
+        accumulation = self.config.training.grad_accumulation
+        started = time.monotonic()
+        losses = []
+        for _ in range(accumulation):
+            loss = self.micro_step(self.next_batch())
+            if not torch.isfinite(loss):
+                raise EngineError(
+                    "numeric",
+                    f"the training loss became {loss.item()} at step {self.step + 1}; the run stopped before the optimizer step",
+                    {"step": self.step + 1},
+                )
+            (loss / accumulation).backward()
+            losses.append(loss.item())
+        lr = self.optimizer.param_groups[0]["lr"]
+        self.optimizer.step()
+        self.scheduler.step()
+        self.optimizer.zero_grad(set_to_none=True)
+        seconds = time.monotonic() - started
+        self.step += 1
+        self.loss_log.write([
+            {"step": self.step, "file": self.items[position].file, "sigma": sigma, "loss": loss}
+            for position, sigma, loss in self.sample_losses
+        ])
+        self.sample_losses = []
+        self.elapsed += seconds
+        self.session_steps += 1
+        self.session_seconds += seconds
+        return sum(losses) / len(losses), lr
+
+    def next_batch(self):
+        if self.position >= len(self.batches):
+            self.batches = epoch_batches(self.items, self.config.training.batch_size, self.generators["data"])
+            self.position = 0
+        self.position += 1
+        return self.batches[self.position - 1]
+
+    def micro_step(self, batch):
+        config, adapter = self.config, self.adapter
+        count = len(batch)
+        augment = self.generators["augment"]
+        dropped = (torch.rand(count, generator=augment) < config.dataset.caption_dropout).tolist()
+        flipped = (torch.rand(count, generator=augment) < FLIP_PROBABILITY).tolist() if config.dataset.flip else [False] * count
+        latents = torch.stack([self.latents[position, flip] for position, flip in zip(batch, flipped)]).float()
+        noise = torch.randn(latents.shape, generator=self.generators["noise"])
+        sigma = adapter.sample_sigmas(count, self.generators["sigma"], config.noise)
+        texts = [UNCONDITIONAL if drop else self.caption_of(self.items[position]) for position, drop in zip(batch, dropped)]
+        x = adapter.noisy_input(latents, noise, sigma)
+        prediction = adapter.forward(
+            self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
+        )
+        target = adapter.target(latents, noise).to(self.device)
+        losses = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none").flatten(1).mean(1)
+        self.sample_losses.extend(zip(batch, sigma.tolist(), losses.detach().tolist()))
+        return losses.mean()
+
+    def caption_of(self, item):
+        if not item.variants:
+            return item.caption
+        choices = (item.caption, *item.variants)
+        return choices[torch.randint(len(choices), (1,), generator=self.generators["augment"]).item()]
+
+    def conditioning(self, texts):
+        rows = [self.contexts[text] for text in texts]
+        length = max(row.shape[0] for row in rows)
+        context = rows[0].new_zeros((len(rows), length, rows[0].shape[-1]))
+        mask = torch.zeros((len(rows), length), dtype=torch.bool)
+        for index, row in enumerate(rows):
+            context[index, : row.shape[0]] = row
+            mask[index, : row.shape[0]] = True
+        return Conditioning(context.to(self.device, self.dtype), mask.to(self.device))
+
+    def report(self, loss, lr):
+        self.loss_ema = loss if self.loss_ema is None else EMA_DECAY * self.loss_ema + (1 - EMA_DECAY) * loss
+        it_s = self.session_steps / self.session_seconds if self.session_seconds else None
+        training = self.config.training
+        remaining = []
+        if training.max_steps and it_s:
+            remaining.append(max(0, training.max_steps - self.step) / it_s)
+        if training.max_hours:
+            remaining.append(max(0.0, training.max_hours * HOUR - self.elapsed))
+        vram, reserved = memory_peaks(self.device)
+        logger.info("step %d loss %.6f", self.step, loss)
+        self.events.emit(
+            "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
+            it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None),
+        )
+
+    def trainer_state(self):
+        return {
+            "step": self.step,
+            "batches": [list(batch) for batch in self.batches],
+            "position": self.position,
+            "generators": {name: checkpoint.generator_state(generator) for name, generator in self.generators.items()},
+            "scheduler": self.scheduler.state_dict(),
+            "loss_ema": self.loss_ema,
+            "elapsed_s": self.elapsed,
+        }
+
+    def restore_trainer(self, state):
+        self.step = self.saved_step = state["step"]
+        self.batches = tuple(tuple(batch) for batch in state["batches"])
+        self.position = state["position"]
+        for name, generator in self.generators.items():
+            checkpoint.restore_generator(generator, state["generators"][name])
+        self.loss_ema = state["loss_ema"]
+        self.elapsed = state["elapsed_s"]
+
+    def save(self):
+        if self.saved_step == self.step:
+            return False
+        path = checkpoint.write_checkpoint(
+            self.run_dir, self.step, self.injection.state_dict(), self.optimizer.state_dict(), self.trainer_state(),
+        )
+        if not self.config.checkpoints.keep_optimizer:
+            for older in path.parent.iterdir():
+                match = checkpoint.STEP_PATTERN.fullmatch(older.name)
+                if match and int(match.group(1)) < self.step:
+                    (older / checkpoint.OPTIMIZER_FILE).unlink(missing_ok=True)
+        self.saved_step = self.step
+        relative = path.relative_to(self.run_dir).as_posix()
+        logger.info("checkpoint %s", relative)
+        self.events.emit("checkpoint", step=self.step, path=relative)
+        return True
+
+    def render_samples(self, prompt=None, extra=0):
+        self.enter("sampling")
+        samples = self.config.samples
+        side = sample_side(self.config.buckets)
+        directory = self.run_dir / SAMPLES_DIR
+        directory.mkdir(exist_ok=True)
+        if prompt is None:
+            count = len(samples.prompts)
+            first = next_label(directory, self.sample_stem(), count) if extra else 0
+            labels = range(first, first + extra) if extra else range(count)
+            jobs = [(label, samples.prompts[label % count], sample_seed(samples.seeds, label), {"prompt_index": label % count}) for label in labels]
+        else:
+            self.encode_prompt(prompt)
+            jobs = [(self.free_label(directory), prompt, samples.seeds[0], {PROMPT: prompt})]
+        self.load_vae()
+        release(self.device)
+        uncond = self.conditioning([UNCONDITIONAL])
+        self.count(0, len(jobs))
+        listening = self.module.register_forward_pre_hook(self.end_if_asked)
+        try:
+            self.draw(jobs, directory, uncond, side)
+        finally:
+            listening.remove()
+        empty_cache(self.device)
+        self.sampled_step = self.step
+        logger.info("samples rendered at step %d", self.step)
+
+    def end_if_asked(self, *_):
+        self.end_on(self.control.poll(tuple(ENDINGS)))
+
+    def draw(self, jobs, directory, uncond, side):
+        samples = self.config.samples
+        for done, (label, text, seed, fields) in enumerate(jobs, 1):
+            latents = denoise(self.adapter, self.module, self.conditioning([text]), uncond, side, samples, seed)
+            release(self.device)
+            self.vae = self.adapter.move(self.vae, self.device)
+            pixels = self.adapter.decode(self.vae, latents)[0]
+            self.vae = self.adapter.move(self.vae, CPU)
+            name = f"{self.sample_stem()}-{label}{PNG_SUFFIX}"
+            write_png(pixels, directory / name)
+            self.events.emit("sample", step=self.step, path=f"{SAMPLES_DIR}/{name}", seed=seed, **fields)
+            self.count(done, len(jobs))
+
+    def sample_stem(self):
+        return checkpoint.step_name(self.step)
+
+    def free_label(self, directory):
+        stem = f"{checkpoint.step_name(self.step)}-{FREE_LABEL}-"
+        index = 0
+        while (directory / f"{stem}{index}{PNG_SUFFIX}").exists():
+            index += 1
+        return f"{FREE_LABEL}-{index}"
+
+    def encode_prompt(self, prompt):
+        if prompt in self.contexts:
+            return
+        encoder = self.adapter.move(self.adapter.load_text_encoder(self.config.weights.text_encoder.path), torch.device(CPU))
+        conditioning = self.adapter.encode_captions(encoder, [prompt])
+        self.contexts[prompt] = conditioning.context[0][conditioning.mask[0]].cpu()
+        del encoder
+        release(self.device)
+
+    def load_vae(self):
+        if self.vae is None:
+            self.vae = self.adapter.move(self.adapter.load_vae(self.config.weights.vae.path), CPU)
+
+class Render(Run):
+    def __init__(self, run_dir, checkpoint_path, extra=0):
+        self.checkpoint_dir = run_dir / checkpoint_path
+        self.extra = extra
+        super().__init__(run_dir, render_dir(run_dir, checkpoint_path))
+
+    def sample_stem(self):
+        return self.checkpoint_dir.name
+
+    def save(self):
+        return False
+
+    def execute(self):
+        config = self.config = load_config(self.run_dir / CONFIG_FILE)
+        self.adapter = get(config.family)
+        self.adapter.accepts(config.weights.denoiser.path)
+        lora_state = checkpoint.load_lora(self.checkpoint_dir)
+        self.step = checkpoint.steps_of(self.checkpoint_dir)[-1]
+        self.items = []
+        self.events.emit(
+            "started", run_id=config.run_id, family=config.family, engine_version=ENGINE_VERSION, pid=os.getpid(),
+            device=self.device.type, render=self.checkpoint_dir.name,
+        )
+        logger.info("render of %s started on %s", self.checkpoint_dir.name, self.device.type)
+        self.beating.start()
+        self.cache_texts()
+        self.load_lora_module(lora_state)
+        self.render_samples(extra=self.extra)
+        return DONE
+
+    def load_lora_module(self, lora_state):
+        config, adapter = self.config, self.adapter
+        module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
+        self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
+        self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+        self.injection.load_state_dict(lora_state)
+        self.module = module
+
+
+def sample_seed(seeds, label):
+    return (seeds[label % len(seeds)] + SEED_STRIDE * (label // len(seeds))) % SEED_LIMIT
+
+
+def sample_label(name, stem):
+    prefix = f"{stem}-"
+    if not (name.startswith(prefix) and name.endswith(PNG_SUFFIX)):
+        return None
+    label = name[len(prefix):-len(PNG_SUFFIX)]
+    return int(label) if label.isascii() and label.isdigit() else None
+
+
+def next_label(directory, stem, count):
+    labels = [sample_label(path.name, stem) for path in Path(directory).glob(f"{stem}-*{PNG_SUFFIX}")]
+    return max([count - 1, *(label for label in labels if label is not None)]) + 1
+
+
+def render_dir(run_dir, checkpoint_path):
+    directory = Path(run_dir) / RENDERS_DIR / Path(checkpoint_path).name
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+@contextlib.contextmanager
+def log_file(run_dir):
+    handler = logging.FileHandler(run_dir / LOG_FILE, encoding="utf-8")
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    package = logging.getLogger("engine")
+    package.addHandler(handler)
+    package.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        package.removeHandler(handler)
+        handler.close()
+
+
+def main(run_dir, render=None, extra=0):
+    run_dir = Path(run_dir)
+    try:
+        if render is None:
+            with log_file(run_dir):
+                return Run(run_dir).main()
+        job = Render(run_dir, render, extra)
+        with log_file(job.state_dir):
+            return job.main()
+    except Exception:
+        return 1
