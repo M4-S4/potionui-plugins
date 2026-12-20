@@ -2,10 +2,11 @@ import importlib
 import json
 
 import torch
+from safetensors.torch import load_file
 
 from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
 from test_lora_trainer_support import engine  # noqa: F401
-from test_lora_trainer_tiny_run import dataset_dir, denoiser_128, events, lora_weights, make_run, of_type, run  # noqa: F401
+from test_lora_trainer_tiny_run import cache_files, dataset_dir, denoiser_128, events, lora_weights, make_run, of_type, run  # noqa: F401
 
 STEPS = 4
 LR = 1.0e-2
@@ -141,3 +142,26 @@ def test_a_loss_mask_on_a_dataset_without_face_boxes_warns_and_trains_like_a_pla
     masked_dir, masked = trained(make_run, "masked", training__loss_mask=0.0)
     assert same(plain, masked)
     assert any("face box" in event["message"] for event in of_type(events(masked_dir), "warning"))
+
+
+def test_no_extra_area_trains_the_same_weights_as_a_run_file_without_the_key(make_run):
+    _plain_dir, plain = trained(make_run, "plain")
+    _empty_dir, empty = trained(make_run, "empty", buckets__extra_areas=[])
+    assert same(plain, empty)
+
+
+def test_an_extra_area_caches_the_latents_at_both_sizes_and_trains_on_both(make_run, monkeypatch):
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    forward = type(adapter).forward
+    shapes = set()
+
+    def recording(self, module, x, sigma, cond):
+        shapes.add(tuple(x.shape[-2:]))
+        return forward(self, module, x, sigma, cond)
+
+    monkeypatch.setattr(type(adapter), "forward", recording)
+    run_dir = make_run("mixed", training__max_steps=8, buckets__extra_areas=[24 * 24])
+    assert run(run_dir) == 0
+    sizes = {tuple(load_file(path)["latents"].shape[-2:]) for path in cache_files(run_dir, "latents")}
+    assert len(sizes) == 3
+    assert shapes == sizes

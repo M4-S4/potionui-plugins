@@ -64,6 +64,7 @@ class Buckets:
     area: int
     step: int
     upscale: bool
+    extra_areas: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,12 @@ def _check_limits(values, key):
         _fail(_join(key, "max_steps"), "max_steps and max_hours cannot both be 0")
 
 
+def _check_extra_areas(values, key):
+    areas = values.get("extra_areas", ())
+    if values["area"] in areas or len(set(areas)) != len(areas):
+        _fail(_join(key, "extra_areas"), "must not repeat an area")
+
+
 def _check_rank_floor(values, key):
     if values.get("rank_by_sigma", 0) > values["rank"]:
         _fail(_join(key, "rank_by_sigma"), "must not be more than the rank")
@@ -337,7 +344,9 @@ SECTIONS = {
             "area": _POSITIVE_WHOLE,
             "step": _whole(lambda number: number > 0 and number % BUCKET_STEP_MULTIPLE == 0, f"> 0 and a multiple of {BUCKET_STEP_MULTIPLE}"),
             "upscale": _flag,
+            "extra_areas": _list_of(_POSITIVE_WHOLE),
         },
+        _check_extra_areas,
     ),
     "lora": _section(
         Lora,

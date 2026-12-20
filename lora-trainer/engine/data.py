@@ -102,9 +102,10 @@ def _face(entry, name):
     return tuple(float(value) for value in face)
 
 
-def bucket_size(width, height, buckets):
+def bucket_size(width, height, buckets, area=None):
+    area = buckets.area if area is None else area
     pixels = width * height * buckets.step**2
-    counts = [math.isqrt(side * side * buckets.area // pixels) for side in (width, height)]
+    counts = [math.isqrt(side * side * area // pixels) for side in (width, height)]
     if not buckets.upscale:
         counts = [min(count, side // buckets.step) for count, side in zip(counts, (width, height))]
     size = tuple(count * buckets.step for count in counts)
@@ -122,19 +123,19 @@ def read_dataset(dataset, buckets):
         name = entry["file"]
         if not _is_plain_name(name):
             _fail(name, "must be a plain file name")
-        if any(item.file == name for item in items):
+        if any(copies[0].file == name for copies in items):
             _fail(name, "is listed more than once")
         texts = _texts(entry, name)
         face = _face(entry, name)
         path = directory / name
         (width, height), digest = _decode(path, name)
         try:
-            bucket = bucket_size(width, height, buckets)
+            sizes = dict.fromkeys(bucket_size(width, height, buckets, area) for area in (buckets.area, *buckets.extra_areas))
         except ValueError as error:
             _fail(name, str(error))
         caption, *variants = (f"{dataset.trigger} {dataset.class_word}, {text}" for text in texts)
-        items.append(Item(index, name, path, caption, width, height, bucket, digest, tuple(variants), face))
-    return tuple(items)
+        items.append([Item(index, name, path, caption, width, height, bucket, digest, tuple(variants), face) for bucket in sizes])
+    return tuple(copies[rank] for rank in range(len(buckets.extra_areas) + 1) for copies in items if rank < len(copies))
 
 
 def crop_geometry(image_width, image_height, bucket):

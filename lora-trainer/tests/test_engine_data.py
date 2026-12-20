@@ -507,3 +507,21 @@ def test_a_face_box_cut_by_the_crop_keeps_only_its_visible_part():
 
 def test_an_item_without_a_face_box_has_no_face_weights():
     assert face_weights(face_item(None), False, (4, 4), 0.25) is None
+
+
+def test_every_extra_area_adds_one_more_item_per_image_with_its_own_bucket_after_the_main_ones(tmp_path):
+    directory = build(tmp_path, entries_of("a.png", "b.png"), size=(32, 32))
+    buckets = Buckets(area=1024, step=2, upscale=False, extra_areas=(256, 64))
+    items = read_dataset(dataset_of(directory), buckets)
+    assert [(item.file, item.bucket) for item in items] == [
+        ("a.png", (32, 32)), ("b.png", (32, 32)), ("a.png", (16, 16)), ("b.png", (16, 16)), ("a.png", (8, 8)), ("b.png", (8, 8)),
+    ]
+    assert items[2] == dataclasses.replace(items[0], bucket=(16, 16))
+
+
+def test_an_extra_area_that_gives_an_image_its_main_bucket_again_adds_no_copy_of_it(tmp_path):
+    directory = build(tmp_path, entries_of("a.png"), size=(32, 32))
+    items = read_dataset(dataset_of(directory), Buckets(area=1024, step=2, upscale=False, extra_areas=(1000, 256)))
+    assert [item.bucket for item in items] == [(32, 32), (30, 30), (16, 16)]
+    items = read_dataset(dataset_of(directory), Buckets(area=1024, step=16, upscale=False, extra_areas=(1100,)))
+    assert [item.bucket for item in items] == [(32, 32)]
