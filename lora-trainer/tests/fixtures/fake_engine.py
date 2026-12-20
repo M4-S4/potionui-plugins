@@ -17,6 +17,7 @@ from engine.protocol import (
 
 CONFIG_FILE = "fake.json"
 CHILDREN_FILE = "children.json"
+INTERPRETER_FILE = "interpreter.json"
 FAMILY = "fake"
 DEVICE = "cpu"
 CHECKPOINTS_DIR = "checkpoints"
@@ -136,6 +137,7 @@ class FakeRun:
         resumed_step = latest_complete(self.run_dir)
         if resumed_step is not None:
             self.step = self.saved_step = resumed_step
+        write_json(self.run_dir / INTERPRETER_FILE, {"pid": os.getpid(), "parent": os.getppid()})
         self.events.emit(
             STARTED, run_id=self.run_dir.absolute().name, family=FAMILY, engine_version=ENGINE_VERSION, pid=os.getpid(),
             device=DEVICE, resumed_step=resumed_step,

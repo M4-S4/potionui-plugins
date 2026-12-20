@@ -113,6 +113,7 @@ class MemoryPreset:
     decode_on_cpu: bool = False
     compile: str = COMPILE_OFF
     unchecked_blocks: int = 0
+    text_encoder_gpu_min_free_mib: int | None = None
 
 
 @dataclass(frozen=True)
@@ -376,6 +377,7 @@ SECTIONS = {
             "decode_on_cpu": _flag,
             "compile": _choice(COMPILE_MODES),
             "unchecked_blocks": _NON_NEGATIVE_WHOLE,
+            "text_encoder_gpu_min_free_mib": _POSITIVE_WHOLE,
         },
     ),
     "checkpoints": _section(Checkpoints, {"every_steps": _POSITIVE_WHOLE, "keep_optimizer": _flag}),

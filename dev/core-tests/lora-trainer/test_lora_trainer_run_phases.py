@@ -57,15 +57,37 @@ def test_a_changed_text_encoder_digest_makes_the_old_text_entries_ignored(make_r
     assert len(cache_files(run_dir, "text")) == 2 * TEXTS
 
 
-def preset(text_encoder_on_cpu):
-    return SimpleNamespace(memory_preset=SimpleNamespace(text_encoder_on_cpu=text_encoder_on_cpu))
+def preset(text_encoder_on_cpu, gpu_min_free_mib=None):
+    return SimpleNamespace(memory_preset=SimpleNamespace(text_encoder_on_cpu=text_encoder_on_cpu, text_encoder_gpu_min_free_mib=gpu_min_free_mib))
 
 
-def test_the_text_encoder_goes_to_the_processor_only_when_the_memory_preset_asks_for_it(engine):
+def free_on_card(monkeypatch, mebibytes):
+    asked = []
+
+    def read(device=None):
+        asked.append(device)
+        return mebibytes * MEBIBYTE, 12288 * MEBIBYTE
+
+    monkeypatch.setattr(torch.cuda, "mem_get_info", read)
+    return asked
+
+
+def test_the_text_encoder_goes_to_the_processor_only_when_the_memory_preset_asks_for_it(engine, monkeypatch):
     loop = importlib.import_module("engine.loop")
+    asked = free_on_card(monkeypatch, 12000)
     assert loop.text_encoder_device(preset(True), GRAPHICS_CARD) == PROCESSOR
     assert loop.text_encoder_device(preset(False), GRAPHICS_CARD) == GRAPHICS_CARD
     assert loop.text_encoder_device(preset(False), PROCESSOR) == PROCESSOR
+    assert asked == []
+
+
+def test_the_text_encoder_goes_to_the_card_when_the_preset_names_a_free_memory_the_card_has_and_to_the_processor_otherwise(engine, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    asked = free_on_card(monkeypatch, 9500)
+    assert loop.text_encoder_device(preset(True, 9500), GRAPHICS_CARD) == GRAPHICS_CARD
+    assert loop.text_encoder_device(preset(True, 9501), GRAPHICS_CARD) == PROCESSOR
+    assert loop.text_encoder_device(preset(True, 1), PROCESSOR) == PROCESSOR
+    assert asked == [GRAPHICS_CARD, GRAPHICS_CARD]
 
 
 def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_and_the_rest_on_the_run_device(make_run, caption_encoder, monkeypatch):
@@ -89,6 +111,23 @@ def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_a
     assert [device for is_encoder, device in placed if is_encoder] == [GRAPHICS_CARD]
     assert {device for is_encoder, device in placed if not is_encoder} == {PROCESSOR}
     assert len(cache_files(run_dir, "text")) == TEXTS
+
+
+def test_the_text_encoder_placed_on_the_card_is_let_go_and_the_card_cache_emptied_before_the_denoiser_loads(make_run, monkeypatch):
+    loop = importlib.import_module("engine.loop")
+    io = importlib.import_module("engine.families.moss_image_io")
+    order = []
+    released, move = loop.release, io.move
+    monkeypatch.setattr(io, "move", lambda component, device: move(component, PROCESSOR))
+    monkeypatch.setattr(loop, "text_encoder_device", lambda config, device: GRAPHICS_CARD)
+    monkeypatch.setattr(loop, "release", lambda device: (order.append("release"), released(device))[1])
+    for name in ("load_text_encoder", "encode_captions", "load_vae", "load_denoiser"):
+        on_call(monkeypatch, name, lambda count, name=name: order.append(name))
+    run_dir = make_run(training__max_steps=1)
+    assert run(run_dir) == 0
+    encoded = len(order) - 1 - order[::-1].index("encode_captions")
+    assert order.index("load_text_encoder") < encoded < order.index("load_denoiser")
+    assert order[encoded + 1] == "release"
 
 
 def test_the_memory_peaks_are_the_allocated_and_reserved_ones_of_the_graphics_card_and_absent_on_the_processor(engine, monkeypatch):

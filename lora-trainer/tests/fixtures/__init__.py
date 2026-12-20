@@ -9,7 +9,7 @@ import psutil
 
 from engine.protocol import ENCODING, EventReader
 
-from .fake_engine import CHILDREN_FILE, CONFIG_FILE
+from .fake_engine import CHILDREN_FILE, CONFIG_FILE, INTERPRETER_FILE
 
 FIXTURES_DIR = Path(__file__).resolve().parent
 PLUGIN_ROOT = FIXTURES_DIR.parents[1]
@@ -66,6 +66,12 @@ def wait_for_event(run_dir, event_type, **fields):
 def recorded_children(run_dir):
     path = Path(run_dir) / CHILDREN_FILE
     return wait_until(lambda: path.is_file() and json.loads(path.read_text(encoding=ENCODING)))
+
+
+def interpreter_of(engine):
+    path = Path(engine.run_dir) / INTERPRETER_FILE
+    record = wait_until(lambda: path.is_file() and json.loads(path.read_text(encoding=ENCODING)))
+    return record["pid"] if engine.pid in (record["pid"], record["parent"]) else None
 
 
 def lingers(pid):

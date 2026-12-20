@@ -115,6 +115,7 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.samples.at_start is True
     assert config.samples.side is None
     assert config.samples.speed_lora is None
+    assert config.memory_preset.text_encoder_gpu_min_free_mib is None
     assert config.cache_dir is None
 
 
@@ -124,6 +125,7 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500),
     )
     assert config.samples.speed_lora == SpeedLora(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
     assert (config.samples.profile, config.samples.at_start, config.samples.side) == ("fast", False, 768)
@@ -134,6 +136,7 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
     assert config.optimizer.warmup_steps == 25
     assert config.memory_preset.measured == {"peak_vram_gb": 11.9}
     assert config.memory_preset.text_encoder_on_cpu is True
+    assert config.memory_preset.text_encoder_gpu_min_free_mib == 9500
 
 
 def test_an_integer_is_accepted_where_a_float_is_expected_and_stored_as_a_float(tmp_path):
@@ -191,6 +194,8 @@ REFUSALS = [
     pytest.param((("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0}),), "samples.speed_lora.strength", id="zero_speed_strength"),
     pytest.param((("samples.speed_lora", {"model_id": "m9", "sha256": "short", "strength": 1.0}),), "samples.speed_lora.sha256", id="bad_speed_sha"),
     pytest.param((("samples.side", "768"),), "samples.side", id="string_side"),
+    pytest.param((("memory_preset.text_encoder_gpu_min_free_mib", 0),), "memory_preset.text_encoder_gpu_min_free_mib", id="zero_free_mib"),
+    pytest.param((("memory_preset.text_encoder_gpu_min_free_mib", 9.5),), "memory_preset.text_encoder_gpu_min_free_mib", id="real_free_mib"),
     pytest.param((("schema", 2),), "schema", id="wrong_schema"),
     pytest.param((("schema", True),), "schema", id="bool_schema"),
     pytest.param((("weights.vae.path", "models/vae.safetensors"),), "weights.vae.path", id="relative_posix_path"),

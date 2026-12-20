@@ -167,9 +167,14 @@ export function boundNote(name, lowered, form) {
 	return loweredNotes(lowered, form).includes(name) ? `Lowered to ${form.max_steps}, the number of steps.` : AT_MOST_STEPS;
 }
 
+function encoderPlace(freeMib) {
+	if (!Number.isInteger(freeMib)) return ' The text encoder runs on the processor.';
+	return ` The text encoder runs on the graphics card when ${formatBytes(freeMib * MIB)} are free as it starts, on the processor otherwise.`;
+}
+
 export function needLines(needs, freeMib, steps, samplesSeconds = null) {
 	if (!isObject(needs)) return [];
-	const processor = needs.text_encoder_on_cpu ? ' The text encoder runs on the processor.' : '';
+	const processor = needs.text_encoder_on_cpu ? encoderPlace(needs.text_encoder_gpu_min_free_mib) : '';
 	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps, samplesSeconds)];
 }
 

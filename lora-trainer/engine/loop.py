@@ -86,8 +86,18 @@ def derived_seed(seed, name):
     return int.from_bytes(hashlib.sha256(f"{seed}:{name}".encode("ascii")).digest()[:SEED_BYTES], "little") >> 1
 
 
+def free_mib(device):
+    return torch.cuda.mem_get_info(device)[0] / MEBIBYTE
+
+
 def text_encoder_device(config, device):
-    return torch.device(CPU) if config.memory_preset.text_encoder_on_cpu else device
+    preset = config.memory_preset
+    if not preset.text_encoder_on_cpu:
+        return device
+    wanted = preset.text_encoder_gpu_min_free_mib
+    if wanted is not None and device.type == CUDA and free_mib(device) >= wanted:
+        return device
+    return torch.device(CPU)
 
 
 def memory_peaks(device):
@@ -362,7 +372,9 @@ class Run:
         logger.info("text cache: %d of %d entries to compute", len(missing), len(entries))
         self.count(0, len(missing))
         if missing:
-            self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), text_encoder_device(config, self.device))
+            placed = text_encoder_device(config, self.device)
+            logger.info("text encoder on %s", placed.type)
+            self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), placed)
             for done, text in enumerate(missing, 1):
                 self.check_commands()
                 conditioning = adapter.encode_captions(self.encoder, [text])
