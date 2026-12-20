@@ -107,6 +107,7 @@ class MemoryPreset:
     offloaded_blocks: int
     measured: dict | None = None
     text_encoder_on_cpu: bool = False
+    text_encoder_gpu_min_free_mib: int | None = None
 
 
 @dataclass(frozen=True)
@@ -355,6 +356,7 @@ SECTIONS = {
             "offloaded_blocks": _NON_NEGATIVE_WHOLE,
             "measured": _measured,
             "text_encoder_on_cpu": _flag,
+            "text_encoder_gpu_min_free_mib": _POSITIVE_WHOLE,
         },
     ),
     "checkpoints": _section(Checkpoints, {"every_steps": _POSITIVE_WHOLE, "keep_optimizer": _flag}),

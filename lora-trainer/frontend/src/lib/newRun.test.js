@@ -167,6 +167,15 @@ test('the needs of a base model name the free video memory, the system memory an
 	]);
 });
 
+test('the text encoder line names the free video memory that sends it to the card when the base model has one', () => {
+	const [, system] = needLines({ ...NEEDS, text_encoder_gpu_min_free_mib: 9500 }, 12000, 2000);
+
+	assert.deepEqual(system, {
+		tone: 'muted',
+		text: 'System memory: at least 24 GB. The text encoder runs on the graphics card when 9.3 GB are free as it starts, on the processor otherwise.'
+	});
+});
+
 test('too little free video memory is a warning, and an unread card or step count is said plainly', () => {
 	const [memory, system, time] = needLines({ ...NEEDS, text_encoder_on_cpu: false }, 10369, null);
 
