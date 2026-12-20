@@ -2,6 +2,8 @@ import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
+FORWARD = "forward"
+
 
 class CheckpointedBlock(nn.Module):
     def __init__(self, block):
@@ -14,9 +16,9 @@ class CheckpointedBlock(nn.Module):
         return self.block(*args, **kwargs)
 
 
-def enable_checkpointing(blocks):
+def enable_checkpointing(blocks, unchecked=0):
     originals = list(blocks)
-    for index, block in enumerate(originals):
+    for index, block in enumerate(originals[: max(0, len(originals) - unchecked)]):
         blocks[index] = CheckpointedBlock(block)
 
     def restore():
@@ -24,3 +26,15 @@ def enable_checkpointing(blocks):
             blocks[index] = block
 
     return restore
+
+
+def compile_blocks(blocks, backend="inductor"):
+    compiled = list(blocks)
+    for block in compiled:
+        block.forward = torch.compile(block.forward, backend=backend)
+
+    def undo():
+        for block in compiled:
+            block.__dict__.pop(FORWARD, None)
+
+    return undo

@@ -27,6 +27,11 @@ MAX_HOURS = 12
 PROMPT = "zxq woman, reading a book"
 
 
+@pytest.fixture(autouse=True)
+def no_speed_lora(catalogue):  # noqa: F811
+    return catalogue
+
+
 def settle(raw):
     return run_config.settle(CHARACTER, get("moss_image"), DATASET, raw)
 
@@ -71,6 +76,8 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
         "sample_every": 300,
         "upscale": False,
         "sample_quality": "faithful",
+        "samples_at_start": True,
+        "sample_side": 1024,
         "sample_prompts": [
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
@@ -177,7 +184,35 @@ def test_the_composed_config_carries_the_options_the_family_and_the_measured_pre
 def test_the_composed_samples_are_drawn_with_the_steps_of_the_chosen_profile_the_faithful_one_when_none_is_asked(options, steps):
     config = compose({"sample_prompts": [PROMPT], **options})
 
-    assert config["samples"] == {"every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1]}
+    assert config["samples"] == {
+        "every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1],
+        "profile": options.get("sample_quality", "faithful"), "at_start": True, "side": 1024,
+    }
+
+
+@pytest.mark.parametrize("at_start", [True, False])
+def test_the_samples_before_training_option_reaches_the_config(at_start):
+    assert compose({"sample_prompts": [PROMPT], "samples_at_start": at_start})["samples"]["at_start"] is at_start
+
+
+@pytest.mark.parametrize("side", [768, 1024])
+def test_the_sample_size_option_reaches_the_config_whatever_the_training_resolution(side):
+    config = compose({"sample_prompts": [PROMPT], "resolution": 768, "sample_side": side})
+    assert (config["samples"]["side"], config["buckets"]["area"]) == (side, 768 * 768)
+
+
+@pytest.mark.parametrize("value", [640, "768", None])
+def test_the_sample_size_option_must_be_one_of_the_resolutions_of_the_family(value):
+    with pytest.raises(Invalid) as caught:
+        settle({"sample_side": value})
+    assert caught.value.items == ("sample_side",)
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_the_samples_before_training_option_must_be_true_or_false(value):
+    with pytest.raises(Invalid) as caught:
+        settle({"samples_at_start": value})
+    assert caught.value.items == ("samples_at_start",)
 
 
 def test_a_denoiser_format_without_a_measured_preset_is_refused():
@@ -398,3 +433,50 @@ def test_a_sample_prompt_that_is_blank_too_long_on_several_lines_or_not_text_is_
         run_config.sample_prompt(value)
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", ("prompt",))
+
+
+TURBO = get("moss_image").sample_profiles["turbo"]["speed_lora"]["sha256"]
+
+
+def test_a_speed_lora_profile_is_offered_only_while_its_file_is_on_the_server_as_a_lora(catalogue):  # noqa: F811
+    adapter = get("moss_image")
+    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    catalogue.add("not-a-lora", "diffusion_model", TURBO)
+    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    catalogue.models["not-a-lora"]["path"] = None
+    catalogue.add("turbo", "lora", TURBO)
+    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast", "turbo"]
+    assert list(run_config.profiles(adapter)) == ["faithful", "fast", "turbo"]
+
+
+def test_a_speed_lora_profile_composes_samples_with_its_steps_and_the_file_it_found(catalogue):  # noqa: F811
+    catalogue.add("turbo", "lora", TURBO)
+
+    samples = compose({"sample_prompts": [PROMPT], "sample_quality": "turbo"})["samples"]
+
+    assert (samples["steps"], samples["cfg"], samples["shift"], samples["profile"]) == (8, 1.0, 5.0, "turbo")
+    assert samples["speed_lora"] == {"model_id": "turbo", "sha256": TURBO, "strength": 1.0}
+    assert "speed_lora" not in compose({"sample_prompts": [PROMPT]})["samples"]
+
+
+def test_a_speed_lora_gone_between_the_check_and_the_launch_refuses_the_launch(catalogue):  # noqa: F811
+    catalogue.add("turbo", "lora", TURBO)
+    options = settle({"sample_prompts": [PROMPT], "sample_quality": "turbo"})
+    catalogue.models["turbo"]["path"] = None
+
+    with pytest.raises(Invalid) as caught:
+        run_config.compose(get("moss_image"), CHARACTER, DATASET, options, FOUND, MAX_HOURS)
+
+    assert caught.value.code == "speed_lora_not_available"
+
+
+def test_write_gives_the_engine_the_present_path_of_the_speed_lora(stored_run, catalogue):  # noqa: F811
+    run, run_dir, _ = stored_run
+    path = catalogue.add("turbo", "lora", TURBO)
+    speed = {"model_id": "turbo", "sha256": TURBO, "strength": 1.0}
+    stored = {**run, "config": {**run["config"], "samples": {**run["config"]["samples"], "speed_lora": speed}}}
+
+    run_config.write(stored, run_dir)
+
+    assert load_config(run_dir / run_config.CONFIG_FILE).samples.speed_lora.path == str(path)
+    assert "path" not in stored["config"]["samples"]["speed_lora"]

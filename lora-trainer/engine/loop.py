@@ -1,26 +1,30 @@
 import contextlib
 import gc
 import hashlib
+import importlib.util
 import logging
 import os
+import shutil
+import sysconfig
 import threading
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import torch
+from safetensors.torch import load_file
 
-from . import ENGINE_VERSION, checkpoint, memory, optim
+from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
 from .cache import TensorCache, fingerprint
-from .config import load_config
+from .config import COMPILE_BLOCKS, load_config
 from .data import epoch_batches, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, get
 from .lora import inject
 from .protocol import (
-    CHECKPOINT, DONE, FAILED, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
+    CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
 )
-from .sampling import denoise, sample_side, write_png
+from .sampling import denoise, samples_side, write_png
 
 CONFIG_FILE = "config.yaml"
 LOG_FILE = "engine.log"
@@ -54,6 +58,16 @@ SEED_LIMIT = 2**63
 CHECKPOINT_EVERY = "checkpoint_every"
 SAMPLE_EVERY = "sample_every"
 PERIODS_REFUSED = "the new periods were refused: checkpoints need a whole number of steps from 1, samples from 0"
+TRITON = "triton"
+NOT_ON_CARD = "the run is not on a graphics card"
+NO_TRITON = "Triton is not installed"
+NO_C_COMPILER = "no C compiler is installed"
+C_COMPILERS = ("clang", "gcc")
+NO_PYTHON_HEADERS = "the Python headers are not installed"
+PYTHON_HEADER = "Python.h"
+INCLUDE_VARIABLES = ("CPATH", "C_INCLUDE_PATH")
+COMPILE_SKIPPED = "the blocks are not compiled: {reason}; the run goes on without compilation"
+COMPILE_FAILED = "the compiled blocks failed at the first step ({error}); the run goes on without compilation"
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +104,52 @@ def memory_peaks(device):
     if device.type != CUDA:
         return None, None
     return torch.cuda.max_memory_allocated() / MEBIBYTE, torch.cuda.max_memory_reserved() / MEBIBYTE
+
+
+def memory_reading(device):
+    if device.type != CUDA:
+        return None
+    free, total = torch.cuda.mem_get_info(device)
+    return {
+        "allocated_mb": torch.cuda.memory_allocated(device) / MEBIBYTE,
+        "reserved_mb": torch.cuda.memory_reserved(device) / MEBIBYTE,
+        "peak_allocated_mb": torch.cuda.max_memory_allocated(device) / MEBIBYTE,
+        "peak_reserved_mb": torch.cuda.max_memory_reserved(device) / MEBIBYTE,
+        "free_mb": free / MEBIBYTE,
+        "total_mb": total / MEBIBYTE,
+    }
+
+
+def reset_peaks(device):
+    if device.type == CUDA:
+        torch.cuda.reset_peak_memory_stats(device)
+
+
+def higher(left, right):
+    return right if left is None else left if right is None else max(left, right)
+
+
+def decode_device(config, device):
+    return torch.device(CPU) if config.memory_preset.decode_on_cpu else device
+
+
+def compile_ready(device):
+    if device.type != CUDA:
+        return NOT_ON_CARD
+    if importlib.util.find_spec(TRITON) is None:
+        return NO_TRITON
+    if not os.environ.get("CC") and not any(shutil.which(name) for name in C_COMPILERS):
+        return NO_C_COMPILER
+    if not any((Path(folder) / PYTHON_HEADER).is_file() for folder in include_folders()):
+        return NO_PYTHON_HEADERS
+    return None
+
+
+def include_folders():
+    folders = [sysconfig.get_paths()["include"]]
+    for name in INCLUDE_VARIABLES:
+        folders += [folder for folder in os.environ.get(name, "").split(os.pathsep) if folder]
+    return folders
 
 
 def empty_cache(device):
@@ -135,12 +195,15 @@ class Run:
         self.step = 0
         self.saved_step = 0
         self.sampled_step = None
+        self.peaks = (None, None)
+        self.compile_undo = None
         self.wanted = None
         self.resumed = None
         self.resumed_step = None
         self.encoder = None
         self.vae = None
         self.module = None
+        self.blocks = ()
         self.injection = None
         self.optimizer = None
         self.scheduler = None
@@ -172,6 +235,7 @@ class Run:
             self.events.emit("error", **error.as_event())
             self.events.emit("finished", status=FAILED, step=self.step)
             return 1
+        self.note_memory()
         if status == YIELDED:
             self.release_models()
             self.events.emit("released")
@@ -231,9 +295,19 @@ class Run:
         return Path(self.config.cache_dir) if self.config.cache_dir else self.run_dir / CACHE_DIR
 
     def enter(self, phase):
+        if self.phase is not None:
+            self.note_memory()
         self.phase = phase
         logger.info("phase %s", phase)
         self.events.emit("phase", phase=phase)
+
+    def note_memory(self):
+        reading = memory_reading(self.device)
+        if reading is None:
+            return
+        self.peaks = (higher(self.peaks[0], reading["peak_allocated_mb"]), higher(self.peaks[1], reading["peak_reserved_mb"]))
+        self.events.emit(MEMORY, phase=self.phase, step=self.step, **reading)
+        reset_peaks(self.device)
 
     def count(self, done, total):
         self.events.emit("count", phase=self.phase, done=done, total=total)
@@ -276,6 +350,7 @@ class Run:
 
     def release_models(self):
         self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
+        self.blocks = ()
         release(self.device)
 
     @property
@@ -352,8 +427,19 @@ class Run:
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(derived_seed(config.seed, LORA_SEED))
             self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
-        if config.memory_preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
-            memory.enable_checkpointing(adapter.blocks(module))
+        preset = config.memory_preset
+        blocks = adapter.blocks(module)
+        self.blocks = tuple(blocks)
+        if preset.unchecked_blocks > len(blocks):
+            raise EngineError(
+                "config",
+                f"memory_preset.unchecked_blocks: {preset.unchecked_blocks} is more than the {len(blocks)} blocks of the model",
+                {"key": "memory_preset.unchecked_blocks", "blocks": len(blocks)},
+            )
+        if preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
+            memory.enable_checkpointing(blocks, preset.unchecked_blocks)
+        if preset.compile == COMPILE_BLOCKS:
+            self.compile(blocks)
         self.optimizer = optim.build_optimizer(self.injection.parameters(), config.optimizer)
         self.scheduler = optim.build_scheduler(self.optimizer, config.optimizer, config.training.max_steps)
         if self.resumed is not None:
@@ -365,6 +451,15 @@ class Run:
             self.resumed = None
         self.module = module
 
+    def compile(self, blocks):
+        reason = compile_ready(self.device)
+        if reason is not None:
+            logger.warning(COMPILE_SKIPPED.format(reason=reason))
+            self.events.emit("warning", message=COMPILE_SKIPPED.format(reason=reason))
+            return
+        self.compile_undo = memory.compile_blocks(blocks)
+        logger.info("blocks compiled")
+
     def apply_learning_rate(self):
         lr = self.config.optimizer.lr
         self.scheduler.base_lrs = [lr for _ in self.scheduler.base_lrs]
@@ -374,12 +469,12 @@ class Run:
 
     def train(self):
         self.prepare()
-        if self.sampling and self.resumed_step is None:
+        if self.sampling and self.config.samples.at_start and self.resumed_step is None:
             self.render_samples()
             self.enter("training")
         self.check_commands()
         while not self.budget_reached():
-            loss, lr = self.train_step()
+            loss, lr = self.train_step() if self.compile_undo is None else self.first_compiled_step()
             self.report(loss, lr)
             last = self.budget_reached()
             if self.step % self.config.checkpoints.every_steps == 0:
@@ -392,6 +487,25 @@ class Run:
         self.save()
         if self.sampling and self.sampled_step != self.step:
             self.render_samples()
+
+    def first_compiled_step(self):
+        generators = {name: checkpoint.generator_state(generator) for name, generator in self.generators.items()}
+        batches, position = self.batches, self.position
+        undo, self.compile_undo = self.compile_undo, None
+        try:
+            return self.train_step()
+        except (EngineError, Ending, torch.OutOfMemoryError):
+            raise
+        except Exception as error:
+            logger.warning("compiled blocks failed at the first step", exc_info=error)
+            undo()
+            for name, generator in self.generators.items():
+                checkpoint.restore_generator(generator, generators[name])
+            self.batches, self.position = batches, position
+            self.sample_losses = []
+            self.optimizer.zero_grad(set_to_none=True)
+            self.events.emit("warning", message=COMPILE_FAILED.format(error=type(error).__name__))
+            return self.train_step()
 
     def budget_reached(self):
         training = self.config.training
@@ -481,6 +595,7 @@ class Run:
         if training.max_hours:
             remaining.append(max(0.0, training.max_hours * HOUR - self.elapsed))
         vram, reserved = memory_peaks(self.device)
+        vram, reserved = higher(vram, self.peaks[0]), higher(reserved, self.peaks[1])
         logger.info("step %d loss %.6f", self.step, loss)
         self.events.emit(
             "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
@@ -527,7 +642,7 @@ class Run:
     def render_samples(self, prompt=None, extra=0):
         self.enter("sampling")
         samples = self.config.samples
-        side = sample_side(self.config.buckets)
+        side = samples_side(self.config.buckets, self.config.samples)
         directory = self.run_dir / SAMPLES_DIR
         directory.mkdir(exist_ok=True)
         if prompt is None:
@@ -539,17 +654,27 @@ class Run:
             self.encode_prompt(prompt)
             jobs = [(self.free_label(directory), prompt, samples.seeds[0], {PROMPT: prompt})]
         self.load_vae()
+        if self.config.memory_preset.decode_on_cpu:
+            self.vae = self.adapter.widen(self.vae)
         release(self.device)
         uncond = self.conditioning([UNCONDITIONAL])
         self.count(0, len(jobs))
         listening = self.module.register_forward_pre_hook(self.end_if_asked)
+        detach = self.attach_speed_lora()
         try:
             self.draw(jobs, directory, uncond, side)
         finally:
+            detach()
             listening.remove()
         empty_cache(self.device)
         self.sampled_step = self.step
         logger.info("samples rendered at step %d", self.step)
+
+    def attach_speed_lora(self):
+        speed = self.config.samples.speed_lora
+        if speed is None:
+            return lambda: None
+        return speed_lora.attach(self.blocks, load_file(speed.path, device="cpu"), speed.strength)
 
     def end_if_asked(self, *_):
         self.end_on(self.control.poll(tuple(ENDINGS)))
@@ -559,7 +684,7 @@ class Run:
         for done, (label, text, seed, fields) in enumerate(jobs, 1):
             latents = denoise(self.adapter, self.module, self.conditioning([text]), uncond, side, samples, seed)
             release(self.device)
-            self.vae = self.adapter.move(self.vae, self.device)
+            self.vae = self.adapter.move(self.vae, decode_device(self.config, self.device))
             pixels = self.adapter.decode(self.vae, latents)[0]
             self.vae = self.adapter.move(self.vae, CPU)
             name = f"{self.sample_stem()}-{label}{PNG_SUFFIX}"
@@ -627,6 +752,7 @@ class Render(Run):
         self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
         self.injection.load_state_dict(lora_state)
         self.module = module
+        self.blocks = tuple(adapter.blocks(module))
 
 
 def sample_seed(seeds, label):

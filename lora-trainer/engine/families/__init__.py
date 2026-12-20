@@ -14,9 +14,15 @@ REQUIRED_ATTRIBUTES = (
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
     "check_contract", "blocks", "lora_targets", "sample_sigmas", "noisy_input", "target", "forward", "sample",
-    "export_metadata", "move", "latent_shape", "layout",
+    "export_metadata", "move", "widen", "latent_shape", "layout",
 )
 
+SAMPLE_SETTINGS = ("steps", "cfg", "shift")
+PROFILE_MEASURED = "measured"
+MEASURE_KEYS = ("seconds_per_image", "date", "card_gb", "side")
+PROFILE_SPEED_LORA = "speed_lora"
+SPEED_LORA_KEYS = ("file", "sha256", "strength")
+SHA256_HEX = 64
 _ADAPTERS = {}
 _INSTANCES = {}
 
@@ -119,6 +125,9 @@ class FamilyAdapter:
     def move(self, component, device):
         raise NotImplementedError
 
+    def widen(self, vae):
+        raise NotImplementedError
+
     def latent_shape(self, module, batch, height, width):
         raise NotImplementedError
 
@@ -132,8 +141,54 @@ def register(adapter_class):
             raise TypeError(f"adapter {adapter_class.__name__} does not define the method {name}")
     if not adapter_class.sample_profiles:
         raise TypeError(f"adapter {adapter_class.__name__} defines no profile in sample_profiles")
+    for name, profile in adapter_class.sample_profiles.items():
+        problem = _profile_problem(profile)
+        if problem:
+            raise TypeError(f"adapter {adapter_class.__name__}: sample profile {name} {problem}")
     _ADAPTERS[adapter_class.family] = adapter_class
     return adapter_class
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _profile_problem(profile):
+    if not isinstance(profile, dict):
+        return "is not a mapping"
+    unknown = sorted(set(profile) - {*SAMPLE_SETTINGS, PROFILE_MEASURED, PROFILE_SPEED_LORA})
+    if unknown:
+        return f"has the unknown key {unknown[0]}"
+    steps, cfg, shift = (profile.get(name) for name in SAMPLE_SETTINGS)
+    if not (isinstance(steps, int) and not isinstance(steps, bool) and steps >= 1):
+        return "needs steps, a whole number from 1"
+    if not (_number(cfg) and cfg >= 1):
+        return "needs cfg, a number from 1"
+    if not (_number(shift) and shift > 0):
+        return "needs shift, a number above 0"
+    measured = profile.get(PROFILE_MEASURED)
+    if measured is not None and not (
+        isinstance(measured, dict) and set(measured) == set(MEASURE_KEYS)
+        and _number(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
+    ):
+        return f"needs a measure with exactly {', '.join(MEASURE_KEYS)} and seconds_per_image above 0"
+    speed = profile.get(PROFILE_SPEED_LORA)
+    if speed is not None and not _speed_lora(speed):
+        return f"needs a speed LoRA with exactly {', '.join(SPEED_LORA_KEYS)}: a file name, its sha256 and a strength above 0"
+    return None
+
+
+def _speed_lora(speed):
+    if not isinstance(speed, dict) or set(speed) != set(SPEED_LORA_KEYS):
+        return False
+    digest = speed["sha256"]
+    named = isinstance(speed["file"], str) and speed["file"]
+    hashed = isinstance(digest, str) and len(digest) == SHA256_HEX and all(char in "0123456789abcdef" for char in digest)
+    return bool(named) and hashed and _number(speed["strength"]) and speed["strength"] > 0
+
+
+def sample_settings(profile):
+    return {name: profile[name] for name in SAMPLE_SETTINGS}
 
 
 def get(family):

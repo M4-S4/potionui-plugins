@@ -1,4 +1,4 @@
-import { eventTime, formatDuration } from './format.js';
+import { eventTime, formatDuration, profileName } from './format.js';
 
 const CAPTIONS = 'caching_text';
 const IMAGES = 'caching_latents';
@@ -81,7 +81,15 @@ function readPlan(config) {
 	if (!whole(maxSteps) || maxSteps === 0) return null;
 	const every = whole(config.samples?.every_steps) ? config.samples.every_steps : 0;
 	const prompts = Array.isArray(config.samples?.prompts) ? config.samples.prompts.length : 0;
-	return { maxSteps, every, prompts, sampling: every > 0 && prompts > 0, speed: mean(config.memory_preset?.measured?.steps_per_second) };
+	return {
+		maxSteps,
+		every,
+		prompts,
+		sampling: every > 0 && prompts > 0,
+		atStart: config.samples?.at_start !== false,
+		profile: profileName(config.samples?.profile),
+		speed: mean(config.memory_preset?.measured?.steps_per_second)
+	};
 }
 
 function rendersBetween(after, plan) {
@@ -98,7 +106,7 @@ function context(session, config, now, live) {
 	if (!plan) return null;
 	const entries = session.entries;
 	const sampled = entries.filter((entry) => entry.phase === SAMPLING);
-	const baselineWanted = plan.sampling && session.resumedStep === null;
+	const baselineWanted = plan.sampling && plan.atStart && session.resumedStep === null;
 	const baseline = baselineWanted ? sampled[0] : undefined;
 	const final = sampled.find((entry) => entry.step >= plan.maxSteps);
 	const running = live && session.ended === null;
@@ -123,7 +131,8 @@ function countStage(view, key, entry, unit, sampling) {
 	const end = next?.start ?? view.session.ended;
 	const imageSeconds = sampling ? view.session.imageSeconds : null;
 	const perItem = entry ? pace(entry) ?? imageSeconds : null;
-	const stage = { key, label: LABELS[key], state: stageState, detail: '', fraction: 0, left: null };
+	const named = sampling && view.plan.profile ? `${LABELS[key]} (${view.plan.profile})` : LABELS[key];
+	const stage = { key, label: named, state: stageState, detail: '', fraction: 0, left: null };
 	if (stageState === DONE) {
 		const took = end !== null && end !== undefined ? formatDuration(end - entry.start) : '';
 		const detail = entry.total === 0 ? 'Already prepared' : entry.total === null ? `Took ${took}` : `${entry.total} ${unit} in ${took}`;

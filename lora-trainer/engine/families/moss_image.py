@@ -91,8 +91,26 @@ class MossImageAdapter(FamilyAdapter):
         "grid_steps": 1000,
     }
     sample_profiles = {
-        "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0},
+        "faithful": {
+            "steps": 50, "cfg": 3.0, "shift": 5.0,
+            "measured": {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024},
+        },
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
+        "turbo": {
+            "steps": 8, "cfg": 1.0, "shift": 5.0,
+            "measured": {"seconds_per_image": 31.0, "date": "2026-12-20", "card_gb": 12, "side": 1024},
+            "speed_lora": {
+                "file": "HaDeS-MOSS-Turbo-8steps-v2.0.safetensors",
+                "sha256": "915f15f9720849ec8bc63f314eec9cc822dd6009db7d67d1fe8abb91fac51a59", "strength": 1.0,
+            },
+        },
+        "turbo_sft": {
+            "steps": 4, "cfg": 1.0, "shift": 5.0,
+            "speed_lora": {
+                "file": "moss_image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors",
+                "sha256": "632ff58fba4b09893ba591c043f447240768cf9ac989e12bffa25f5d684b6616", "strength": 1.0,
+            },
+        },
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)
@@ -100,7 +118,7 @@ class MossImageAdapter(FamilyAdapter):
     memory_presets = (
         {
             "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,
-            "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True,
+            "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True, "decode_on_cpu": True,
             "text_encoder_gpu_min_free_mib": 9200,
             "measured": {
                 "date": "2026-12-19", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8209, "reserved_mib": 8760,
@@ -153,6 +171,11 @@ class MossImageAdapter(FamilyAdapter):
         from . import moss_image_io
 
         return moss_image_io.load_denoiser(path)
+
+    def widen(self, vae):
+        from . import moss_image_io
+
+        return moss_image_io.widen(vae)
 
     def move(self, component, device):
         from . import moss_image_io

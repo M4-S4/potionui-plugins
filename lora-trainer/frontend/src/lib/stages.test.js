@@ -19,6 +19,15 @@ const plan = (events, now, fields, live = true) => runStages(session(events), co
 const brief = (stage) => [stage.key, stage.state, stage.detail];
 const START = [started(0), phase(1, 'caching_text'), count(2, 'caching_text', 0, 4)];
 
+test('without samples before training the run lists no baseline stage, and the profile names the sample stages', () => {
+	const kept = plan(START, 3, { samples: { profile: 'faithful' } }).stages;
+	const left = plan(START, 3, { samples: { at_start: false } }).stages;
+
+	assert.deepEqual(kept.filter((stage) => stage.key === 'baseline' || stage.key === 'final').map((stage) => stage.label), ['Samples before training (Faithful)', 'Last samples (Faithful)']);
+	assert.deepEqual(left.map((stage) => stage.key), ['captions', 'images', 'model', 'training', 'final']);
+	assert.deepEqual(kept.filter((stage) => stage.key !== 'baseline' && stage.key !== 'final').map((stage) => stage.label), ['Encoding the captions', 'Preparing the images', 'Loading the base model', 'Training']);
+});
+
 test('a run that just started lists every stage waiting except the captions, counted against their total', () => {
 	const result = plan(START, 3);
 
