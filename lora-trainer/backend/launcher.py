@@ -23,6 +23,7 @@ EXPANDABLE_SEGMENTS = "expandable_segments:True"
 KILL_TIMEOUT = 10.0
 POLL_SECONDS = 0.02
 WINDOWS = sys.platform == "win32"
+SPARED = {}
 
 
 @dataclass(frozen=True)
@@ -176,8 +177,13 @@ def tree(engine):
     return process, list(members.values())
 
 
+def spared(engine, known):
+    return [member for member in SPARED.pop(engine.run_dir, []) if member.pid not in known and member.is_running()]
+
+
 def kill(engine, timeout=KILL_TIMEOUT) -> bool:
     process, descendants = tree(engine)
+    descendants += spared(engine, {member.pid for member in descendants})
     targets = ([process] if process is not None else []) + descendants
     for target in targets:
         try:
@@ -197,6 +203,8 @@ def kill(engine, timeout=KILL_TIMEOUT) -> bool:
     while remaining and time.monotonic() < deadline:
         _, remaining = psutil.wait_procs(remaining, timeout=POLL_SECONDS)
         remaining = [target for target in remaining if lives(target)]
+    if remaining:
+        SPARED[engine.run_dir] = remaining
     return not remaining and not alive(engine)
 
 
