@@ -432,7 +432,7 @@ class Run:
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(derived_seed(config.seed, LORA_SEED))
-            self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+            self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device, config.lora.kind, config.lora.factor)
         preset = config.memory_preset
         blocks = adapter.blocks(module)
         self.blocks = tuple(blocks)
@@ -814,7 +814,7 @@ class Render(Run):
         config, adapter = self.config, self.adapter
         module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
-        self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+        self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device, config.lora.kind, config.lora.factor)
         self.injection.load_state_dict(lora_state)
         self.module = module
         self.blocks = tuple(adapter.blocks(module))

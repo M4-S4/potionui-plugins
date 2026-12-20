@@ -12,11 +12,11 @@ from .errors import Invalid
 
 if __name__.count(".") >= 2:
     from ..engine import CONFIG_SCHEMA
-    from ..engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+    from ..engine.config import DEFAULT_TARGETS, LORA_KINDS, SCHEDULERS, load_config
     from ..engine.families import sample_settings
 else:
     from engine import CONFIG_SCHEMA
-    from engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+    from engine.config import DEFAULT_TARGETS, LORA_KINDS, SCHEDULERS, load_config
     from engine.families import sample_settings
 
 CONFIG_FILE = "config.yaml"
@@ -45,6 +45,7 @@ RANK_FLOOR = "rank_floor"
 FACE_WEIGHT = "face_weight"
 PRESERVATION = "preservation"
 EXTRA_RESOLUTIONS = "extra_resolutions"
+LORA_KIND = "lora_kind"
 WEIGHT_LIMIT = 1000
 PROMPT = "prompt"
 NO_PRESET = (
@@ -123,7 +124,10 @@ def profiles(adapter) -> dict:
 
 
 def choices(adapter) -> dict:
-    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)), SAMPLE_SIDE: list(adapter.resolutions)}
+    return {
+        RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)),
+        SAMPLE_SIDE: list(adapter.resolutions), LORA_KIND: list(LORA_KINDS),
+    }
 
 
 def settle(recipe, adapter, dataset, raw) -> dict:
@@ -157,6 +161,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         FACE_WEIGHT: (1.0, _fraction),
         PRESERVATION: (0.0, _weight),
         EXTRA_RESOLUTIONS: ([], partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
+        LORA_KIND: (LORA_KINDS[0], partial(_choice, options=offered[LORA_KIND])),
     }
     unknown = sorted(set(raw) - set(rules))
     if unknown:
@@ -233,6 +238,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "rank": options["rank"], "alpha": options["alpha"], "targets": DEFAULT_TARGETS,
             **({ANCHOR_WEIGHT: options[ANCHOR_WEIGHT]} if options[ANCHOR_WEIGHT] else {}),
             **({"rank_by_sigma": options[RANK_FLOOR]} if options[RANK_FLOOR] else {}),
+            **({"kind": options[LORA_KIND]} if options[LORA_KIND] != LORA_KINDS[0] else {}),
         },
         "noise": deepcopy(adapter.noise),
         "optimizer": {

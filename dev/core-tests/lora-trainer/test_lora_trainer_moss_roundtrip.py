@@ -45,3 +45,17 @@ def test_strength_one_half_in_the_core_loader_halves_the_trained_delta(adapter):
     halved, _injection = wrapped_output(adapter, 2.0, up_factor=0.5)
     assert not torch.allclose(halved, trained, **TOLERANCE)
     torch.testing.assert_close(merged_output(injection.state_dict(), 0.5), halved, **TOLERANCE)
+
+
+def test_a_lokr_run_keeps_lora_on_the_fused_attention_and_the_core_loader_reproduces_it(adapter):
+    model = tiny_moss()
+    injection = inject_everywhere(adapter, model, RANK, 2.0, std=STD, kind="lokr")
+    x, context = tiny_inputs()
+    with torch.no_grad():
+        trained = model(x, SIGMA, context)
+        base = tiny_moss()(x, SIGMA, context)
+    state = injection.state_dict()
+
+    assert any(key.endswith(".lokr_w1") for key in state) and any(key.endswith("_q.lora_up.weight") for key in state)
+    assert (trained - base).abs().max() > 1e-2
+    torch.testing.assert_close(merged_output(state, 1.0), trained, **TOLERANCE)

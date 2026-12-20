@@ -3,7 +3,7 @@ import torch
 from torch import nn
 
 from engine.errors import EngineError
-from engine.lora import FusedQkvLora, LoraLinear, Target, inject
+from engine.lora import KIND_LOKR, FusedQkvLora, LokrLinear, LoraLinear, Target, factorization, inject
 
 IN_FEATURES = 6
 OUT_FEATURES = 5
@@ -377,3 +377,100 @@ def test_a_disabled_injection_gives_the_base_output_and_is_enabled_again_after_t
             raise RuntimeError("inside")
     with torch.no_grad():
         torch.testing.assert_close(toy(x), trained, rtol=0, atol=0)
+
+
+LOKR_IN, LOKR_OUT, LOKR_FACTOR = 12, 8, 4
+
+
+def lokr_wrapper(base=None, rank=RANK, factor=LOKR_FACTOR):
+    return LokrLinear(base or nn.Linear(LOKR_IN, LOKR_OUT), LOKR_IN, LOKR_OUT, rank, ALPHA, factor)
+
+
+def trained(wrapper, seed=5):
+    generator = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for parameter in wrapper.pair.parameters():
+            parameter.copy_(torch.randn(parameter.shape, generator=generator))
+    return wrapper
+
+
+def kron_delta(wrapper):
+    pair = wrapper.pair
+    return torch.kron(pair.w1, pair.w2_a @ pair.w2_b) * wrapper.scale
+
+
+@pytest.mark.parametrize(("dimension", "factor", "pair"), [(12, 4, (3, 4)), (8, 4, (2, 4)), (8, -1, (2, 4)), (7, 4, (1, 7)), (3072, 16, (16, 192))])
+def test_factorization_splits_a_dimension_into_a_small_and_a_large_factor(dimension, factor, pair):
+    assert factorization(dimension, factor) == pair
+
+
+def test_a_fresh_lokr_wrapper_returns_its_base_output_and_a_trained_one_adds_the_scaled_kronecker_delta():
+    wrapper = lokr_wrapper()
+    x = make_input(features=LOKR_IN)
+    torch.testing.assert_close(wrapper(x), wrapper.base(x), atol=0, rtol=0)
+
+    trained(wrapper)
+
+    expected = wrapper.base(x) + x @ kron_delta(wrapper).T
+    torch.testing.assert_close(wrapper(x), expected, atol=1e-5, rtol=1e-5)
+    assert wrapper.scale == ALPHA / RANK
+
+
+def test_the_first_lokr_step_trains_the_zero_side_and_never_the_base():
+    wrapper = lokr_wrapper()
+    wrapper.base.requires_grad_(False)
+    wrapper(make_input(features=LOKR_IN)).square().sum().backward()
+
+    assert wrapper.pair.w2_a.grad.abs().sum() > 0
+    assert wrapper.base.weight.grad is None
+
+
+def test_the_rank_of_the_lokr_side_is_capped_by_its_smaller_dimension_and_scales_alpha_by_it():
+    wrapper = lokr_wrapper(rank=64)
+
+    assert wrapper.pair.w2_b.shape[0] == 4 and wrapper.scale == ALPHA / 4
+
+
+def test_the_squared_norm_of_a_lokr_wrapper_is_the_squared_frobenius_norm_of_its_delta():
+    wrapper = trained(lokr_wrapper())
+
+    torch.testing.assert_close(wrapper.squared_norm(), kron_delta(wrapper).square().sum(), atol=1e-3, rtol=1e-5)
+
+
+def test_a_lokr_injection_keeps_plain_pairs_on_fused_targets_and_exports_lycoris_keys_elsewhere():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA, kind=KIND_LOKR, factor=2)
+
+    state = injection.state_dict()
+
+    assert isinstance(toy.proj, LokrLinear) and isinstance(toy.attention["qkv"], FusedQkvLora)
+    assert sorted(key for key in state if key.startswith("attn.proj")) == ["attn.proj.alpha", "attn.proj.lokr_w1", "attn.proj.lokr_w2_a", "attn.proj.lokr_w2_b"]
+    assert "attn.to_q.lora_down.weight" in state and "layers.1.lora_up.weight" not in state
+    assert {parameter.data_ptr() for parameter in injection.parameters()} == {
+        parameter.data_ptr() for module in (toy.proj, toy.layers[1], toy.attention["qkv"]) for name, parameter in module.named_parameters() if not name.startswith("base")
+    }
+
+
+def test_a_lokr_state_loaded_into_a_fresh_model_gives_the_same_outputs():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA, kind=KIND_LOKR, factor=2)
+    for _target, _original, wrapper in injection._entries:
+        trained(wrapper) if isinstance(wrapper, LokrLinear) else None
+    x = make_input()
+    fresh = make_toy()
+    loaded = inject(toy_targets(fresh), RANK, ALPHA, kind=KIND_LOKR, factor=2)
+
+    loaded.load_state_dict(injection.state_dict())
+
+    torch.testing.assert_close(fresh(x), toy(x), atol=0, rtol=0)
+
+
+def test_a_rank_mask_limits_the_inner_rank_of_a_lokr_wrapper():
+    wrapper = trained(lokr_wrapper())
+    x = make_input(features=LOKR_IN)
+    wrapper.mask = torch.tensor([1.0, 0.0, 0.0])
+    pair = wrapper.pair
+
+    expected = wrapper.base(x) + x @ (torch.kron(pair.w1, pair.w2_a[:, :1] @ pair.w2_b[:1]) * wrapper.scale).T
+
+    torch.testing.assert_close(wrapper(x), expected, atol=1e-5, rtol=1e-5)

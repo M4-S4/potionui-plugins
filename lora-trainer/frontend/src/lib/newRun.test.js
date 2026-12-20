@@ -23,20 +23,21 @@ const SETTLED = {
 	rank_floor: 0,
 	face_weight: 1,
 	preservation: 0,
-	extra_resolutions: []
+	extra_resolutions: [],
+	lora_kind: 'lora'
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
 test('the advanced options are the twenty options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'extra_resolutions']);
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'extra_resolutions', 'lora_kind']);
 });
 
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const FAST_NOTE = 'With 25 steps instead of 50, expect each image in about half the time, with less detail. This comes from the step count, not from a measured run.';
 const NEEDS = { vram_mib: 11000, ram_gb: 24, text_encoder_on_cpu: true, card_gb: 12, steps_per_second: 0.2, pixels: 1048576 };
-const NOTHING = { family: null, families: [], models: [], choices: { resolution: [], scheduler: [], sample_side: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
+const NOTHING = { family: null, families: [], models: [], choices: { resolution: [], scheduler: [], sample_side: [], lora_kind: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
 
 test('base models keep the order and names of the core, only those the server offers, with their memory profile and needs', () => {
 	const core = [
@@ -51,7 +52,7 @@ test('base models keep the order and names of the core, only those the server of
 			{ model_id: 'm3', family: 'moss_image', format: 'bf16', memory_preset: null, needs: null },
 			{ model_id: 'm1', family: 'moss_image', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
 		],
-		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_side: [768, 1024], sample_quality: ['faithful', 'fast'] },
+		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_side: [768, 1024], lora_kind: ['lora', 'lokr'], sample_quality: ['faithful', 'fast'] },
 		sample_profiles: PROFILES,
 		companions: { text_encoder: { files: ['encoder.safetensors'], recommended_ids: ['t2'] }, vae: { files: ['ae.safetensors'], recommended_ids: [] } },
 		free_vram_mib: 10369
@@ -68,6 +69,7 @@ test('base models keep the order and names of the core, only those the server of
 			resolution: [512, 768, 1024],
 			scheduler: ['constant', 'cosine'],
 			sample_side: [768, 1024],
+			lora_kind: ['lora', 'lokr'],
 			sample_quality: [
 				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP, measure: null },
 				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}`, measure: null }

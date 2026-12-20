@@ -52,8 +52,8 @@ def conditioning(context, mask=None):
     return families.Conditioning(context, torch.ones(context.shape[:2], dtype=torch.bool) if mask is None else mask)
 
 
-def inject_everywhere(adapter, model, rank=RANK, alpha=2.0, seed=0, std=0.2):
-    injection = importlib.import_module("engine.lora").inject(adapter.lora_targets(model), rank, alpha)
+def inject_everywhere(adapter, model, rank=RANK, alpha=2.0, seed=0, std=0.2, kind="lora"):
+    injection = importlib.import_module("engine.lora").inject(adapter.lora_targets(model), rank, alpha, kind=kind, factor=4)
     generator = torch.Generator().manual_seed(seed)
     with torch.no_grad():
         for parameter in injection.parameters():
@@ -88,9 +88,10 @@ def test_a_model_without_single_blocks_is_a_core_contract_error(adapter):
     assert "single_blocks" in caught.value.message
 
 
-def test_the_core_loader_maps_every_exported_key_and_reproduces_the_trained_model(adapter):
+@pytest.mark.parametrize("kind", ["lora", "lokr"])
+def test_the_core_loader_maps_every_exported_key_and_reproduces_the_trained_model(adapter, kind):
     model = tiny_klein()
-    injection = inject_everywhere(adapter, model)
+    injection = inject_everywhere(adapter, model, kind=kind)
     x, context = tiny_inputs()
     with torch.no_grad():
         trained = adapter.forward(model, x, SIGMA, conditioning(context))
@@ -105,6 +106,7 @@ def test_the_core_loader_maps_every_exported_key_and_reproduces_the_trained_mode
 
     assert unmatched == [] and missed == []
     assert len(mapped) == TARGETS and patched == TARGETS
+    assert all(key.split(".")[-1] in ("lokr_w1", "lokr_w2_a", "lokr_w2_b", "alpha") for key in state) == (kind == "lokr")
     assert (trained - base).abs().max() > 1e-2
     torch.testing.assert_close(reproduced, trained, **TOLERANCE)
 

@@ -13,8 +13,8 @@ def adapter(engine):
     return importlib.import_module("engine.families").get("moss_image")
 
 
-def inject_everywhere(adapter, model, rank, alpha, seed=0, std=0.05):
-    injection = importlib.import_module("engine.lora").inject(adapter.lora_targets(model), rank, alpha)
+def inject_everywhere(adapter, model, rank, alpha, seed=0, std=0.05, kind="lora"):
+    injection = importlib.import_module("engine.lora").inject(adapter.lora_targets(model), rank, alpha, kind=kind, factor=4)
     generator = torch.Generator().manual_seed(seed)
     with torch.no_grad():
         for parameter in injection.parameters():

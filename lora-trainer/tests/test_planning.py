@@ -446,7 +446,7 @@ def test_without_text_encoders_or_vaes_asked_about_the_recommended_files_are_sti
 def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_that_are_choices(world):
     choices = base_models(world, [])["choices"]
 
-    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS), "sample_quality": ["faithful", "fast"], "sample_side": [512, 768, 1024]}
+    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS), "sample_quality": ["faithful", "fast"], "sample_side": [512, 768, 1024], "lora_kind": ["lora", "lokr"]}
     for name, values in choices.items():
         for value in values:
             assert preflight(world, request={**REQUEST, "options": {name: value}})["options"][name] == value

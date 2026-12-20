@@ -25,6 +25,8 @@
 		['face_weight', 'Weight outside the face', 'From 0 to 1. Below 1, the training cares less about what lies outside the face found on each image. 1 turns it off.'],
 		['preservation', 'Preservation weight', 'Keeps the images of the class word without the trigger word close to the base model. Each step takes about twice as long. 0 turns it off.']
 	];
+	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
+	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
 	const QUALITY_HELP = 'These options are off by default and not measured yet on real runs. Change one at a time to compare.';
 	const SIDE_HELP = 'The size of each sample image, apart from the training resolution. At 768x768 each image takes about half the time; the likeness scores stay close but are a little less sure.';
 
@@ -109,6 +111,17 @@
 					<span class="text-xs text-fg-muted">{help}</span>
 				</div>
 			{/each}
+		</div>
+		<div class="flex flex-col gap-1 sm:max-w-xs">
+			<label class={LABEL}>
+				Adapter
+				<select class={FIELD} bind:value={form.lora_kind}>
+					{#each choices.lora_kind as kind (kind)}
+						<option value={kind}>{KIND_LABELS[kind] ?? kind}</option>
+					{/each}
+				</select>
+			</label>
+			<span class="text-xs text-fg-muted">{KIND_HELP}</span>
 		</div>
 		<div class="flex flex-col gap-1">
 			<span class={LABEL}>Also train at</span>

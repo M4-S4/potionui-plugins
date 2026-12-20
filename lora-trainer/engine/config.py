@@ -19,6 +19,8 @@ NOISE_SAMPLER = "truncated_logit_normal"
 FIXED_GRID = "fixed_grid"
 NOISE_SAMPLERS = (NOISE_SAMPLER, FIXED_GRID)
 DEFAULT_TARGETS = "default"
+LORA_KINDS = ("lora", "lokr")
+AUTO_FACTOR = -1
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
@@ -75,6 +77,8 @@ class Lora:
     targets: str
     anchor_weight: float = 0.0
     rank_by_sigma: int | None = None
+    kind: str = LORA_KINDS[0]
+    factor: int = AUTO_FACTOR
 
 
 @dataclass(frozen=True)
@@ -366,6 +370,8 @@ SECTIONS = {
             "targets": _exactly(DEFAULT_TARGETS),
             "anchor_weight": _NON_NEGATIVE_REAL,
             "rank_by_sigma": _POSITIVE_WHOLE,
+            "kind": _choice(LORA_KINDS),
+            "factor": _whole(lambda number: number == AUTO_FACTOR or number >= 2, f"{AUTO_FACTOR} or >= 2"),
         },
         _check_rank_floor,
     ),
