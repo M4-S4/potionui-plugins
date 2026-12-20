@@ -20,6 +20,7 @@ EXPECTED_COLUMNS = {
         "events_offset", "created_at", "updated_at", "started_at", "finished_at", "load_test_generation_id",
     ],
     "lora_trainer_checkpoints": ["id", "run_id", "step", "path", "samples", "identity_score", "created_at"],
+    "lora_trainer_run_spans": ["id", "run_id", "owner_user_id", "started_at", "ended_at"],
 }
 
 
@@ -47,7 +48,7 @@ def _schema(db):
         return [tuple(row) for row in cursor.fetchall()]
 
 
-def test_table_names_are_the_five_prefixed_plugin_tables():
+def test_table_names_are_the_six_prefixed_plugin_tables():
     assert set(tables.TABLE_NAMES) == set(EXPECTED_COLUMNS)
 
 

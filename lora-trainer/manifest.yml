@@ -36,6 +36,27 @@ tools:
   - class: "backend.tools:RunTool"
     mcp: true
 
+limit_kinds:
+  - key: "lora-trainer.disk"
+    label: "Disk space for training datasets and runs"
+    short_label: "Training disk"
+    description: "Datasets and runs the user keeps in the LoRA Trainer; a new run is refused when it would go over"
+    value_type: "bytes"
+    window: "none"
+    enforce_at: ["submit"]
+    measure_handler: "backend.limits.measure_disk"
+    applies_handler: "backend.limits.never_applies"
+  - key: "lora-trainer.training_hours"
+    label: "Training hours per month"
+    short_label: "Training hours"
+    description: "Time the user's runs held the graphics card this month, pauses left out; a new run is refused once it is spent"
+    value_type: "count"
+    unit: "hours per month"
+    window: "month"
+    enforce_at: ["submit"]
+    measure_handler: "backend.limits.measure_hours"
+    applies_handler: "backend.limits.never_applies"
+
 hooks:
   backend:
     - hook: "plugin.lifecycle.boot"

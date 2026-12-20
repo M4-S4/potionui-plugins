@@ -57,6 +57,13 @@ _COLUMNS = {
         identity_score REAL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     """,
+    "lora_trainer_run_spans": """
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        started_at TIMESTAMP NOT NULL,
+        ended_at TIMESTAMP
+    """,
 }
 
 _ADDED = {

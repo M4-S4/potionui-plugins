@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, paths, planning, runs
+import src.plugin_api.limits as core_limits
+from backend import compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, planning, runs
 from backend.api import router
 from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
@@ -13,6 +14,7 @@ from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
 from engine import families
 from engine.families import Layout, get
 from engine.families.moss_image import MossImageAdapter
+from src.plugin_api.limits import LimitStatus
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
@@ -180,6 +182,20 @@ def test_a_run_over_the_disk_quota_of_the_plugin_blocks_the_launch_wherever_the_
     finding = next(finding for finding in result["findings"] if finding["code"] == "over_disk_quota")
     assert "GB" in finding["message"]
     assert str(paths.roots().runs.parent) not in finding["message"]
+
+
+def test_a_run_over_the_disk_of_the_plan_of_the_user_blocks_the_check_and_the_launch(world, monkeypatch):
+    world.fill()
+    full = LimitStatus(kind=limits.DISK, limit=1, used=0)
+    monkeypatch.setattr(core_limits, "limit_status", lambda user_id, kind: full if (user_id, kind) == (OWNER, limits.DISK) else LimitStatus(kind=kind))
+
+    result = preflight(world)
+
+    assert blocking(result) == {("over_plan_disk", None)}
+    finding = next(finding for finding in result["findings"] if finding["code"] == "over_plan_disk")
+    assert finding["detail"]["needed_bytes"] == result["estimate"]["total"]
+    with pytest.raises(Invalid):
+        create(world)
 
 
 def test_warnings_alone_do_not_block_and_the_preflight_reports_options_and_estimate(world):

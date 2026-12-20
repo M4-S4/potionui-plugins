@@ -85,6 +85,14 @@ def create(user, name, recipe, trigger_word, class_word):
         return _row(cursor, dataset_id)
 
 
+def ids_of(owner_id):
+    from src.plugin_api import db
+
+    with db.get_cursor() as cursor:
+        cursor.execute(f"SELECT id FROM {TABLE} WHERE owner_user_id = ? ORDER BY id", (owner_id,))
+        return [row["id"] for row in cursor.fetchall()]
+
+
 def list_for(user):
     from src.plugin_api import db
 

@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, paths, run_config, runs, settings, weights
+from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, run_config, runs, settings, weights
 from . import preflight as checks
 from .captions import TMP_DIR
 from .errors import Forbidden, Invalid
@@ -123,6 +123,7 @@ def _plan(user, app, dataset_id, request):
     plan.free_bytes = disk.free_bytes(paths.roots().runs)
     findings.extend(checks.check_disk(plan.free_bytes, plan.estimate.total))
     findings.extend(checks.check_quota(disk.used_bytes(paths.roots().runs.parent), plan.estimate.total, settings.disk_quota_gb()))
+    findings.extend(limits.findings(user.id, plan.estimate.total))
     return plan
 
 

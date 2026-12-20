@@ -15,6 +15,15 @@ In **Admin › Plugins › LoRA Trainer › Settings**:
 | Disk space for datasets and runs | 100 GB by default, from 1 to 10 000. A new run is refused once the datasets and runs of LoRA Trainer hold this much. |
 | Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
 
+### Limits per plan
+
+The plugin adds two limits that an admin can put on a plan in **Admin › Plans**, like any other limit of the server. Both apply per user, on top of the settings above, and an admin the plan settings exempt is never refused.
+
+| Limit | What counts |
+|---|---|
+| Disk space for training datasets and runs | The files of the user's datasets and runs. The shared training cache does not count. A new run is refused when its estimate would go over. |
+| Training hours per month | The time the user's runs held the graphics card this month: preparing, caching, training and drawing samples. Time paused for a generation or waiting for a choice does not count. A new run is refused once the hours are spent, until the first day of next month. A run already going is not stopped. |
+
 An admin also sees a **Training cache** block on the home page of LoRA Trainer, with the size of the cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
 
 The home page lists the runs with the name of their dataset. The address of the page names the screen you are on, such as a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
@@ -62,6 +71,8 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file. |
 | Not enough disk space | Blocking | Less free disk than the run needs. |
 | Over the disk quota | Blocking | The run would bring LoRA Trainer over its quota. |
+| Over the disk of the plan | Blocking | The run would bring the user's datasets and runs over the disk limit of their plan. |
+| Training hours spent | Blocking | The user has spent the training hours of their plan this month. |
 | No graphics card | Blocking | The server has no graphics card that training can use. |
 | Version not tested | Blocking | The PotionUI version is not one the model family was tested on, and the admin setting is off. |
 

@@ -47,6 +47,7 @@ CANCEL = "cancel"
 INTENTS = (STOP, CANCEL)
 LOCK = threading.RLock()
 TABLE = datasets.RUNS_TABLE
+SPANS_TABLE = "lora_trainer_run_spans"
 CHECKPOINTS = datasets.CHECKPOINTS_TABLE
 KEEP_PLACE = (SERVER, GENERATION)
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
@@ -102,6 +103,13 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
         changes["intent"] = None
     if target == PREPARING and row["started_at"] is None:
         changes["started_at"] = now
+    if target in RUNNING and row["state"] not in RUNNING:
+        cursor.execute(
+            f"INSERT INTO {SPANS_TABLE} (id, run_id, owner_user_id, started_at) VALUES (?, ?, ?, ?)",
+            (generate_ulid(), row["id"], row["owner_user_id"], now),
+        )
+    if row["state"] in RUNNING and target not in RUNNING:
+        cursor.execute(f"UPDATE {SPANS_TABLE} SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL", (now, row["id"]))
     if target in FINAL and row["finished_at"] is None:
         changes["finished_at"] = now
     if target == QUEUED and row["interrupted_by"] not in KEEP_PLACE:
@@ -151,10 +159,22 @@ def _select(where, parameters, order):
         return [_load(dict(row)) for row in cursor.fetchall()]
 
 
+def owned_by(user_id):
+    return _select("WHERE owner_user_id = ?", (user_id,), "DESC")
+
+
+def spans_of(user_id):
+    from src.plugin_api import db
+
+    with db.get_cursor() as cursor:
+        cursor.execute(f"SELECT started_at, ended_at FROM {SPANS_TABLE} WHERE owner_user_id = ?", (user_id,))
+        return [(row["started_at"], row["ended_at"]) for row in cursor.fetchall()]
+
+
 def list_for(user):
     if access.is_admin(user):
         return _select("", (), "DESC")
-    return _select("WHERE owner_user_id = ?", (user.id,), "DESC")
+    return owned_by(user.id)
 
 
 def in_states(states):

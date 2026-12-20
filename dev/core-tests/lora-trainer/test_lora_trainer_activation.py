@@ -41,6 +41,7 @@ TABLES = {
     "lora_trainer_dataset_versions",
     "lora_trainer_runs",
     "lora_trainer_checkpoints",
+    "lora_trainer_run_spans",
 }
 DEFAULTS = {
     "allowed_group": None,
@@ -112,6 +113,20 @@ def test_the_core_registers_the_read_tools_of_the_plugin_for_the_assistant_and_m
     assert all(tool is not None and tool.mcp and tool.read_only for tool in found)
     server.registry.disable_plugin(PLUGIN_ID)
     assert [server.tools.get(name) for name in names] == [None, None, None]
+
+
+def test_the_core_registers_the_limit_kinds_of_the_plugin_for_plans_measures_them_and_drops_them_on_disable(server):
+    from src.platform.plugins.limit_kinds import MeasureContext
+
+    keys = ("lora-trainer.disk", "lora-trainer.training_hours")
+    found = [server.registry.limit_kind_registry.get(key) for key in keys]
+
+    assert [(kind.value_type, kind.window, kind.source) for kind in found] == [("bytes", "none", PLUGIN_ID), ("count", "month", PLUGIN_ID)]
+    assert not any(kind.applies_to(SimpleNamespace(point="submit")) for kind in found)
+    context = MeasureContext(user_id="nobody", kind=keys[1], window_start=None, window_end=None, events=None)
+    assert [kind.measure(context) for kind in found] == [0.0, 0.0]
+    server.registry.disable_plugin(PLUGIN_ID)
+    assert [server.registry.limit_kind_registry.get(key) for key in keys] == [None, None]
 
 
 def test_the_boot_of_the_plugin_creates_its_tables_and_its_storage_folders(server):
