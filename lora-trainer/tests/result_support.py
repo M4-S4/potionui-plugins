@@ -116,7 +116,7 @@ def faces(monkeypatch):
 
 
 @pytest.fixture
-def finished(trainers, library, catalogue):
+def finished(trainers, library, catalogue, monkeypatch):
     for role, entry in FOUND.items():
         catalogue.add(entry["model_id"], TYPES[role], entry["sha256"], build=moss_file if role == "denoiser" else None)
 
@@ -126,7 +126,11 @@ def finished(trainers, library, catalogue):
         refs = [library.image(owner, f"{owner}-{number}.png", color=(number * 40, 0, 0)) for number in range(images)]
         for item in dataset_items.add(user, dataset["id"], refs)["added"]:
             dataset_items.set_caption(user, item["id"], "smiling")
-        version = dataset_versions.freeze(user, dataset["id"])
+        with monkeypatch.context() as patch:
+            from src.plugin_api import media
+
+            patch.setattr(media, "detect_faces", lambda images, min_score=0.5: [[] for _image in images])
+            version = dataset_versions.freeze(user, dataset["id"])
         version_dir = paths.version_dir(paths.roots(), dataset["id"], version["id"])
         run = runs.insert(owner, version["id"], FOUND["denoiser"]["model_id"], FOUND["denoiser"]["sha256"], compose())
         folder = monitor.folder(run["id"])

@@ -119,6 +119,7 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.cache_dir is None
     assert config.lora.anchor_weight == 0.0
     assert config.lora.rank_by_sigma is None
+    assert config.training.loss_mask == 1.0
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
@@ -127,8 +128,9 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
-        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0),
     )
+    assert config.training.loss_mask == 0.0
     assert config.lora.rank_by_sigma == 4
     assert config.lora.anchor_weight == 2.0
     assert config.samples.speed_lora == SpeedLora(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
@@ -233,6 +235,8 @@ REFUSALS = [
     pytest.param((("lora.anchor_weight", -0.5),), "lora.anchor_weight", id="negative_anchor_weight"),
     pytest.param((("lora.anchor_weight", True),), "lora.anchor_weight", id="bool_anchor_weight"),
     pytest.param((("lora.rank_by_sigma", 0),), "lora.rank_by_sigma", id="zero_rank_floor"),
+    pytest.param((("training.loss_mask", 1.5),), "training.loss_mask", id="loss_mask_above_one"),
+    pytest.param((("training.loss_mask", -0.1),), "training.loss_mask", id="negative_loss_mask"),
     pytest.param((("lora.rank_by_sigma", 2.5),), "lora.rank_by_sigma", id="real_rank_floor"),
     pytest.param((("lora.rank", 8), ("lora.rank_by_sigma", 9)), "lora.rank_by_sigma", id="rank_floor_above_rank"),
     pytest.param((("noise.logit_std", 0),), "noise.logit_std", id="zero_logit_std"),

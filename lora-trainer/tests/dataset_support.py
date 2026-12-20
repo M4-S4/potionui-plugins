@@ -73,6 +73,7 @@ def library(tmp_path, monkeypatch):
     fake = FakeLibrary(tmp_path / "library")
     monkeypatch.setattr(media, "resolve_media_ref", fake.resolve)
     monkeypatch.setattr(media, "copy_media_file", fake.copy)
+    monkeypatch.setattr(media, "detect_faces", lambda images, min_score=0.5: [[] for _image in images])
     return fake
 
 

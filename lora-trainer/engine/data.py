@@ -31,6 +31,7 @@ class Item:
     bucket: tuple
     sha256: str
     variants: tuple = ()
+    face: tuple | None = None
 
 
 def _fail(file, reason):
@@ -88,6 +89,19 @@ def _texts(entry, name):
     return [text.strip() for text in [entry["caption"], *variants]]
 
 
+def _is_unit(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
+
+
+def _face(entry, name):
+    face = entry.get("face")
+    if face is None:
+        return None
+    if not isinstance(face, list) or len(face) != 4 or not all(map(_is_unit, face)) or face[0] >= face[2] or face[1] >= face[3]:
+        _fail(name, "the face box must be four numbers from 0 to 1: left, top, right, bottom")
+    return tuple(float(value) for value in face)
+
+
 def bucket_size(width, height, buckets):
     pixels = width * height * buckets.step**2
     counts = [math.isqrt(side * side * buckets.area // pixels) for side in (width, height)]
@@ -111,6 +125,7 @@ def read_dataset(dataset, buckets):
         if any(item.file == name for item in items):
             _fail(name, "is listed more than once")
         texts = _texts(entry, name)
+        face = _face(entry, name)
         path = directory / name
         (width, height), digest = _decode(path, name)
         try:
@@ -118,8 +133,16 @@ def read_dataset(dataset, buckets):
         except ValueError as error:
             _fail(name, str(error))
         caption, *variants = (f"{dataset.trigger} {dataset.class_word}, {text}" for text in texts)
-        items.append(Item(index, name, path, caption, width, height, bucket, digest, tuple(variants)))
+        items.append(Item(index, name, path, caption, width, height, bucket, digest, tuple(variants), face))
     return tuple(items)
+
+
+def crop_geometry(image_width, image_height, bucket):
+    bucket_width, bucket_height = bucket
+    factor = max(bucket_width / image_width, bucket_height / image_height)
+    width = max(bucket_width, round(image_width * factor))
+    height = max(bucket_height, round(image_height * factor))
+    return width, height, (width - bucket_width) // 2, (height - bucket_height) // 2
 
 
 def load_pixels(item, flip=False):
@@ -127,16 +150,31 @@ def load_pixels(item, flip=False):
     with Image.open(item.path) as source:
         rgba = ImageOps.exif_transpose(source).convert(RGBA)
     image = Image.alpha_composite(Image.new(RGBA, rgba.size, WHITE), rgba).convert(RGB)
-    factor = max(bucket_width / image.width, bucket_height / image.height)
-    width = max(bucket_width, round(image.width * factor))
-    height = max(bucket_height, round(image.height * factor))
-    left = (width - bucket_width) // 2
-    top = (height - bucket_height) // 2
+    width, height, left, top = crop_geometry(image.width, image.height, item.bucket)
     image = image.resize((width, height), Image.LANCZOS).crop((left, top, left + bucket_width, top + bucket_height))
     if flip:
         image = image.transpose(Image.FLIP_LEFT_RIGHT)
     raw = torch.frombuffer(bytearray(image.tobytes()), dtype=torch.uint8)
     return (raw.reshape(bucket_height, bucket_width, len(RGB)).permute(2, 0, 1).to(torch.float32) / HALF_RANGE - 1.0).contiguous()
+
+
+def face_weights(item, flip, shape, outside):
+    if item.face is None:
+        return None
+    bucket_width, bucket_height = item.bucket
+    width, height, left, top = crop_geometry(item.width, item.height, item.bucket)
+    x0, y0, x1, y1 = item.face
+    xs = [min(max(value * width - left, 0), bucket_width) for value in (x0, x1)]
+    ys = [min(max(value * height - top, 0), bucket_height) for value in (y0, y1)]
+    if flip:
+        xs = [bucket_width - xs[1], bucket_width - xs[0]]
+    rows, columns = shape
+    row_edges = torch.arange(rows + 1, dtype=torch.float64) * bucket_height / rows
+    column_edges = torch.arange(columns + 1, dtype=torch.float64) * bucket_width / columns
+    inside_rows = (row_edges[1:] > ys[0]) & (row_edges[:-1] < ys[1])
+    inside_columns = (column_edges[1:] > xs[0]) & (column_edges[:-1] < xs[1])
+    inside = inside_rows[:, None] & inside_columns[None, :]
+    return torch.where(inside, 1.0, outside).to(torch.float32)
 
 
 def epoch_batches(items, batch_size, generator):

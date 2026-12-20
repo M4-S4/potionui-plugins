@@ -17,7 +17,7 @@ from safetensors.torch import load_file
 from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
 from .cache import TensorCache, fingerprint
 from .config import COMPILE_BLOCKS, load_config
-from .data import epoch_batches, load_pixels, read_dataset
+from .data import epoch_batches, face_weights, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, get
 from .lora import inject, rank_mask
@@ -67,6 +67,7 @@ NO_PYTHON_HEADERS = "the Python headers are not installed"
 PYTHON_HEADER = "Python.h"
 INCLUDE_VARIABLES = ("CPATH", "C_INCLUDE_PATH")
 COMPILE_SKIPPED = "the blocks are not compiled: {reason}; the run goes on without compilation"
+NO_FACE_BOX = "no image of this dataset version has a face box, so the loss weight stays the same everywhere"
 COMPILE_FAILED = "the compiled blocks failed at the first step ({error}); the run goes on without compilation"
 
 logger = logging.getLogger(__name__)
@@ -470,6 +471,9 @@ class Run:
 
     def train(self):
         self.prepare()
+        if self.config.training.loss_mask != 1 and all(item.face is None for item in self.items):
+            logger.warning(NO_FACE_BOX)
+            self.events.emit("warning", message=NO_FACE_BOX)
         if self.sampling and self.config.samples.at_start and self.resumed_step is None:
             self.render_samples()
             self.enter("training")
@@ -579,9 +583,20 @@ class Run:
             self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
         )
         target = adapter.target(latents, noise).to(self.device)
-        losses = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none").flatten(1).mean(1)
+        errors = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none")
+        losses = self.weighted(errors, batch, flipped)
         self.sample_losses.extend(zip(batch, sigma.tolist(), losses.detach().tolist()))
         return losses.mean()
+
+    def weighted(self, errors, batch, flipped):
+        outside = self.config.training.loss_mask
+        if outside == 1:
+            return errors.flatten(1).mean(1)
+        maps = [face_weights(self.items[position], flip, errors.shape[-2:], outside) for position, flip in zip(batch, flipped)]
+        uniform = torch.ones(errors.shape[-2:])
+        weights = torch.stack([uniform if found is None else found for found in maps]).to(errors.device)
+        weights = weights.view(len(batch), *[1] * (errors.dim() - 3), *errors.shape[-2:]).expand_as(errors)
+        return (errors * weights).flatten(1).sum(1) / weights.flatten(1).sum(1)
 
     def caption_of(self, item):
         if not item.variants:

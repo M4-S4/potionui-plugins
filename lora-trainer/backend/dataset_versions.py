@@ -6,12 +6,13 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from src.plugin_api import generate_ulid
 
 from . import dataset_items, datasets, paths
 from .errors import Invalid
+from .recipes import RECIPES
 
 SCHEMA = 1
 CAPTIONS_FILE = "captions.json"
@@ -21,6 +22,8 @@ EXTENSIONS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
 DECODE_ERRORS = (OSError, SyntaxError, ValueError, Image.DecompressionBombError)
 TABLE = datasets.VERSIONS_TABLE
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
+FACE = "face"
+BOX_DIGITS = 4
 
 
 def _extension(path):
@@ -57,14 +60,54 @@ def _copy(user, items, staging):
     return entries
 
 
+def _unit(value):
+    return round(min(max(value, 0.0), 1.0), BOX_DIGITS)
+
+
+def _box(face, path):
+    with Image.open(path) as image:
+        width, height = ImageOps.exif_transpose(image).size
+    box = [
+        _unit(face["x"] / width), _unit(face["y"] / height),
+        _unit((face["x"] + face["width"]) / width), _unit((face["y"] + face["height"]) / height),
+    ]
+    return box if box[0] < box[2] and box[1] < box[3] else None
+
+
+def _largest(found):
+    return max(found, key=lambda face: face["width"] * face["height"], default=None)
+
+
+def _add_faces(entries, staging, recipe):
+    from src.plugin_api import media
+
+    images = [staging / entry["file"] for entry in entries]
+    try:
+        found = media.detect_faces(images, min_score=recipe.face_min_score)
+    except FileNotFoundError:
+        return
+    for entry, path, faces in zip(entries, images, found):
+        largest = _largest(faces)
+        box = None if largest is None else _box(largest, path)
+        if box is not None:
+            entry[FACE] = box
+
+
 def _variants(entry):
     variants = dataset_items.variants_of(entry["item"])
     return [variants] if variants else []
 
 
+def _face(entry):
+    return [{FACE: entry[FACE]}] if FACE in entry else []
+
+
 def _caption_entry(entry):
     variants = dataset_items.variants_of(entry["item"])
-    return {"file": entry["file"], "caption": entry["item"]["caption"], **({"variants": variants} if variants else {})}
+    return {
+        "file": entry["file"], "caption": entry["item"]["caption"],
+        **({"variants": variants} if variants else {}), **({FACE: entry[FACE]} if FACE in entry else {}),
+    }
 
 
 def _fingerprint(dataset, entries):
@@ -72,7 +115,7 @@ def _fingerprint(dataset, entries):
         "recipe": dataset["recipe"],
         "trigger_word": dataset["trigger_word"],
         "class_word": dataset["class_word"],
-        "items": [[entry["sha256"], entry["item"]["caption"], *_variants(entry)] for entry in entries],
+        "items": [[entry["sha256"], entry["item"]["caption"], *_variants(entry), *_face(entry)] for entry in entries],
     }
     return hashlib.sha256(dataset_items.canonical_json(document).encode("utf-8")).hexdigest()
 
@@ -136,6 +179,7 @@ def freeze(user, dataset_id):
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=target.parent))
     try:
         entries = _copy(user, items, staging)
+        _add_faces(entries, staging, RECIPES[dataset["recipe"]])
         fingerprint = _fingerprint(dataset, entries)
         existing = _existing(dataset_id, fingerprint)
         if existing is not None:

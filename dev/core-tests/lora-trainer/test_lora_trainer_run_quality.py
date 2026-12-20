@@ -1,10 +1,11 @@
 import importlib
+import json
 
 import torch
 
 from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
 from test_lora_trainer_support import engine  # noqa: F401
-from test_lora_trainer_tiny_run import denoiser_128, events, lora_weights, make_run, of_type, run  # noqa: F401
+from test_lora_trainer_tiny_run import dataset_dir, denoiser_128, events, lora_weights, make_run, of_type, run  # noqa: F401
 
 STEPS = 4
 LR = 1.0e-2
@@ -90,3 +91,53 @@ def test_the_rank_floor_is_cleared_before_the_samples_are_drawn(make_run, monkey
     assert run(run_dir) == 0
     assert masks
     assert all(found and all(mask is None for mask in found) for found in masks)
+
+
+FACE = [0.0, 0.0, 0.5, 0.5]
+
+
+def with_faces(run_dir, face=FACE):
+    captions = dataset_dir(run_dir) / "captions.json"
+    document = json.loads(captions.read_text(encoding="utf-8"))
+    for item in document["items"]:
+        item["face"] = face
+    captions.write_text(json.dumps(document), encoding="utf-8")
+    return run_dir
+
+
+def masked_run(make_run, name, **changes):
+    run_dir = with_faces(make_run(name, training__max_steps=STEPS, optimizer__lr=LR, **changes))
+    assert run(run_dir) == 0
+    return run_dir, lora_weights(run_dir, STEPS)
+
+
+def test_a_loss_mask_of_one_trains_the_same_weights_with_or_without_face_boxes(make_run):
+    _plain_dir, plain = trained(make_run, "plain")
+    _boxed_dir, boxed = masked_run(make_run, "boxed", training__loss_mask=1.0)
+    assert same(plain, boxed)
+
+
+def test_with_a_loss_mask_of_zero_nothing_outside_the_face_box_changes_the_training(make_run, monkeypatch):
+    _clean_dir, clean = masked_run(make_run, "clean", training__loss_mask=0.0, dataset__flip=False)
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    target = type(adapter).target
+
+    def spoiled(self, latents, noise):
+        found = target(self, latents, noise).clone()
+        rows, columns = found.shape[-2:]
+        found[..., (rows + 1) // 2 :, :] += 100.0
+        found[..., :, (columns + 1) // 2 :] += 100.0
+        return found
+
+    monkeypatch.setattr(type(adapter), "target", spoiled)
+    _spoiled_dir, outside = masked_run(make_run, "outside", training__loss_mask=0.0, dataset__flip=False)
+    _plain_dir, plain = masked_run(make_run, "plain", training__loss_mask=1.0, dataset__flip=False)
+    assert same(clean, outside)
+    assert not same(clean, plain)
+
+
+def test_a_loss_mask_on_a_dataset_without_face_boxes_warns_and_trains_like_a_plain_run(make_run):
+    _plain_dir, plain = trained(make_run, "plain")
+    masked_dir, masked = trained(make_run, "masked", training__loss_mask=0.0)
+    assert same(plain, masked)
+    assert any("face box" in event["message"] for event in of_type(events(masked_dir), "warning"))

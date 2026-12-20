@@ -101,6 +101,7 @@ class Training:
     max_steps: int
     max_hours: float
     precision: str
+    loss_mask: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -378,6 +379,7 @@ SECTIONS = {
             "max_steps": _NON_NEGATIVE_WHOLE,
             "max_hours": _NON_NEGATIVE_REAL,
             "precision": _exactly(BF16),
+            "loss_mask": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
         },
         _check_limits,
     ),

@@ -327,3 +327,57 @@ def test_a_version_without_variants_keeps_the_fingerprint_it_had_before_variants
     }
     expected = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     assert version["fingerprint"] == expected
+
+
+def detector(monkeypatch, boxes_by_order):
+    from src.plugin_api import media
+
+    calls = []
+
+    def detect(images, min_score=0.5):
+        calls.append(list(images))
+        return [list(boxes_by_order.get(index, [])) for index, _image in enumerate(images)]
+
+    monkeypatch.setattr(media, "detect_faces", detect)
+    return calls
+
+
+def face(x, y, width, height):
+    return {"x": x, "y": y, "width": width, "height": height, "score": 0.9, "landmarks": []}
+
+
+def test_the_largest_face_of_each_image_goes_into_the_captions_file_as_a_box_in_image_fractions(dataset, three, monkeypatch):
+    calls = detector(monkeypatch, {0: [face(1, 1, 2, 2), face(4, 8, 8, 4)], 2: [face(-4, 0, 8, 40)]})
+
+    version = freeze(dataset)
+
+    entries = read_json(version, "captions.json")["items"]
+    sizes = [read_dataset(engine_dataset(version), TINY)[index] for index in (0, 2)]
+    assert [len(found) for found in calls] == [3]
+    assert entries[0]["face"] == [round(4 / sizes[0].width, 4), round(8 / sizes[0].height, 4), round(12 / sizes[0].width, 4), round(12 / sizes[0].height, 4)]
+    assert "face" not in entries[1]
+    assert entries[2]["face"] == [0.0, 0.0, round(4 / sizes[1].width, 4), 1.0]
+    read = read_dataset(engine_dataset(version), TINY)
+    assert read[0].face == tuple(entries[0]["face"])
+    assert read[1].face is None
+
+
+def test_found_faces_make_a_new_version_and_the_same_faces_again_reuse_it(dataset, three, monkeypatch):
+    plain = freeze(dataset)
+    detector(monkeypatch, {1: [face(2, 2, 6, 6)]})
+    faced = freeze(dataset)
+    assert faced["id"] != plain["id"]
+    assert freeze(dataset)["id"] == faced["id"]
+
+
+def test_without_a_face_detector_the_version_has_no_box_and_keeps_its_fingerprint(dataset, three, monkeypatch):
+    from src.plugin_api import media
+
+    def missing(images, min_score=0.5):
+        raise FileNotFoundError("no detector")
+
+    first = freeze(dataset)
+    monkeypatch.setattr(media, "detect_faces", missing)
+    again = freeze(dataset)
+    assert again["id"] == first["id"]
+    assert all("face" not in entry for entry in read_json(again, "captions.json")["items"])
