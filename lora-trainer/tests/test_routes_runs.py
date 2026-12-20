@@ -8,7 +8,7 @@ from backend import PLUGIN_ID, monitor, planning, runs
 from backend.api import router
 from backend.errors import Invalid
 from engine.protocol import (
-    CHECKPOINT, COUNT, ENCODING, ERROR, EVENTS_FILE, FINISHED, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
+    CHECKPOINT, COUNT, ENCODING, ERROR, EVENTS_FILE, FINISHED, MEMORY, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
     EventWriter,
 )
 from src.plugin_api import get_current_active_user
@@ -350,6 +350,8 @@ def test_every_event_type_keeps_only_its_shown_fields(site):
         (CHECKPOINT, {"step": 1, "path": "checkpoints/step-1", **extra}),
         (RELEASED, extra),
         (WARNING, {"message": "careful", **extra}),
+        (MEMORY, {"phase": "sampling", "step": 1, "allocated_mb": 8.0, "reserved_mb": 9.0, "peak_allocated_mb": 10.0,
+                  "peak_reserved_mb": 11.0, "free_mb": 2.0, "total_mb": 12.0, **extra}),
         (FINISHED, {"status": "done", "step": 2, **extra}),
     ])
 

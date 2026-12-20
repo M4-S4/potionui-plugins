@@ -1,12 +1,12 @@
-import { formatBytes, formatDuration } from './format.js';
+import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 
 const QUALITY = 'sample_quality';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'sample_prompts'];
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts'];
 const PROMPTS = 'sample_prompts';
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
-const CHOICES = ['resolution', 'scheduler'];
+const CHOICES = ['resolution', 'scheduler', 'sample_side'];
 const PREFLIGHT_FAILED = 'preflight_failed';
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const COMPANIONS = ['text_encoder', 'vae'];
@@ -39,22 +39,39 @@ function companionOf(value) {
 	return { files: names(value?.files), recommended: names(value?.recommended_ids) };
 }
 
-function titled(name) {
-	const words = name.replaceAll('_', ' ');
-	return words[0].toUpperCase() + words.slice(1);
+function share(passes, most) {
+	return passes * 2 === most ? 'half' : `${Math.round((passes / most) * 100)}% of`;
 }
 
-function share(steps, most) {
-	return steps * 2 === most ? 'half' : `${Math.round((steps / most) * 100)}% of`;
+function passes(profile) {
+	return profile.steps * (typeof profile.cfg === 'number' && profile.cfg <= 1 ? 1 : 2);
+}
+
+function speedNote(profile) {
+	const file = profile.speed_lora?.file;
+	return filled(file) ? ` These samples are drawn with the speed LoRA ${file} of the server: they follow the training, but look different from a full render.` : '';
+}
+
+function measureOf(profile) {
+	const measured = profile?.measured;
+	if (!isObject(measured) || !count(measured.seconds_per_image) || !count(measured.side)) return { measure: null, note: '' };
+	const seconds = measured.seconds_per_image;
+	const side = measured.side;
+	return {
+		measure: { seconds, side },
+		note: ` Measured on a ${measured.card_gb} GB card at ${side}x${side} pixels on ${measured.date}: about ${formatDuration(seconds)} per image.`
+	};
 }
 
 function qualities(data) {
 	const steps = (name) => data?.sample_profiles?.[name]?.steps;
 	const offered = names(data?.choices?.[QUALITY]).filter((name) => count(steps(name)));
-	const most = steps(offered[0]);
+	const first = data?.sample_profiles?.[offered[0]];
 	return offered.map((name) => {
-		const quicker = steps(name) < most ? ` With ${steps(name)} steps instead of ${most}, expect each image in about ${share(steps(name), most)} the time, with less detail. This comes from the step count, not from a measured run.` : '';
-		return { value: name, label: `${titled(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}` };
+		const profile = data.sample_profiles[name];
+		const quicker = passes(profile) < passes(first) ? ` With ${steps(name)} steps instead of ${first.steps}, expect each image in about ${share(passes(profile), passes(first))} the time, with less detail. This comes from the step count, not from a measured run.` : '';
+		const { measure, note } = measureOf(profile);
+		return { value: name, label: `${profileName(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}${speedNote(profile)}${note}`, measure };
 	});
 }
 
@@ -109,12 +126,26 @@ function memoryLine(needs, freeMib) {
 	return { tone: MUTED, text: `${needed} ${free}.` };
 }
 
-function timeLine(needs, steps) {
+export function sampleSeconds(form, measure) {
+	if (!isObject(form) || !measure || form.sample_side !== measure.side) return null;
+	const every = form.sample_every;
+	if (!Number.isInteger(every) || !Number.isInteger(form.max_steps) || every < 0) return null;
+	if (every === 0) return 0;
+	const renders = Math.ceil(form.max_steps / every) + (form.samples_at_start ? 1 : 0);
+	return renders * prompts(String(form.sample_prompts ?? '')).length * measure.seconds;
+}
+
+function timeLine(needs, steps, samplesSeconds) {
 	const side = Math.round(Math.sqrt(needs.pixels));
 	const known = count(steps);
 	const span = formatDuration((known ? steps : PER_STEPS) / needs.steps_per_second);
 	const amount = known ? `for ${steps} steps` : `per ${PER_STEPS} steps`;
-	return { tone: MUTED, text: `Training time: about ${span} ${amount} at ${side}x${side} pixels. Preparing the images and rendering the samples add to it.` };
+	const training = `Training time: about ${span} ${amount} at ${side}x${side} pixels.`;
+	if (typeof samplesSeconds !== 'number' || !Number.isFinite(samplesSeconds) || samplesSeconds < 0) {
+		return { tone: MUTED, text: `${training} Preparing the images and rendering the samples add to it.` };
+	}
+	const samples = samplesSeconds > 0 ? ` Samples: about ${formatDuration(samplesSeconds)} more, from a measured run.` : '';
+	return { tone: MUTED, text: `${training}${samples} Preparing the images adds to it.` };
 }
 
 const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
@@ -141,10 +172,10 @@ function encoderPlace(freeMib) {
 	return ` The text encoder runs on the graphics card when ${formatBytes(freeMib * MIB)} are free as it starts, on the processor otherwise.`;
 }
 
-export function needLines(needs, freeMib, steps) {
+export function needLines(needs, freeMib, steps, samplesSeconds = null) {
 	if (!isObject(needs)) return [];
 	const processor = needs.text_encoder_on_cpu ? encoderPlace(needs.text_encoder_gpu_min_free_mib) : '';
-	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps)];
+	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps, samplesSeconds)];
 }
 
 function formOf(options) {

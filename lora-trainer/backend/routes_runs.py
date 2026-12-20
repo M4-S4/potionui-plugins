@@ -11,12 +11,12 @@ from .routes_common import answer
 
 if __name__.count(".") >= 2:
     from ..engine.protocol import (
-        CHECKPOINT, COUNT, ERROR, FINISHED, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        CHECKPOINT, COUNT, ERROR, FINISHED, MEMORY, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
         EventReader,
     )
 else:
     from engine.protocol import (
-        CHECKPOINT, COUNT, ERROR, FINISHED, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
+        CHECKPOINT, COUNT, ERROR, FINISHED, MEMORY, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
         EventReader,
     )
 
@@ -44,6 +44,7 @@ EVENT_FIELDS = {
     WARNING: ("message",),
     ERROR: ("class",),
     FINISHED: ("status", "step"),
+    MEMORY: ("phase", "step", "allocated_mb", "reserved_mb", "peak_allocated_mb", "peak_reserved_mb", "free_mb", "total_mb"),
 }
 ALWAYS = ("type", "ts")
 EVENTS_UNREADABLE = ("events_unreadable", "The events of this run cannot be read")

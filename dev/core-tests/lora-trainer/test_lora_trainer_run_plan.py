@@ -65,6 +65,7 @@ def catalogue(tmp_path, vae_file, monkeypatch):
     monkeypatch.setattr(models, "resolve_model_file", resolve)
     monkeypatch.setattr(models, "model_for_path", for_path)
     monkeypatch.setattr(models, "visible_model_ids", lambda user_id: sorted(records))
+    monkeypatch.setattr(models, "model_for_sha256", lambda sha256, **options: None)
     return {role: f"{role}-model" for role in files}, files
 
 

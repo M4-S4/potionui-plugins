@@ -11,6 +11,7 @@
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
 	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
 	import { toast } from '../lib/host.js';
+	import { sampleProfileNote } from '../lib/format.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
 	import {
@@ -220,7 +221,7 @@
 		<section class="flex flex-col gap-3">
 			<div class="flex flex-wrap items-center gap-2">
 				{#if rows.length}
-					<p class="mr-auto text-xs text-fg-muted">Every checkpoint with all its images. Click a row to pick it for Export and Test. Drawing uses the graphics card, one at a time.</p>
+					<p class="mr-auto text-xs text-fg-muted">Every checkpoint with all its images. Click a row to pick it for Export and Test. Drawing uses the graphics card, one at a time. {sampleProfileNote(data?.config?.samples)}</p>
 				{/if}
 				{#if scoring}<span class="text-xs text-fg-muted">Scoring the checkpoints…</span>{/if}
 			</div>

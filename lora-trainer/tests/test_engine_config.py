@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from engine import CONFIG_SCHEMA
-from engine.config import RunConfig, load_config
+from engine.config import RunConfig, SpeedLora, load_config
 from engine.errors import EngineError
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -108,6 +108,13 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.optimizer.warmup_steps == 0
     assert config.memory_preset.measured is None
     assert config.memory_preset.text_encoder_on_cpu is False
+    assert config.memory_preset.decode_on_cpu is False
+    assert config.memory_preset.compile == "off"
+    assert config.memory_preset.unchecked_blocks == 0
+    assert config.samples.profile is None
+    assert config.samples.at_start is True
+    assert config.samples.side is None
+    assert config.samples.speed_lora is None
     assert config.memory_preset.text_encoder_gpu_min_free_mib is None
     assert config.cache_dir is None
 
@@ -115,9 +122,17 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
 def test_the_optional_keys_are_kept_when_present(tmp_path):
     config = load_edited(
         tmp_path, ("optimizer.warmup_steps", 25), ("memory_preset.measured", {"peak_vram_gb": 11.9}), ("memory_preset.text_encoder_on_cpu", True),
+        ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
+        ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
+        ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
         ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500),
     )
+    assert config.samples.speed_lora == SpeedLora(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
+    assert (config.samples.profile, config.samples.at_start, config.samples.side) == ("fast", False, 768)
     assert config.cache_dir == "/data/cache"
+    assert config.memory_preset.decode_on_cpu is True
+    assert config.memory_preset.compile == "blocks"
+    assert config.memory_preset.unchecked_blocks == 2
     assert config.optimizer.warmup_steps == 25
     assert config.memory_preset.measured == {"peak_vram_gb": 11.9}
     assert config.memory_preset.text_encoder_on_cpu is True
@@ -167,6 +182,18 @@ REFUSALS = [
     pytest.param((("memory_preset.measured", 5),), "memory_preset.measured", id="int_for_measured"),
     pytest.param((("memory_preset.text_encoder_on_cpu", "yes"),), "memory_preset.text_encoder_on_cpu", id="string_for_text_encoder_on_cpu"),
     pytest.param((("memory_preset.text_encoder_on_cpu", 1),), "memory_preset.text_encoder_on_cpu", id="int_for_text_encoder_on_cpu"),
+    pytest.param((("memory_preset.decode_on_cpu", "yes"),), "memory_preset.decode_on_cpu", id="string_for_decode_on_cpu"),
+    pytest.param((("memory_preset.compile", "max"),), "memory_preset.compile", id="unknown_compile"),
+    pytest.param((("memory_preset.compile", True),), "memory_preset.compile", id="bool_for_compile"),
+    pytest.param((("memory_preset.unchecked_blocks", -1),), "memory_preset.unchecked_blocks", id="negative_unchecked_blocks"),
+    pytest.param((("memory_preset.unchecked_blocks", True),), "memory_preset.unchecked_blocks", id="bool_unchecked_blocks"),
+    pytest.param((("memory_preset.unchecked_blocks", 1.5),), "memory_preset.unchecked_blocks", id="fractional_unchecked_blocks"),
+    pytest.param((("samples.profile", ""),), "samples.profile", id="empty_profile"),
+    pytest.param((("samples.at_start", "no"),), "samples.at_start", id="string_for_at_start"),
+    pytest.param((("samples.side", 0),), "samples.side", id="zero_side"),
+    pytest.param((("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0}),), "samples.speed_lora.strength", id="zero_speed_strength"),
+    pytest.param((("samples.speed_lora", {"model_id": "m9", "sha256": "short", "strength": 1.0}),), "samples.speed_lora.sha256", id="bad_speed_sha"),
+    pytest.param((("samples.side", "768"),), "samples.side", id="string_side"),
     pytest.param((("memory_preset.text_encoder_gpu_min_free_mib", 0),), "memory_preset.text_encoder_gpu_min_free_mib", id="zero_free_mib"),
     pytest.param((("memory_preset.text_encoder_gpu_min_free_mib", 9.5),), "memory_preset.text_encoder_gpu_min_free_mib", id="real_free_mib"),
     pytest.param((("schema", 2),), "schema", id="wrong_schema"),

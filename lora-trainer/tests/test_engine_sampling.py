@@ -3,7 +3,7 @@ import torch
 from PIL import Image
 
 from engine.config import Buckets, Samples
-from engine.sampling import denoise, sample_side, write_png
+from engine.sampling import denoise, sample_side, samples_side, write_png
 
 SAMPLES = Samples(every_steps=10, steps=3, cfg=2.5, shift=4.0, prompts=("a",), seeds=(9,))
 
@@ -26,6 +26,12 @@ def test_pixels_beyond_minus_one_and_one_are_written_as_black_and_white(tmp_path
 @pytest.mark.parametrize(("area", "step", "side"), [(1024, 16, 32), (1048576, 64, 1024), (1000, 16, 16), (1500000, 64, 1216)])
 def test_the_sample_side_is_the_largest_multiple_of_the_step_not_above_the_square_root_of_the_area(area, step, side):
     assert sample_side(Buckets(area=area, step=step, upscale=False)) == side
+
+
+@pytest.mark.parametrize(("side", "drawn"), [(None, 1024), (768, 768), (1024, 1024), (770, 768)])
+def test_the_samples_are_drawn_at_their_own_side_when_set_and_at_the_training_side_otherwise(side, drawn):
+    buckets = Buckets(area=1024 * 1024, step=64, upscale=False)
+    assert samples_side(buckets, Samples(**{**SAMPLES.__dict__, "side": side})) == drawn
 
 
 class FakeAdapter:

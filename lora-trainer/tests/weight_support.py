@@ -101,6 +101,12 @@ class FakeCatalogue:
                 return record
         return None
 
+    def for_sha256(self, sha256, admin=False, **_):
+        for model_id, model in self.models.items():
+            if model["sha256"] == sha256 and model["path"] is not None:
+                return self.for_path(model["path"], admin=admin)
+        return None
+
     def visible_ids(self, user_id):
         return sorted(self.visible.get(user_id, ()))
 
@@ -113,4 +119,5 @@ def catalogue(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "resolve_model_file", fake.resolve)
     monkeypatch.setattr(models, "model_for_path", fake.for_path)
     monkeypatch.setattr(models, "visible_model_ids", fake.visible_ids)
+    monkeypatch.setattr(models, "model_for_sha256", fake.for_sha256)
     return fake

@@ -88,14 +88,22 @@ The New run screen fills every option from the recipe; **Advanced options** show
 | Seed | drawn at random | 0 to 2 147 483 647 |
 | Checkpoint every | 300 steps | 1 to Steps |
 | Samples every | 300 steps | 0 (no samples) to Steps |
-| Sample quality | Faithful, 50 steps | Faithful, 50 steps, or Fast, 25 steps |
+| Sample quality | Faithful, 50 steps | Faithful, 50 steps, Fast, 25 steps, and Turbo, 8 steps, when its speed LoRA file is on the server |
+| Samples before training | on | on or off |
+| Sample size | 1024 | 512, 768 or 1024 pixels of side |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 
 The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
 
-Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, with less detail. On a 12 GB card, a Fast sample took about 74 seconds against 147 for Faithful. In that test the likeness scores of the Fast samples were lower on average and ranked the checkpoints differently, so choose the checkpoint to export on Faithful samples.
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, with less detail. On a 12 GB card with the samples decoded on the graphics card, a Fast sample took about 74 seconds against 147 for Faithful; with the samples decoded on the processor, as the 12 GB preset does to keep the card under the peak of the training, Faithful takes about 163 seconds, and New run adds the expected time of the samples to the training time. In that test the likeness scores of the Fast samples were lower on average and ranked the checkpoints differently, so choose the checkpoint to export on Faithful samples.
+
+Turbo draws the samples in 8 steps without guidance, with a small speed LoRA made for the base model (HaDeS MOSS Turbo v2.0, Apache 2.0) added only while the samples are drawn: the training never sees it. In a full 1 800-step run on a 12 GB card, a Turbo sample took about 31 seconds with the image decoded on the processor (149 for Faithful), the samples took 7 minutes instead of 35, and the Turbo scores picked the same best checkpoint as Faithful, but the images differ from a full render (composition, clothes); draw the final choice with Faithful. New run offers Turbo only when an administrator has added that file to the models of the server; the plugin finds it by its sha256. A second trial profile, Turbo sft, uses a 4-step speed LoRA made for the SFT model, offered the same way.
+
+Sample size sets the side of each sample image, apart from the training resolution. In one measured run at 768 pixels, each image took about half the time of 1024 pixels, the average likeness score stayed close and the best checkpoint was the same; with two images per checkpoint, treat this as a hint. New run shows the expected sample time only at the measured size.
+
+Samples before training draws the sample prompts with the base model alone, before the first step, to compare with the trained checkpoints. Untick it to save one round of samples. The Run and Result screens name the sample quality the run used.
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 
@@ -166,4 +174,4 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
 - The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
 - A restart of the server container during a run was played on a real run: the run resumed on its own from its last checkpoint and redid the steps after it. Re-creating the container during a run was not played.
-- Samples take about 150 seconds each on a 12 GB card with the Faithful quality and about 75 seconds with Fast; fewer samples make a run shorter.
+- Samples take about 163 seconds each on a 12 GB card with the Faithful quality, about 75 seconds with Fast and about 31 seconds with Turbo; fewer samples make a run shorter.
