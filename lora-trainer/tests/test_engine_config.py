@@ -108,15 +108,22 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.optimizer.warmup_steps == 0
     assert config.memory_preset.measured is None
     assert config.memory_preset.text_encoder_on_cpu is False
+    assert config.memory_preset.decode_on_cpu is False
+    assert config.memory_preset.compile == "off"
+    assert config.memory_preset.unchecked_blocks == 0
     assert config.cache_dir is None
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
     config = load_edited(
         tmp_path, ("optimizer.warmup_steps", 25), ("memory_preset.measured", {"peak_vram_gb": 11.9}), ("memory_preset.text_encoder_on_cpu", True),
-        ("cache_dir", "/data/cache"),
+        ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
+        ("memory_preset.unchecked_blocks", 2),
     )
     assert config.cache_dir == "/data/cache"
+    assert config.memory_preset.decode_on_cpu is True
+    assert config.memory_preset.compile == "blocks"
+    assert config.memory_preset.unchecked_blocks == 2
     assert config.optimizer.warmup_steps == 25
     assert config.memory_preset.measured == {"peak_vram_gb": 11.9}
     assert config.memory_preset.text_encoder_on_cpu is True
@@ -165,6 +172,12 @@ REFUSALS = [
     pytest.param((("memory_preset.measured", 5),), "memory_preset.measured", id="int_for_measured"),
     pytest.param((("memory_preset.text_encoder_on_cpu", "yes"),), "memory_preset.text_encoder_on_cpu", id="string_for_text_encoder_on_cpu"),
     pytest.param((("memory_preset.text_encoder_on_cpu", 1),), "memory_preset.text_encoder_on_cpu", id="int_for_text_encoder_on_cpu"),
+    pytest.param((("memory_preset.decode_on_cpu", "yes"),), "memory_preset.decode_on_cpu", id="string_for_decode_on_cpu"),
+    pytest.param((("memory_preset.compile", "max"),), "memory_preset.compile", id="unknown_compile"),
+    pytest.param((("memory_preset.compile", True),), "memory_preset.compile", id="bool_for_compile"),
+    pytest.param((("memory_preset.unchecked_blocks", -1),), "memory_preset.unchecked_blocks", id="negative_unchecked_blocks"),
+    pytest.param((("memory_preset.unchecked_blocks", True),), "memory_preset.unchecked_blocks", id="bool_unchecked_blocks"),
+    pytest.param((("memory_preset.unchecked_blocks", 1.5),), "memory_preset.unchecked_blocks", id="fractional_unchecked_blocks"),
     pytest.param((("schema", 2),), "schema", id="wrong_schema"),
     pytest.param((("schema", True),), "schema", id="bool_schema"),
     pytest.param((("weights.vae.path", "models/vae.safetensors"),), "weights.vae.path", id="relative_posix_path"),

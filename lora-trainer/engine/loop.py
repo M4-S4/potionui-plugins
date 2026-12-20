@@ -1,6 +1,7 @@
 import contextlib
 import gc
 import hashlib
+import importlib.util
 import logging
 import os
 import threading
@@ -12,13 +13,13 @@ import torch
 
 from . import ENGINE_VERSION, checkpoint, memory, optim
 from .cache import TensorCache, fingerprint
-from .config import load_config
+from .config import COMPILE_BLOCKS, load_config
 from .data import epoch_batches, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, get
 from .lora import inject
 from .protocol import (
-    CHECKPOINT, DONE, FAILED, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
+    CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
 )
 from .sampling import denoise, sample_side, write_png
 
@@ -54,6 +55,11 @@ SEED_LIMIT = 2**63
 CHECKPOINT_EVERY = "checkpoint_every"
 SAMPLE_EVERY = "sample_every"
 PERIODS_REFUSED = "the new periods were refused: checkpoints need a whole number of steps from 1, samples from 0"
+TRITON = "triton"
+NOT_ON_CARD = "the run is not on a graphics card"
+NO_TRITON = "Triton is not installed"
+COMPILE_SKIPPED = "the blocks are not compiled: {reason}; the run goes on without compilation"
+COMPILE_FAILED = "the compiled blocks failed at the first step ({error}); the run goes on without compilation"
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +86,41 @@ def memory_peaks(device):
     if device.type != CUDA:
         return None, None
     return torch.cuda.max_memory_allocated() / MEBIBYTE, torch.cuda.max_memory_reserved() / MEBIBYTE
+
+
+def memory_reading(device):
+    if device.type != CUDA:
+        return None
+    free, total = torch.cuda.mem_get_info(device)
+    return {
+        "allocated_mb": torch.cuda.memory_allocated(device) / MEBIBYTE,
+        "reserved_mb": torch.cuda.memory_reserved(device) / MEBIBYTE,
+        "peak_allocated_mb": torch.cuda.max_memory_allocated(device) / MEBIBYTE,
+        "peak_reserved_mb": torch.cuda.max_memory_reserved(device) / MEBIBYTE,
+        "free_mb": free / MEBIBYTE,
+        "total_mb": total / MEBIBYTE,
+    }
+
+
+def reset_peaks(device):
+    if device.type == CUDA:
+        torch.cuda.reset_peak_memory_stats(device)
+
+
+def higher(left, right):
+    return right if left is None else left if right is None else max(left, right)
+
+
+def decode_device(config, device):
+    return torch.device(CPU) if config.memory_preset.decode_on_cpu else device
+
+
+def compile_ready(device):
+    if device.type != CUDA:
+        return NOT_ON_CARD
+    if importlib.util.find_spec(TRITON) is None:
+        return NO_TRITON
+    return None
 
 
 def empty_cache(device):
@@ -125,6 +166,8 @@ class Run:
         self.step = 0
         self.saved_step = 0
         self.sampled_step = None
+        self.peaks = (None, None)
+        self.compile_undo = None
         self.wanted = None
         self.resumed = None
         self.resumed_step = None
@@ -162,6 +205,7 @@ class Run:
             self.events.emit("error", **error.as_event())
             self.events.emit("finished", status=FAILED, step=self.step)
             return 1
+        self.note_memory()
         if status == YIELDED:
             self.release_models()
             self.events.emit("released")
@@ -221,9 +265,19 @@ class Run:
         return Path(self.config.cache_dir) if self.config.cache_dir else self.run_dir / CACHE_DIR
 
     def enter(self, phase):
+        if self.phase is not None:
+            self.note_memory()
         self.phase = phase
         logger.info("phase %s", phase)
         self.events.emit("phase", phase=phase)
+
+    def note_memory(self):
+        reading = memory_reading(self.device)
+        if reading is None:
+            return
+        self.peaks = (higher(self.peaks[0], reading["peak_allocated_mb"]), higher(self.peaks[1], reading["peak_reserved_mb"]))
+        self.events.emit(MEMORY, phase=self.phase, step=self.step, **reading)
+        reset_peaks(self.device)
 
     def count(self, done, total):
         self.events.emit("count", phase=self.phase, done=done, total=total)
@@ -340,8 +394,18 @@ class Run:
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(derived_seed(config.seed, LORA_SEED))
             self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
-        if config.memory_preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
-            memory.enable_checkpointing(adapter.blocks(module))
+        preset = config.memory_preset
+        blocks = adapter.blocks(module)
+        if preset.unchecked_blocks > len(blocks):
+            raise EngineError(
+                "config",
+                f"memory_preset.unchecked_blocks: {preset.unchecked_blocks} is more than the {len(blocks)} blocks of the model",
+                {"key": "memory_preset.unchecked_blocks", "blocks": len(blocks)},
+            )
+        if preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
+            memory.enable_checkpointing(blocks, preset.unchecked_blocks)
+        if preset.compile == COMPILE_BLOCKS:
+            self.compile(blocks)
         self.optimizer = optim.build_optimizer(self.injection.parameters(), config.optimizer)
         self.scheduler = optim.build_scheduler(self.optimizer, config.optimizer, config.training.max_steps)
         if self.resumed is not None:
@@ -352,6 +416,15 @@ class Run:
             self.apply_learning_rate()
             self.resumed = None
         self.module = module
+
+    def compile(self, blocks):
+        reason = compile_ready(self.device)
+        if reason is not None:
+            logger.warning(COMPILE_SKIPPED.format(reason=reason))
+            self.events.emit("warning", message=COMPILE_SKIPPED.format(reason=reason))
+            return
+        self.compile_undo = memory.compile_blocks(blocks)
+        logger.info("blocks compiled")
 
     def apply_learning_rate(self):
         lr = self.config.optimizer.lr
@@ -367,7 +440,7 @@ class Run:
             self.enter("training")
         self.check_commands()
         while not self.budget_reached():
-            loss, lr = self.train_step()
+            loss, lr = self.train_step() if self.compile_undo is None else self.first_compiled_step()
             self.report(loss, lr)
             last = self.budget_reached()
             if self.step % self.config.checkpoints.every_steps == 0:
@@ -380,6 +453,25 @@ class Run:
         self.save()
         if self.sampling and self.sampled_step != self.step:
             self.render_samples()
+
+    def first_compiled_step(self):
+        generators = {name: checkpoint.generator_state(generator) for name, generator in self.generators.items()}
+        batches, position = self.batches, self.position
+        undo, self.compile_undo = self.compile_undo, None
+        try:
+            return self.train_step()
+        except (EngineError, Ending, torch.OutOfMemoryError):
+            raise
+        except Exception as error:
+            logger.warning("compiled blocks failed at the first step", exc_info=error)
+            undo()
+            for name, generator in self.generators.items():
+                checkpoint.restore_generator(generator, generators[name])
+            self.batches, self.position = batches, position
+            self.sample_losses = []
+            self.optimizer.zero_grad(set_to_none=True)
+            self.events.emit("warning", message=COMPILE_FAILED.format(error=type(error).__name__))
+            return self.train_step()
 
     def budget_reached(self):
         training = self.config.training
@@ -469,6 +561,7 @@ class Run:
         if training.max_hours:
             remaining.append(max(0.0, training.max_hours * HOUR - self.elapsed))
         vram, reserved = memory_peaks(self.device)
+        vram, reserved = higher(vram, self.peaks[0]), higher(reserved, self.peaks[1])
         logger.info("step %d loss %.6f", self.step, loss)
         self.events.emit(
             "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
@@ -547,7 +640,7 @@ class Run:
         for done, (label, text, seed, fields) in enumerate(jobs, 1):
             latents = denoise(self.adapter, self.module, self.conditioning([text]), uncond, side, samples, seed)
             release(self.device)
-            self.vae = self.adapter.move(self.vae, self.device)
+            self.vae = self.adapter.move(self.vae, decode_device(self.config, self.device))
             pixels = self.adapter.decode(self.vae, latents)[0]
             self.vae = self.adapter.move(self.vae, CPU)
             name = f"{self.sample_stem()}-{label}{PNG_SUFFIX}"

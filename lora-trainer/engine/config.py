@@ -21,6 +21,9 @@ DENOISER_FORMATS = (INT8_CONVROT, BF16)
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
+COMPILE_OFF = "off"
+COMPILE_BLOCKS = "blocks"
+COMPILE_MODES = (COMPILE_OFF, COMPILE_BLOCKS)
 BUCKET_STEP_MULTIPLE = 16
 VRAM_BOUNDS = 2
 
@@ -107,6 +110,9 @@ class MemoryPreset:
     offloaded_blocks: int
     measured: dict | None = None
     text_encoder_on_cpu: bool = False
+    decode_on_cpu: bool = False
+    compile: str = COMPILE_OFF
+    unchecked_blocks: int = 0
 
 
 @dataclass(frozen=True)
@@ -355,6 +361,9 @@ SECTIONS = {
             "offloaded_blocks": _NON_NEGATIVE_WHOLE,
             "measured": _measured,
             "text_encoder_on_cpu": _flag,
+            "decode_on_cpu": _flag,
+            "compile": _choice(COMPILE_MODES),
+            "unchecked_blocks": _NON_NEGATIVE_WHOLE,
         },
     ),
     "checkpoints": _section(Checkpoints, {"every_steps": _POSITIVE_WHOLE, "keep_optimizer": _flag}),

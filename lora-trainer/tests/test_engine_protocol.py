@@ -31,7 +31,7 @@ def strict_loads(text):
 
 
 def test_the_protocol_names_its_event_types_phases_and_commands():
-    assert EVENT_TYPES == ("started", "phase", "count", "progress", "sample", "checkpoint", "released", "warning", "error", "finished")
+    assert EVENT_TYPES == ("started", "phase", "count", "progress", "sample", "checkpoint", "released", "warning", "error", "finished", "memory")
     assert PHASES == ("caching_text", "caching_latents", "training", "sampling", "exporting")
     assert COMMANDS == ("stop", "yield", "checkpoint", "sample", "periods")
 
