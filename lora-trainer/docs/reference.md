@@ -96,7 +96,7 @@ When you lower Steps under one of the periods or the warmup, that field is lower
 
 The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
 
-Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet. Faithful was measured at about 149 seconds per image at 1024 pixels on a 12 GB card; at that size, New run adds the expected time of the samples to the training time.
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, so each sample should take about half the time, with less detail. This comes from the step count: Fast was not measured on a real run yet. Faithful was measured at about 163 seconds per image at 1024 pixels on a 12 GB card, with the samples decoded on the processor to keep the card under the peak of the training; at that size, New run adds the expected time of the samples to the training time.
 
 Samples before training draws the sample prompts with the base model alone, before the first step, to compare with the trained checkpoints. Untick it to save one round of samples. The Run and Result screens name the sample quality the run used.
 
@@ -169,4 +169,4 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
 - The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
 - A restart of the server container during a run was played on a real run: the run resumed on its own from its last checkpoint and redid the steps after it. Re-creating the container during a run was not played.
-- Samples take about 150 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.
+- Samples take about 163 seconds each on a 12 GB card with the Faithful quality; fewer samples make a run shorter. The Fast quality should take about half that time, which was not measured on a real run yet.

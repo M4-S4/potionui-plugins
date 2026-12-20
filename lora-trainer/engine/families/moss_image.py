@@ -93,7 +93,7 @@ class MossImageAdapter(FamilyAdapter):
     sample_profiles = {
         "faithful": {
             "steps": 50, "cfg": 3.0, "shift": 5.0,
-            "measured": {"seconds_per_image": 149.0, "date": "2026-12-18", "card_gb": 12, "side": 1024},
+            "measured": {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024},
         },
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
     }
@@ -103,7 +103,7 @@ class MossImageAdapter(FamilyAdapter):
     memory_presets = (
         {
             "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,
-            "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True,
+            "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True, "decode_on_cpu": True,
             "measured": {
                 "date": "2026-12-19", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8209, "reserved_mib": 8760,
                 "driver_peak_mib": 9854, "render_peak_mib": 9307, "idle_mib": 740, "steps_per_second": [0.194, 0.205],

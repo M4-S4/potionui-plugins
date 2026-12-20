@@ -61,7 +61,7 @@ def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_
         register(type("ProfilelessAdapter", (FamilyAdapter,), namespace))
 
 
-MEASURE = {"seconds_per_image": 149.0, "date": "2026-12-18", "card_gb": 12, "side": 1024}
+MEASURE = {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024}
 
 
 @pytest.mark.parametrize("profile", [
@@ -272,6 +272,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
     assert config.memory_preset.id == preset["id"]
     assert config.memory_preset.measured == preset["measured"]
     assert config.memory_preset.text_encoder_on_cpu is True
+    assert config.memory_preset.decode_on_cpu is True
     assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sample_settings(sampling)
     assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
 
