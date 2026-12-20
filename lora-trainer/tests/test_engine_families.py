@@ -252,7 +252,7 @@ def test_the_sample_profiles_of_moss_image_are_faithful_first_then_fast_then_the
         "faithful": {"steps": 50, "cfg": 3.0, "shift": 5.0, "measured": MEASURE},
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
         "turbo": {
-            "steps": 8, "cfg": 1.0, "shift": 5.0,
+            "steps": 8, "cfg": 1.0, "shift": 5.0, "measured": {**MEASURE, "seconds_per_image": 31.0},
             "speed_lora": {"file": "HaDeS-MOSS-Turbo-8steps-v2.0.safetensors", "sha256": TURBO, "strength": 1.0},
         },
         "turbo_sft": {

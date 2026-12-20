@@ -98,6 +98,7 @@ class MossImageAdapter(FamilyAdapter):
         "fast": {"steps": 25, "cfg": 3.0, "shift": 5.0},
         "turbo": {
             "steps": 8, "cfg": 1.0, "shift": 5.0,
+            "measured": {"seconds_per_image": 31.0, "date": "2026-12-20", "card_gb": 12, "side": 1024},
             "speed_lora": {
                 "file": "HaDeS-MOSS-Turbo-8steps-v2.0.safetensors",
                 "sha256": "915f15f9720849ec8bc63f314eec9cc822dd6009db7d67d1fe8abb91fac51a59", "strength": 1.0,
