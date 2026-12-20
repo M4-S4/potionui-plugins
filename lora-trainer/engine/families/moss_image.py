@@ -8,7 +8,7 @@ from ..config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..errors import EngineError
 from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
-from ..noise import sample_sigmas
+from ..noise import draw
 from . import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
 
 ARCHITECTURE = "moss-image-base"
@@ -220,9 +220,7 @@ class MossImageAdapter(FamilyAdapter):
         return [target for index, block in enumerate(self.blocks(module)) for target in _block_targets(index, block.proj, widths)]
 
     def sample_sigmas(self, count, generator, noise):
-        return sample_sigmas(
-            count, generator, noise.logit_mean, noise.logit_std, noise.cutoff, noise.uniform_ratio, noise.grid_steps
-        )
+        return draw(count, generator, noise)
 
     def noisy_input(self, latents, noise, sigma):
         sigma = sigma.reshape(-1, *[1] * (latents.ndim - 1))

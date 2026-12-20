@@ -16,6 +16,8 @@ ADAMW = "adamw"
 CONSTANT = "constant"
 ALL_BLOCKS = "all"
 NOISE_SAMPLER = "truncated_logit_normal"
+FIXED_GRID = "fixed_grid"
+NOISE_SAMPLERS = (NOISE_SAMPLER, FIXED_GRID)
 DEFAULT_TARGETS = "default"
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
@@ -83,6 +85,8 @@ class Noise:
     cutoff: float
     uniform_ratio: float
     grid_steps: int
+    shift: float = 1.0
+    sigmas: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -290,6 +294,12 @@ def _section(cls, rules, check=None):
     return read
 
 
+def _check_noise(values, key):
+    grid = values["sampler"] == FIXED_GRID
+    if grid != bool(values.get("sigmas")):
+        _fail(_join(key, "sigmas"), f"must be a list of sigmas with the {FIXED_GRID} sampler, and only with it")
+
+
 def _check_limits(values, key):
     if values["max_steps"] == 0 and values["max_hours"] == 0:
         _fail(_join(key, "max_steps"), "max_steps and max_hours cannot both be 0")
@@ -362,13 +372,16 @@ SECTIONS = {
     "noise": _section(
         Noise,
         {
-            "sampler": _exactly(NOISE_SAMPLER),
+            "sampler": _choice(NOISE_SAMPLERS),
             "logit_mean": _real(),
             "logit_std": _POSITIVE_REAL,
             "cutoff": _real(lambda number: 0 < number <= 1, "in (0, 1]"),
             "uniform_ratio": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
             "grid_steps": _POSITIVE_WHOLE,
+            "shift": _POSITIVE_REAL,
+            "sigmas": _list_of(_real(lambda number: 0 < number <= 1, "in (0, 1]")),
         },
+        _check_noise,
     ),
     "optimizer": _section(
         OptimizerConfig,

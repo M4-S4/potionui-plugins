@@ -254,6 +254,11 @@ REFUSALS = [
     pytest.param((("noise.uniform_ratio", 1.5),), "noise.uniform_ratio", id="uniform_ratio_above_one"),
     pytest.param((("noise.uniform_ratio", -0.1),), "noise.uniform_ratio", id="negative_uniform_ratio"),
     pytest.param((("noise.grid_steps", 0),), "noise.grid_steps", id="zero_grid_steps"),
+    pytest.param((("noise.shift", 0),), "noise.shift", id="zero_noise_shift"),
+    pytest.param((("noise.sampler", "fixed_grid"),), "noise.sigmas", id="fixed_grid_without_sigmas"),
+    pytest.param((("noise.sampler", "fixed_grid"), ("noise.sigmas", [0.5, 1.2])), "noise.sigmas", id="fixed_grid_sigma_above_one"),
+    pytest.param((("noise.sampler", "fixed_grid"), ("noise.sigmas", [0.5, 0])), "noise.sigmas", id="fixed_grid_sigma_zero"),
+    pytest.param((("noise.sigmas", [0.5]),), "noise.sigmas", id="sigmas_without_fixed_grid"),
     pytest.param((("optimizer.lr", 0),), "optimizer.lr", id="zero_learning_rate"),
     pytest.param((("optimizer.weight_decay", -1),), "optimizer.weight_decay", id="negative_weight_decay"),
     pytest.param((("optimizer.warmup_steps", -1),), "optimizer.warmup_steps", id="negative_warmup"),
@@ -274,6 +279,14 @@ REFUSALS = [
     pytest.param((("samples.seeds", [1, -2]),), "samples.seeds", id="negative_sample_seed"),
     pytest.param((("samples.seeds", [1]),), "samples.seeds", id="prompts_and_seeds_of_different_lengths"),
 ]
+
+
+def test_a_run_file_without_shift_or_sigmas_keeps_the_noise_it_had_and_a_fixed_grid_reads_its_sigmas(tmp_path):
+    plain = load_edited(tmp_path)
+    grid = load_edited(tmp_path, ("noise.sampler", "fixed_grid"), ("noise.sigmas", [1, 0.5]), ("noise.shift", 2))
+
+    assert (plain.noise.shift, plain.noise.sigmas) == (1.0, ())
+    assert (grid.noise.sampler, grid.noise.sigmas, grid.noise.shift) == ("fixed_grid", (1.0, 0.5), 2.0)
 
 
 @pytest.mark.parametrize(("edits", "key"), REFUSALS)
