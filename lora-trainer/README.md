@@ -72,6 +72,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - **Sample size.** Samples can be drawn at 512 or 768 px instead of the training size, about twice as fast at 768.
 - **Samples before training.** A checkbox, on by default, draws the samples of the base model before the first step.
 - **Lower memory peak.** The samples are decoded on the processor on a 12 GB card, which keeps the peak under the training one.
+
 ### What changed in 0.1.1
 
 - **Captions written faster.** On a 12 GB card the text encoder now writes the captions on the graphics card when at least 9 200 MiB are free, in under a second a caption instead of about 25 seconds on the processor.
