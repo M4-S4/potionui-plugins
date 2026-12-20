@@ -1,6 +1,6 @@
 id: "lora-trainer"
 name: "LoRA Trainer"
-version: "0.1.0"
+version: "0.1.1"
 description: "Train a LoRA of a person from your own images on this server, choose the best checkpoint from its samples and export it to the models"
 author: "M4-S4"
 license: "GPL-3.0"
