@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person from your own images on your PotionUI ser
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.1.1. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
+Version 0.2.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -66,6 +66,12 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Changes
 
+### What changed in 0.2.0
+
+- **Turbo samples.** A new sample profile draws each sample in 8 steps with a small speed LoRA made for the base model, added only while the samples are drawn. In a full run on a 12 GB card a sample took about 31 seconds instead of about 150, and the run ended 28 minutes sooner with the same best checkpoint. New run offers it once an administrator has added that file to the models; Faithful stays the default.
+- **Sample size.** Samples can be drawn at 512 or 768 px instead of the training size, about twice as fast at 768.
+- **Samples before training.** A checkbox, on by default, draws the samples of the base model before the first step.
+- **Lower memory peak.** The samples are decoded on the processor on a 12 GB card, which keeps the peak under the training one.
 ### What changed in 0.1.1
 
 - **Captions written faster.** On a 12 GB card the text encoder now writes the captions on the graphics card when at least 9 200 MiB are free, in under a second a caption instead of about 25 seconds on the processor.
