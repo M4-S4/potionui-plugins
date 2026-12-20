@@ -385,6 +385,7 @@ def test_an_engine_started_through_an_interpreter_stub_is_followed_adopted_and_k
 
     assert interpreter not in (None, engine.pid)
     assert events_of(run_dir)[0]["pid"] == interpreter
+    wait_until(lambda: read_state(run_dir))
     assert launcher.adopt(run_dir).pid == interpreter
     assert launcher.alive(engine)
     assert launcher.kill(engine)
