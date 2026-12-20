@@ -171,6 +171,18 @@ After an export, any checkpoint whose file is still there, the merged one includ
 
 **Clean up** deletes every checkpoint but the last exported one, the optimizer state, and the text and image caches of the run, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the list and can no longer be exported.
 
+## Assistant and MCP
+
+Three read-only tools let the assistant of PotionUI, and MCP clients with a key of the user, look at your training. They see what you see on the page: your own datasets and runs, every one for an administrator.
+
+| Tool | What it returns |
+|---|---|
+| `lora_trainer_datasets` | Your datasets: id, name, recipe, trigger word, class word. |
+| `lora_trainer_runs` | Your runs, newest first: state, step out of the total, place in the queue, model family, dataset. |
+| `lora_trainer_run` | One run by id: state, step, error if any, and its checkpoints with their identity score. |
+
+No tool starts, stops, exports or deletes anything.
+
 ## Files on the server
 
 Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.

@@ -28,6 +28,14 @@ sidebar:
     icon: "M12 3l8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 17l8 4 8-4"
     order: 80
 
+tools:
+  - class: "backend.tools:DatasetsTool"
+    mcp: true
+  - class: "backend.tools:RunsTool"
+    mcp: true
+  - class: "backend.tools:RunTool"
+    mcp: true
+
 hooks:
   backend:
     - hook: "plugin.lifecycle.boot"

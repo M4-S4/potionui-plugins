@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.features.generation.queue import GenerationQueue, QueuedGeneration
+from src.features.llm.tools.registry import ToolRegistry
 from src.features.models.attributes.seeding import BUILTIN_DEFINITIONS
 from src.features.plugins.records import Plugin
 from src.features.plugins.repository import PluginRepository
@@ -73,7 +74,8 @@ def server(tmp_path, monkeypatch):
         )
         mounter = PluginRouterMounter()
         mounter.attach(app)
-        registry = PluginRegistry(str(marketplace), str(local), router_mounter=mounter)
+        tools = ToolRegistry()
+        registry = PluginRegistry(str(marketplace), str(local), router_mounter=mounter, tool_registry=tools)
         monkeypatch.setattr(runtime_registries, "_global_plugin_registry", registry)
         manifest = registry.get_plugin(PLUGIN_ID)
         PluginRepository().create_plugin(Plugin(
@@ -83,7 +85,7 @@ def server(tmp_path, monkeypatch):
         enabled = registry.enable_plugin(PLUGIN_ID)
         registry.run_boot_hook(PLUGIN_ID)
         try:
-            yield SimpleNamespace(app=app, registry=registry, enabled=enabled, database=database, storage=tmp_path / "storage")
+            yield SimpleNamespace(app=app, registry=registry, enabled=enabled, database=database, storage=tmp_path / "storage", tools=tools)
         finally:
             registry.disable_plugin(PLUGIN_ID)
             forget_loaded_plugin()
@@ -101,6 +103,15 @@ def test_the_core_enables_the_plugin_from_its_manifest_without_an_error(server):
     assert server.enabled is True
     assert server.registry.get_plugin_state(PLUGIN_ID) == PluginState.ENABLED
     assert server.registry.get_plugin_error(PLUGIN_ID) is None
+
+
+def test_the_core_registers_the_read_tools_of_the_plugin_for_the_assistant_and_mcp_and_drops_them_on_disable(server):
+    names = ("lora_trainer_datasets", "lora_trainer_runs", "lora_trainer_run")
+    found = [server.tools.get(name) for name in names]
+
+    assert all(tool is not None and tool.mcp and tool.read_only for tool in found)
+    server.registry.disable_plugin(PLUGIN_ID)
+    assert [server.tools.get(name) for name in names] == [None, None, None]
 
 
 def test_the_boot_of_the_plugin_creates_its_tables_and_its_storage_folders(server):
