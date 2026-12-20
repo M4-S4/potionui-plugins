@@ -1,5 +1,5 @@
 <script>
-	import { boundNote, fitToSteps, qualityNote } from '../lib/newRun.js';
+	import { boundNote, extraSides, fitToSteps, isExtra, qualityNote, toggleExtra, withResolution } from '../lib/newRun.js';
 	import { FIELD, LABEL } from './field.js';
 
 	let { form = $bindable(), choices } = $props();
@@ -19,6 +19,13 @@
 		['scheduler', 'Scheduler']
 	];
 	const STEPS = 'max_steps';
+	const QUALITY_OPTIONS = [
+		['anchor_weight', 'Anchor weight', 'Keeps the changes of the LoRA small, so the person shows up less in images without the trigger word. 0 turns it off.'],
+		['rank_floor', 'Rank at high noise', 'Trains only this many ranks on the noisiest steps and every rank on the clearest ones, which can help with few images. 0 turns it off.'],
+		['face_weight', 'Weight outside the face', 'From 0 to 1. Below 1, the training cares less about what lies outside the face found on each image. 1 turns it off.'],
+		['preservation', 'Preservation weight', 'Keeps the images of the class word without the trigger word close to the base model. Each step takes about twice as long. 0 turns it off.']
+	];
+	const QUALITY_HELP = 'These options are off by default and not measured yet on real runs. Change one at a time to compare.';
 	const SIDE_HELP = 'The size of each sample image, apart from the training resolution. At 768x768 each image takes about half the time; the likeness scores stay close but are a little less sure.';
 
 	let lowered = $state([]);
@@ -46,7 +53,7 @@
 	{#each SELECTS as [name, label] (name)}
 		<label class={LABEL}>
 			{label}
-			<select class={FIELD} bind:value={form[name]}>
+			<select class={FIELD} bind:value={form[name]} onchange={name === 'resolution' ? () => (form = withResolution(form)) : undefined}>
 				{#each choices[name] as choice (choice)}
 					<option value={choice}>{choice}</option>
 				{/each}
@@ -89,6 +96,33 @@
 			<span class="text-xs text-fg-muted">Images smaller than the training resolution are enlarged to it. Larger images are always reduced to it.</span>
 		</span>
 	</label>
+	<fieldset class="flex flex-col gap-3 border-t border-line pt-3 sm:col-span-2 lg:col-span-4">
+		<legend class="text-sm font-semibold text-fg">Quality, experimental</legend>
+		<p class="text-xs text-fg-muted">{QUALITY_HELP}</p>
+		<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+			{#each QUALITY_OPTIONS as [name, label, help] (name)}
+				<div class="flex flex-col gap-1">
+					<label class={LABEL}>
+						{label}
+						<input class={FIELD} type="number" step="any" bind:value={form[name]} />
+					</label>
+					<span class="text-xs text-fg-muted">{help}</span>
+				</div>
+			{/each}
+		</div>
+		<div class="flex flex-col gap-1">
+			<span class={LABEL}>Also train at</span>
+			<div class="flex flex-wrap gap-4">
+				{#each extraSides(choices.resolution, form) as side (side)}
+					<label class="flex items-center gap-2 text-sm text-fg">
+						<input type="checkbox" checked={isExtra(form, side)} onchange={(event) => (form = toggleExtra(form, side, event.currentTarget.checked))} />
+						{side}x{side}
+					</label>
+				{/each}
+			</div>
+			<span class="text-xs text-fg-muted">Each image is also trained at the sizes ticked here. The cached images take more room on disk.</span>
+		</div>
+	</fieldset>
 	<label class="{LABEL} sm:col-span-2 lg:col-span-4">
 		Sample prompts, one per line
 		<textarea class="{FIELD} min-h-24 resize-y" bind:value={form.sample_prompts}></textarea>

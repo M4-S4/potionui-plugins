@@ -2,7 +2,8 @@ import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 
 const QUALITY = 'sample_quality';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts'];
+const EXTRA = 'extra_resolutions';
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', EXTRA];
 const PROMPTS = 'sample_prompts';
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
@@ -150,6 +151,23 @@ function timeLine(needs, steps, samplesSeconds) {
 
 const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
 const AT_MOST_STEPS = 'At most the number of steps.';
+
+export function extraSides(sides, form) {
+	return list(sides).filter((side) => side !== form?.resolution);
+}
+
+export function isExtra(form, side) {
+	return list(form?.[EXTRA]).includes(side);
+}
+
+export function toggleExtra(form, side, on) {
+	const kept = list(form[EXTRA]).filter((chosen) => chosen !== side);
+	return { ...form, [EXTRA]: on ? [...kept, side].sort((a, b) => b - a) : kept };
+}
+
+export function withResolution(form) {
+	return { ...form, [EXTRA]: list(form[EXTRA]).filter((side) => side !== form.resolution) };
+}
 
 export function fitToSteps(form) {
 	const steps = form.max_steps;
