@@ -382,6 +382,7 @@ def test_an_engine_started_through_an_interpreter_stub_is_followed_adopted_and_k
     engine = begin(reaper, run_dir)
     interpreter = interpreter_of(engine)
     children = recorded_children(run_dir)
+    wait_until(lambda: read_state(run_dir))
 
     assert interpreter not in (None, engine.pid)
     assert events_of(run_dir)[0]["pid"] == interpreter
