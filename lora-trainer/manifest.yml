@@ -35,6 +35,10 @@ tools:
     mcp: true
   - class: "backend.tools:RunTool"
     mcp: true
+  - class: "backend.tools:PlanTool"
+    mcp: true
+  - class: "backend.tools:StartTool"
+    mcp: true
 
 limit_kinds:
   - key: "lora-trainer.disk"

@@ -108,3 +108,37 @@ def test_a_planned_run_writes_a_config_the_real_engine_trains_from_to_the_end(wo
     assert importlib.import_module("engine.loop").main(run_dir) == 0
     assert (finished(run_dir)["status"], finished(run_dir)["step"]) == ("done", STEPS)
     assert not [event for event in events(run_dir) if event["type"] == "error"]
+
+
+def test_the_assistant_plans_a_run_with_a_token_and_starts_it_once_through_the_tools(world, plugin, server, catalogue, monkeypatch):
+    import json
+
+    from src.plugin_api import ToolContext
+
+    tools = importlib.import_module("backend.tools")
+    monkeypatch.setattr(tools, "_user", lambda user_id: world.owner if user_id == world.owner.id else None)
+    chosen, _files = catalogue
+    world.work.mkdir(exist_ok=True)
+    stored = [
+        asyncio.run(save_user_media(world.owner, noise_image(world.work / f"photo-{number}.png", number)))
+        for number in range(IMAGE_COUNT)
+    ]
+    dataset = plugin.datasets.create(world.owner, "Portraits", "character", "zxq", "woman")
+    for item in plugin.dataset_items.add(world.owner, dataset["id"], [entry["ref"] for entry in stored])["added"]:
+        plugin.dataset_items.set_caption(world.owner, item["id"], "looking at the camera")
+    context = ToolContext(user_id=world.owner.id)
+
+    planned = asyncio.run(tools.PlanTool().execute(context, dataset_id=dataset["id"], models=chosen, options=OPTIONS))
+    plan = json.loads(planned.data)
+    preview = asyncio.run(tools.StartTool().execute(context, launch_token=plan["launch_token"]))
+    queued_after_preview = server.runs.owned_by(world.owner.id)
+    started = asyncio.run(tools.StartTool().execute_confirmed(context, launch_token=plan["launch_token"]))
+    again = asyncio.run(tools.StartTool().execute_confirmed(context, launch_token=plan["launch_token"]))
+
+    assert planned.success and plan["can_launch"] is True
+    assert preview.success and preview.preview is not None and queued_after_preview == []
+    assert started.success, started.error
+    run = json.loads(started.data)
+    assert [found["id"] for found in server.runs.owned_by(world.owner.id)] == [run["id"]]
+    assert (run["state"], run["max_steps"], run["family"]) == (server.runs.QUEUED, STEPS, "moss_image")
+    assert not again.success and again.error.startswith("launch_token_invalid")

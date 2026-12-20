@@ -184,15 +184,17 @@ After an export, any checkpoint whose file is still there, the merged one includ
 
 ## Assistant and MCP
 
-Three read-only tools let the assistant of PotionUI, and MCP clients with a key of the user, look at your training. They see what you see on the page: your own datasets and runs, every one for an administrator.
+Five tools let the assistant of PotionUI, and MCP clients with a key of the user, look at your training and start a run. They see what you see on the page: your own datasets and runs, every one for an administrator.
 
 | Tool | What it returns |
 |---|---|
 | `lora_trainer_datasets` | Your datasets: id, name, recipe, trigger word, class word. |
 | `lora_trainer_runs` | Your runs, newest first: state, step out of the total, place in the queue, model family, dataset. |
 | `lora_trainer_run` | One run by id: state, step, error if any, and its checkpoints with their identity score. |
+| `lora_trainer_plan` | Runs the Check of a new run without starting it, from a dataset, the model ids of the base model files and optional run options. When the run can start, also returns a launch token, valid 10 minutes. |
+| `lora_trainer_start` | Starts the run a launch token stands for. The Check runs again first. A token works once, and only for the user who asked for it. In the assistant, you approve the start before it happens. |
 
-No tool starts, stops, exports or deletes anything.
+No tool stops, exports or deletes anything. Launch tokens live in the server's memory: a restart forgets them.
 
 ## Files on the server
 

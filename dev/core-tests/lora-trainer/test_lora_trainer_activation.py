@@ -106,13 +106,15 @@ def test_the_core_enables_the_plugin_from_its_manifest_without_an_error(server):
     assert server.registry.get_plugin_error(PLUGIN_ID) is None
 
 
-def test_the_core_registers_the_read_tools_of_the_plugin_for_the_assistant_and_mcp_and_drops_them_on_disable(server):
-    names = ("lora_trainer_datasets", "lora_trainer_runs", "lora_trainer_run")
+def test_the_core_registers_the_tools_of_the_plugin_for_the_assistant_and_mcp_and_drops_them_on_disable(server):
+    names = ("lora_trainer_datasets", "lora_trainer_runs", "lora_trainer_run", "lora_trainer_plan", "lora_trainer_start")
     found = [server.tools.get(name) for name in names]
 
-    assert all(tool is not None and tool.mcp and tool.read_only for tool in found)
+    assert all(tool is not None and tool.mcp for tool in found)
+    assert [tool.read_only for tool in found] == [True, True, True, True, False]
+    assert found[-1].approval_required({"launch_token": "t"})
     server.registry.disable_plugin(PLUGIN_ID)
-    assert [server.tools.get(name) for name in names] == [None, None, None]
+    assert [server.tools.get(name) for name in names] == [None] * len(names)
 
 
 def test_the_core_registers_the_limit_kinds_of_the_plugin_for_plans_measures_them_and_drops_them_on_disable(server):
