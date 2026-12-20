@@ -71,6 +71,7 @@ class Lora:
     rank: int
     alpha: float
     targets: str
+    anchor_weight: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -331,7 +332,10 @@ SECTIONS = {
             "upscale": _flag,
         },
     ),
-    "lora": _section(Lora, {"rank": _POSITIVE_WHOLE, "alpha": _POSITIVE_REAL, "targets": _exactly(DEFAULT_TARGETS)}),
+    "lora": _section(
+        Lora,
+        {"rank": _POSITIVE_WHOLE, "alpha": _POSITIVE_REAL, "targets": _exactly(DEFAULT_TARGETS), "anchor_weight": _NON_NEGATIVE_REAL},
+    ),
     "noise": _section(
         Noise,
         {

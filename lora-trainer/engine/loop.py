@@ -210,6 +210,7 @@ class Run:
         self.batches = ()
         self.position = 0
         self.loss_ema = None
+        self.lora_norm = None
         self.elapsed = 0.0
         self.session_steps = 0
         self.session_seconds = 0.0
@@ -527,10 +528,14 @@ class Run:
                 )
             (loss / accumulation).backward()
             losses.append(loss.item())
+        self.anchor()
         lr = self.optimizer.param_groups[0]["lr"]
         self.optimizer.step()
         self.scheduler.step()
         self.optimizer.zero_grad(set_to_none=True)
+        if self.config.lora.anchor_weight:
+            with torch.no_grad():
+                self.lora_norm = self.injection.squared_norm().sqrt().item()
         seconds = time.monotonic() - started
         self.step += 1
         self.loss_log.write([
@@ -542,6 +547,12 @@ class Run:
         self.session_steps += 1
         self.session_seconds += seconds
         return sum(losses) / len(losses), lr
+
+    def anchor(self):
+        weight = self.config.lora.anchor_weight
+        if not weight:
+            return
+        (weight * self.injection.squared_norm()).backward()
 
     def next_batch(self):
         if self.position >= len(self.batches):
@@ -597,9 +608,10 @@ class Run:
         vram, reserved = memory_peaks(self.device)
         vram, reserved = higher(vram, self.peaks[0]), higher(reserved, self.peaks[1])
         logger.info("step %d loss %.6f", self.step, loss)
+        norm = {} if self.lora_norm is None else {"lora_norm": self.lora_norm}
         self.events.emit(
             "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
-            it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None),
+            it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None), **norm,
         )
 
     def trainer_state(self):

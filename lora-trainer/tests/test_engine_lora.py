@@ -277,3 +277,39 @@ def test_inject_and_to_place_only_the_lora_parameters_on_the_requested_device():
     moved.to("meta")
     assert all(parameter.device.type == "meta" for parameter in moved.parameters())
     assert other.proj.base.weight.device.type == "cpu"
+
+
+def direct_squared_norm(wrapper):
+    return sum(((SCALE * pair.up.weight @ pair.down.weight) ** 2).sum() for pair in pairs_of(wrapper))
+
+
+def test_the_squared_norm_of_a_wrapper_is_the_squared_frobenius_norm_of_its_scaled_delta_matrix():
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        with torch.no_grad():
+            torch.testing.assert_close(wrapper.squared_norm(), direct_squared_norm(wrapper))
+
+
+def test_a_fresh_injection_has_a_zero_norm_and_its_norm_after_training_sums_every_wrapper():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    assert injection.squared_norm().item() == 0.0
+    wrappers = [toy.attention["qkv"], toy.proj, toy.layers[1]]
+    for seed, wrapper in enumerate(wrappers, 3):
+        fill_up(wrapper, seed)
+    with torch.no_grad():
+        torch.testing.assert_close(injection.squared_norm(), sum(direct_squared_norm(wrapper) for wrapper in wrappers))
+
+
+def test_the_gradient_of_the_norm_pulls_every_trained_matrix_toward_a_smaller_delta():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for seed, wrapper in enumerate([toy.attention["qkv"], toy.proj, toy.layers[1]], 3):
+        fill_up(wrapper, seed)
+    before = injection.squared_norm().item()
+    injection.squared_norm().backward()
+    with torch.no_grad():
+        for parameter in injection.parameters():
+            assert parameter.grad is not None
+            parameter -= 1e-3 * parameter.grad
+    assert injection.squared_norm().item() < before

@@ -30,6 +30,10 @@ class LoraPair(nn.Module):
         return self.up(self.down(x))
 
 
+def _squared_product_norm(up, down):
+    return ((up.T @ up) * (down @ down.T)).sum()
+
+
 class _LoraWrapper(nn.Module):
     def __init__(self, base, rank, alpha):
         super().__init__()
@@ -41,6 +45,9 @@ class _LoraWrapper(nn.Module):
         output = self.base(x)
         delta = self.delta(x.to(LORA_DTYPE))
         return output + (self.scale * delta).to(output.dtype)
+
+    def squared_norm(self):
+        return sum(_squared_product_norm(pair.up.weight, pair.down.weight) for pair in self.pairs()) * self.scale**2
 
 
 class LoraLinear(_LoraWrapper):
@@ -132,6 +139,9 @@ class Injection:
 
     def parameters(self):
         return [parameter for _stem, pair, _alpha in self._slots() for parameter in (pair.down.weight, pair.up.weight)]
+
+    def squared_norm(self):
+        return sum(wrapper.squared_norm() for _target, _original, wrapper in self._entries)
 
     def state_dict(self):
         state = {}

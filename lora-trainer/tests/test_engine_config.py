@@ -117,6 +117,7 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.samples.speed_lora is None
     assert config.memory_preset.text_encoder_gpu_min_free_mib is None
     assert config.cache_dir is None
+    assert config.lora.anchor_weight == 0.0
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
@@ -125,8 +126,9 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
-        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2),
     )
+    assert config.lora.anchor_weight == 2.0
     assert config.samples.speed_lora == SpeedLora(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
     assert (config.samples.profile, config.samples.at_start, config.samples.side) == ("fast", False, 768)
     assert config.cache_dir == "/data/cache"
@@ -226,6 +228,8 @@ REFUSALS = [
     pytest.param((("buckets.step", 40),), "buckets.step", id="step_not_a_multiple_of_16"),
     pytest.param((("lora.rank", 0),), "lora.rank", id="zero_rank"),
     pytest.param((("lora.alpha", 0),), "lora.alpha", id="zero_alpha"),
+    pytest.param((("lora.anchor_weight", -0.5),), "lora.anchor_weight", id="negative_anchor_weight"),
+    pytest.param((("lora.anchor_weight", True),), "lora.anchor_weight", id="bool_anchor_weight"),
     pytest.param((("noise.logit_std", 0),), "noise.logit_std", id="zero_logit_std"),
     pytest.param((("noise.logit_mean", float("nan")),), "noise.logit_mean", id="nan_logit_mean"),
     pytest.param((("noise.cutoff", 0),), "noise.cutoff", id="zero_cutoff"),
