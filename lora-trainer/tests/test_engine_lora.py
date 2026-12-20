@@ -355,3 +355,25 @@ def test_limiting_the_rank_of_an_injection_reaches_every_wrapper_and_none_clears
         injection.limit_rank(None)
         assert all(wrapper.mask is None for wrapper in wrappers)
         torch.testing.assert_close(toy(x), full)
+
+
+def test_a_disabled_injection_gives_the_base_output_and_is_enabled_again_after_the_block_even_on_error():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for seed, wrapper in enumerate([toy.attention["qkv"], toy.proj, toy.layers[1]], 3):
+        fill_up(wrapper, seed)
+    x = make_input()
+    with torch.no_grad():
+        trained = toy(x)
+        injection.remove()
+        base = toy(x)
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for seed, wrapper in enumerate([toy.attention["qkv"], toy.proj, toy.layers[1]], 3):
+        fill_up(wrapper, seed)
+    with torch.no_grad(), pytest.raises(RuntimeError):
+        with injection.disabled():
+            torch.testing.assert_close(toy(x), base, rtol=0, atol=0)
+            raise RuntimeError("inside")
+    with torch.no_grad():
+        torch.testing.assert_close(toy(x), trained, rtol=0, atol=0)

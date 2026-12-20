@@ -1,3 +1,4 @@
+import contextlib
 import math
 from dataclasses import dataclass
 
@@ -46,12 +47,15 @@ class _LoraWrapper(nn.Module):
         self.alpha = float(alpha)
         self.scale = self.alpha / rank
         self.mask = None
+        self.enabled = True
 
     def masked(self, hidden):
         return hidden if self.mask is None else hidden * self.mask
 
     def forward(self, x):
         output = self.base(x)
+        if not self.enabled:
+            return output
         delta = self.delta(x.to(LORA_DTYPE))
         return output + (self.scale * delta).to(output.dtype)
 
@@ -151,6 +155,17 @@ class Injection:
 
     def squared_norm(self):
         return sum(wrapper.squared_norm() for _target, _original, wrapper in self._entries)
+
+    @contextlib.contextmanager
+    def disabled(self):
+        wrappers = [wrapper for _target, _original, wrapper in self._entries]
+        for wrapper in wrappers:
+            wrapper.enabled = False
+        try:
+            yield
+        finally:
+            for wrapper in wrappers:
+                wrapper.enabled = True
 
     def limit_rank(self, mask):
         for _target, _original, wrapper in self._entries:

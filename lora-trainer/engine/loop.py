@@ -212,6 +212,8 @@ class Run:
         self.position = 0
         self.loss_ema = None
         self.lora_norm = None
+        self.pending = None
+        self.preservation_losses = []
         self.elapsed = 0.0
         self.session_steps = 0
         self.session_seconds = 0.0
@@ -363,6 +365,8 @@ class Run:
         self.enter("caching_text")
         config, adapter = self.config, self.adapter
         captions = [text for item in self.items for text in (item.caption, *item.variants)]
+        if config.training.preservation:
+            captions += [self.class_text(text) for text in captions]
         texts = dict.fromkeys(captions + [UNCONDITIONAL] + list(config.samples.prompts))
         store = TensorCache(self.cache_root / TEXT_KIND)
         keys = {
@@ -531,6 +535,7 @@ class Run:
                     {"step": self.step + 1},
                 )
             (loss / accumulation).backward()
+            self.preserve(accumulation)
             self.injection.limit_rank(None)
             losses.append(loss.item())
         self.anchor()
@@ -552,6 +557,23 @@ class Run:
         self.session_steps += 1
         self.session_seconds += seconds
         return sum(losses) / len(losses), lr
+
+    def preserve(self, accumulation):
+        weight = self.config.training.preservation
+        if not weight:
+            return
+        x, sigma, texts = self.pending
+        self.pending = None
+        cond = self.conditioning([self.class_text(text) for text in texts])
+        with torch.no_grad(), self.injection.disabled():
+            target = self.adapter.forward(self.module, x, sigma, cond).float()
+        prediction = self.adapter.forward(self.module, x, sigma, cond).float()
+        loss = torch.nn.functional.mse_loss(prediction, target)
+        (weight * loss / accumulation).backward()
+        self.preservation_losses.append(loss.item())
+
+    def class_text(self, text):
+        return text.removeprefix(f"{self.config.dataset.trigger} ")
 
     def anchor(self):
         weight = self.config.lora.anchor_weight
@@ -576,12 +598,13 @@ class Run:
         noise = torch.randn(latents.shape, generator=self.generators["noise"])
         sigma = adapter.sample_sigmas(count, self.generators["sigma"], config.noise)
         texts = [UNCONDITIONAL if drop else self.caption_of(self.items[position]) for position, drop in zip(batch, dropped)]
-        x = adapter.noisy_input(latents, noise, sigma)
+        x = adapter.noisy_input(latents, noise, sigma).to(self.device, self.dtype)
+        sigma_on_device = sigma.to(self.device, self.dtype)
         if config.lora.rank_by_sigma is not None:
             self.injection.limit_rank(rank_mask(sigma.mean(), config.lora.rank, config.lora.rank_by_sigma))
-        prediction = adapter.forward(
-            self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
-        )
+        prediction = adapter.forward(self.module, x, sigma_on_device, self.conditioning(texts))
+        if config.training.preservation:
+            self.pending = (x, sigma_on_device, texts)
         target = adapter.target(latents, noise).to(self.device)
         errors = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none")
         losses = self.weighted(errors, batch, flipped)
@@ -627,6 +650,9 @@ class Run:
         vram, reserved = higher(vram, self.peaks[0]), higher(reserved, self.peaks[1])
         logger.info("step %d loss %.6f", self.step, loss)
         norm = {} if self.lora_norm is None else {"lora_norm": self.lora_norm}
+        if self.preservation_losses:
+            norm["preservation_loss"] = sum(self.preservation_losses) / len(self.preservation_losses)
+            self.preservation_losses = []
         self.events.emit(
             "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
             it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None), **norm,

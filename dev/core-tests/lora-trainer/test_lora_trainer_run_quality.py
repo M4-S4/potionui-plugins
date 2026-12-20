@@ -165,3 +165,42 @@ def test_an_extra_area_caches_the_latents_at_both_sizes_and_trains_on_both(make_
     sizes = {tuple(load_file(path)["latents"].shape[-2:]) for path in cache_files(run_dir, "latents")}
     assert len(sizes) == 3
     assert shapes == sizes
+
+
+def test_a_preservation_weight_of_zero_trains_the_same_weights_as_a_run_file_without_it(make_run):
+    _plain_dir, plain = trained(make_run, "plain")
+    zero_dir, zero = trained(make_run, "zero", training__preservation=0.0)
+    assert same(plain, zero)
+    assert all("preservation_loss" not in event for event in progress(zero_dir))
+
+
+def test_preservation_compares_the_lora_with_the_base_on_the_caption_without_the_trigger(make_run, monkeypatch):
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    lora = importlib.import_module("engine.lora")
+    forward = type(adapter).forward
+    passes = []
+
+    def recording(self, module, x, sigma, cond):
+        wrappers = [wrapper for wrapper in module.modules() if isinstance(wrapper, lora._LoraWrapper)]
+        passes.append((tuple(cond.mask.sum(1).tolist()), all(wrapper.enabled for wrapper in wrappers), torch.is_grad_enabled()))
+        return forward(self, module, x, sigma, cond)
+
+    monkeypatch.setattr(type(adapter), "forward", recording)
+    run_dir, kept = trained(make_run, "kept", training__preservation=1.0, dataset__caption_dropout=0.0)
+    trained_passes = [entry for entry in passes if entry[2] and entry[1]]
+    base_passes = [entry for entry in passes if not entry[1]]
+    assert len(base_passes) == len(trained_passes) // 2 == STEPS * 2
+    assert all(not grad for _lengths, _enabled, grad in base_passes)
+    for main, base, with_lora in zip(trained_passes[0::2], base_passes, trained_passes[1::2]):
+        assert base[0] == with_lora[0]
+        assert all(short < long for short, long in zip(base[0], main[0]))
+    losses = [event["preservation_loss"] for event in progress(run_dir)]
+    assert len(losses) == STEPS and losses[0] == 0.0 and losses[-1] > 0.0
+    _plain_dir, plain = trained(make_run, "plain", dataset__caption_dropout=0.0)
+    assert not same(kept, plain)
+
+
+def test_preservation_pulls_the_lora_output_on_class_captions_back_toward_the_base(make_run):
+    _plain_dir, plain = trained(make_run, "plain", dataset__caption_dropout=0.0)
+    _kept_dir, kept = trained(make_run, "kept", dataset__caption_dropout=0.0, training__preservation=50.0)
+    assert delta_norm(kept) < delta_norm(plain)
