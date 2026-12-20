@@ -354,6 +354,17 @@ def test_the_autoencoder_computes_in_float32_on_a_machine_without_a_graphics_car
     assert {parameter.dtype for parameter in loaded.module.parameters()} == {dtype}
 
 
+def test_widening_the_autoencoder_makes_it_compute_in_float32_and_decode_the_same_picture(engine, vae_file, monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    loaded = io().load_vae(vae_file)
+    latents = torch.randn((1, 128, 2, 2), generator=torch.Generator().manual_seed(3))
+    narrow = io().decode(loaded, latents)
+    assert io().widen(loaded) is loaded
+    assert loaded.compute_dtype == torch.float32
+    assert {parameter.dtype for parameter in loaded.module.parameters()} == {torch.float32}
+    torch.testing.assert_close(io().decode(loaded, latents), narrow, atol=0.05, rtol=0)
+
+
 def test_load_vae_refuses_an_autoencoder_of_another_family(engine, vae_file, core_returns):
     core_returns(SimpleNamespace(module=SimpleNamespace(vae_type="flux_ae", encode=never_called, decode=never_called), compute_dtype=torch.bfloat16))
     errors = importlib.import_module("engine.errors")

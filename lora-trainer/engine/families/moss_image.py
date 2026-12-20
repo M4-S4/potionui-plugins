@@ -156,6 +156,11 @@ class MossImageAdapter(FamilyAdapter):
 
         return moss_image_io.load_denoiser(path)
 
+    def widen(self, vae):
+        from . import moss_image_io
+
+        return moss_image_io.widen(vae)
+
     def move(self, component, device):
         from . import moss_image_io
 

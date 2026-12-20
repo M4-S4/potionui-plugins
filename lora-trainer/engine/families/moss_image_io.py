@@ -212,9 +212,14 @@ def load_vae(path):
             {"file": name, "vae_type": kind},
         )
     if not torch.cuda.is_available():
-        module.float()
-        loaded.compute_dtype = torch.float32
+        widen(loaded)
     return loaded
+
+
+def widen(vae):
+    vae.module.float()
+    vae.compute_dtype = torch.float32
+    return vae
 
 
 def move(component, device):

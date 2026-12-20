@@ -14,7 +14,7 @@ REQUIRED_ATTRIBUTES = (
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
     "check_contract", "blocks", "lora_targets", "sample_sigmas", "noisy_input", "target", "forward", "sample",
-    "export_metadata", "move", "latent_shape", "layout",
+    "export_metadata", "move", "widen", "latent_shape", "layout",
 )
 
 SAMPLE_SETTINGS = ("steps", "cfg", "shift")
@@ -120,6 +120,9 @@ class FamilyAdapter:
         raise NotImplementedError
 
     def move(self, component, device):
+        raise NotImplementedError
+
+    def widen(self, vae):
         raise NotImplementedError
 
     def latent_shape(self, module, batch, height, width):

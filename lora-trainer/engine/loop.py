@@ -620,6 +620,8 @@ class Run:
             self.encode_prompt(prompt)
             jobs = [(self.free_label(directory), prompt, samples.seeds[0], {PROMPT: prompt})]
         self.load_vae()
+        if self.config.memory_preset.decode_on_cpu:
+            self.vae = self.adapter.widen(self.vae)
         release(self.device)
         uncond = self.conditioning([UNCONDITIONAL])
         self.count(0, len(jobs))

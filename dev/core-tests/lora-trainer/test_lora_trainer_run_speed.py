@@ -182,3 +182,19 @@ def test_samples_before_training_kept_draw_step_zero(make_run):
     run_dir = make_run(**SAMPLED)
     assert run(run_dir) == 0
     assert {event["step"] for event in of_type(events(run_dir), "sample")} == {0, STEPS}
+
+
+@pytest.mark.parametrize("on_processor, widened", [(True, 2), (False, 0)])
+def test_the_autoencoder_is_widened_to_float32_before_each_pass_only_when_it_decodes_on_the_processor(make_run, monkeypatch, on_processor, widened):
+    adapter = type(importlib.import_module("engine.families").get("moss_image"))
+    calls = []
+    widen = adapter.widen
+
+    def spy(self, vae):
+        calls.append(vae)
+        return widen(self, vae)
+
+    monkeypatch.setattr(adapter, "widen", spy)
+    run_dir = make_run(memory_preset__decode_on_cpu=on_processor, **SAMPLED)
+    assert run(run_dir) == 0
+    assert len(calls) == widened
