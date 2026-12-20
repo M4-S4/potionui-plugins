@@ -168,6 +168,9 @@ test('identity scores that could not be computed are told plainly', () => {
 
 	assert.equal(scoreNote({ identity_available: true }), '');
 	for (const available of [false, undefined, 'true', 1]) assert.equal(scoreNote({ identity_available: available }), missing, String(available));
+	assert.equal(scoreNote({ identity_available: false, likeness: 'face' }), missing);
+	assert.equal(scoreNote({ identity_available: false, likeness: 'image' }), 'The server has no image embedder, so no likeness score was computed.');
+	assert.equal(scoreNote({ identity_available: true, likeness: 'image' }), '');
 });
 
 test('a LoRA never tried offers a short test generation', () => {

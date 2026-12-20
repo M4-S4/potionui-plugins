@@ -4,11 +4,14 @@ import statistics
 from types import SimpleNamespace
 
 from . import dataset_versions, monitor, run_config, runs
+from .recipes import FACE, RECIPES
 
 SCORE = "score"
 PRIOR_SPREAD = 0.044
 MEASURED_SPREAD_FROM = 5
 CONFIDENCE = 1.96
+FACE_MODELS = ("face_detector", "face_embedder")
+IMAGE_MODELS = ("image_embedder",)
 
 
 def _engine():
@@ -41,14 +44,36 @@ def _vectors(images, detect_faces, embed_faces):
     return [None if face is None else next(vectors) for face in largest]
 
 
-def _reference(run, detect_faces, embed_faces):
+def face_vectors(detect_faces, embed_faces):
+    return lambda images: _vectors(images, detect_faces, embed_faces)
+
+
+def image_vectors(embed_images):
+    return lambda images: list(embed_images(images)) if images else []
+
+
+def _manifest(run):
     folder = run_config.version_folder(run["dataset_version_id"])
-    manifest = json.loads((folder / dataset_versions.MANIFEST_FILE).read_text(encoding="utf-8"))
+    return folder, json.loads((folder / dataset_versions.MANIFEST_FILE).read_text(encoding="utf-8"))
+
+
+def recipe_of(run):
+    return RECIPES[_manifest(run)[1]["recipe"]]
+
+
+def _reference(run, vectors):
+    folder, manifest = _manifest(run)
     images = [folder / item["file"] for item in manifest["items"]]
-    found = [vector for vector in _vectors(images, detect_faces, embed_faces) if vector]
+    found = [vector for vector in vectors(images) if vector]
     if not found:
         return None
     return _unit([sum(column) / len(found) for column in zip(*found)])
+
+
+def scorer(run, media):
+    if recipe_of(run).likeness == FACE:
+        return FACE_MODELS, face_vectors(media.detect_faces, media.embed_faces)
+    return IMAGE_MODELS, image_vectors(media.embed_images)
 
 
 def stem(row):
@@ -93,16 +118,16 @@ def scored_samples(run, row):
     return [{**sample, SCORE: stored.get(sample["path"])} for sample in samples(run, row)]
 
 
-def score(run_id, detect_faces, embed_faces):
+def score(run_id, vectors):
     run = runs.find(run_id)
     pending = [row for row in runs.checkpoints_of(run_id) if row["samples"] is None]
     if not pending:
         return runs.checkpoints_of(run_id)
-    reference = _reference(run, detect_faces, embed_faces)
+    reference = _reference(run, vectors)
     listed = {row["id"]: samples(run, row) for row in pending}
     files = [sample["path"] for row in pending for sample in listed[row["id"]]] if reference is not None else []
     folder = monitor.folder(run_id)
-    found = dict(zip(files, _vectors([folder / path for path in files], detect_faces, embed_faces)))
+    found = dict(zip(files, vectors([folder / path for path in files])))
     for row in pending:
         scored = [{**sample, SCORE: _cosine(found.get(sample["path"]), reference)} for sample in listed[row["id"]]]
         runs.score_checkpoint(row["id"], scored, _mean(sample[SCORE] for sample in scored))

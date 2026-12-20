@@ -13,6 +13,7 @@ const NAME_ERROR = `Give the model a name of 1 to ${NAME_LIMIT} letters, digits,
 const IN_LIBRARY = 'The LoRA is now in the model library of the app, for the owner of this run.';
 const TAG_BY_HAND = 'Tag its base model by hand in the model library, so the app stops warning that the LoRA has no base model.';
 const NO_FACE_MODELS = 'The server has no face models, so no identity score was computed.';
+const NO_IMAGE_EMBEDDER = 'The server has no image embedder, so no likeness score was computed.';
 const START_TEST = 'Test the LoRA with a short generation';
 const TEST = 'Test';
 const EXPORT_AND_TEST = 'Export and test';
@@ -305,7 +306,8 @@ export function exportNotes(exported) {
 }
 
 export function scoreNote(data) {
-	return data.identity_available === true ? '' : NO_FACE_MODELS;
+	if (data.identity_available === true) return '';
+	return data.likeness === 'image' ? NO_IMAGE_EMBEDDER : NO_FACE_MODELS;
 }
 
 export function loadTestState(loadTest) {

@@ -56,7 +56,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Limits worth knowing
 
-- One recipe in this version: a person (character), trained on MOSS-Image. No style or object recipe yet.
+- Three recipes, trained on MOSS-Image: a person (character), a style and an object. Style and Object use the training settings of Character and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
 - Only the int8 base model can be trained on 12 GB. The bf16 base model is refused.
 - A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
 - The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.

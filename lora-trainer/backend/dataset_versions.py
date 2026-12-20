@@ -12,7 +12,7 @@ from src.plugin_api import generate_ulid
 
 from . import dataset_items, datasets, paths
 from .errors import Invalid
-from .recipes import RECIPES
+from .recipes import FACE as FACE_LIKENESS, RECIPES
 
 SCHEMA = 1
 CAPTIONS_FILE = "captions.json"
@@ -185,7 +185,8 @@ def freeze(user, dataset_id, style=dataset_items.PROSE):
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=target.parent))
     try:
         entries = [{**entry, "caption": dataset_items.caption_for(entry["item"], style)} for entry in _copy(user, items, staging)]
-        _add_faces(entries, staging, RECIPES[dataset["recipe"]])
+        if RECIPES[dataset["recipe"]].likeness == FACE_LIKENESS:
+            _add_faces(entries, staging, RECIPES[dataset["recipe"]])
         fingerprint = _fingerprint(dataset, entries, style)
         existing = _existing(dataset_id, fingerprint)
         if existing is not None:

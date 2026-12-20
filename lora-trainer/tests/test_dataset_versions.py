@@ -400,3 +400,16 @@ def test_a_version_for_another_style_carries_the_captions_of_that_style_and_its_
     assert read_json(tagged, "manifest.json")["caption_style"] == "tags"
     assert "caption_style" not in read_json(prose, "manifest.json")
     assert freeze(dataset)["id"] == prose["id"]
+
+
+@pytest.mark.parametrize("recipe", ["style", "object"])
+def test_a_dataset_whose_recipe_is_not_about_a_face_is_frozen_without_looking_for_faces(trainers, library, monkeypatch, recipe):
+    styled = datasets.create(make_user(OWNER), f"Set {recipe}", recipe, "zxq", "painting")
+    fill(styled, library, ("a.png", "PNG", (255, 0, 0)), ("b.png", "PNG", GREEN))
+    calls = detector(monkeypatch, {0: [face(1, 1, 2, 2)]})
+
+    version = freeze(styled)
+
+    assert calls == []
+    assert all("face" not in entry for entry in read_json(version, "captions.json")["items"])
+    assert read_json(version, "manifest.json")["recipe"] == recipe

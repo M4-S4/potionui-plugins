@@ -3,7 +3,7 @@
 	import Notice from './Notice.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
 	import { createDataset } from '../lib/client.js';
-	import { RECIPES, datasetFields, emptyForm, formErrors } from '../lib/datasetForm.js';
+	import { RECIPES, datasetFields, emptyForm, formErrors, recipeOf } from '../lib/datasetForm.js';
 
 	let { api, onCreated, onCancel } = $props();
 
@@ -13,6 +13,7 @@
 	let refusal = $state('');
 
 	const errors = $derived(tried ? formErrors(form) : {});
+	const recipe = $derived(recipeOf(form.recipe));
 
 	async function submit(event) {
 		event.preventDefault();
@@ -52,13 +53,13 @@
 		<label class={LABEL}>
 			Class word
 			<input class={FIELD} bind:value={form.class_word} />
-			<span class="text-xs text-fg-subtle">What the subject is, such as woman, man or dog.</span>
+			<span class="text-xs text-fg-subtle">{recipe.classHint}</span>
 			{#if errors.class_word}<span class={FIELD_ERROR}>{errors.class_word}</span>{/if}
 		</label>
 	</div>
 	<label class="flex items-start gap-2 text-sm text-fg">
 		<input type="checkbox" class="mt-0.5" bind:checked={form.consent} />
-		<span>The person shown in the images I will add agreed to have a LoRA trained on their likeness.</span>
+		<span>{recipe.consent}</span>
 	</label>
 	{#if errors.consent}<span class={FIELD_ERROR}>{errors.consent}</span>{/if}
 	{#if refusal}<Notice tone="danger" text={refusal} />{/if}

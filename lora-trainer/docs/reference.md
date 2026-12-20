@@ -37,10 +37,10 @@ Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not tr
 | Field | Rule |
 |---|---|
 | Name | 1 to 80 characters, unique among your datasets. |
-| Recipe | Character, the only recipe in this version. |
+| Recipe | Character (a person), Style or Object. The recipe sets the instruction given to the language model that writes the captions, the sample prompts and how the likeness is scored; the training settings are those of Character for all three. |
 | Trigger word | 2 to 32 letters, digits, underscores or hyphens: the made-up word that calls the person in a prompt. |
 | Class word | One line of 1 to 40 characters, such as `woman`, `man` or `person`. |
-| Consent | A box to tick: the person shown in the images agreed to have a LoRA trained on their likeness. The page does not create a dataset without it. |
+| Consent | A box to tick. Character: the person shown in the images agreed to have a LoRA trained on their likeness. Style and Object: you may use the images to train a LoRA on them. The page does not create a dataset without it. |
 | Images | 200 at most, PNG, JPEG or WebP, from your Library, your History or your Kits, or uploaded from your computer into your Library. |
 | Caption | 2000 characters at most, plus up to three variants of the same length. |
 
@@ -68,7 +68,7 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | Low resolution | Warning | An image with less than 9/10 of the area of the training size. It trains at a lower resolution, or is enlarged when **Upscale small images** is on. |
 | Blurry image | Warning | The sharpness of the image (variance of the Laplacian) is under 100. |
 | Near-duplicate images | Warning | Two images whose embeddings are 95 % alike or more. Needs an image embedder among the models of the server, else a warning says they were not looked for. |
-| No face | Warning | No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
+| No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
 | Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file. |
 | Not enough disk space | Blocking | Less free disk than the run needs. |
@@ -167,7 +167,7 @@ The Run screen shows the stages with their progress and the time left, the step,
 
 ## The result
 
-When training ends, the Result screen lists one row per checkpoint with all its samples. An export card at the top, which stays in view on a wide screen, names the picked checkpoint and holds the export name, **Export**, **Test**, the last test and **Clean up**. Below it, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. The score compares the faces of the samples to the faces of the dataset and gives each checkpoint a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
+When training ends, the Result screen lists one row per checkpoint with all its samples. An export card at the top, which stays in view on a wide screen, names the picked checkpoint and holds the export name, **Export**, **Test**, the last test and **Clean up**. Below it, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style or Object run, it compares each whole sample image to the images of the dataset with the image embedder of the server. Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
 
 Each score comes with a margin of error, shown as `± 0.06` and as a light band on its bar: two rows whose bands overlap cannot be told apart. With the 2 samples of a run the margin comes from a measured spread of the score between images; from 5 images on, it comes from the images of that checkpoint. **Refine +8**, on a row, draws 8 more images of that checkpoint, with the prompts of the run and new seeds, and scores them: the score becomes the mean of all its images and the margin narrows. Refine it again for 8 more. It uses the graphics card like **Draw samples** below, and needs the checkpoint to have samples first. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It can be exported like the others.
 
@@ -207,7 +207,8 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 
 ## Limits
 
-- One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
+- The Style and Object recipes have not been measured on a real run yet: their training settings are those of Character, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
+- One model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
 - Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.

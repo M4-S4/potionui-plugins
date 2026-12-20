@@ -15,8 +15,8 @@ router = APIRouter()
 RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
 CHECKPOINT_FIELDS = ("id", "step", "identity_score")
 EXPORTABLE = "exportable"
-FACE_MODELS = ("face_detector", "face_embedder")
 PNG = "image/png"
+LIKENESS = "likeness"
 MERGED_STEPS = "merged_steps"
 FINISHED_SHOWN = 5
 
@@ -62,11 +62,13 @@ def scored(user, run_id):
 
     result(user, run_id)
     merge.ensure(run_id)
-    available = all(getattr(media, name)()["available"] for name in FACE_MODELS)
+    run = runs.find(run_id)
+    models, vectors = identity.scorer(run, media)
+    available = all(getattr(media, name)()["available"] for name in models)
     if available:
         with gpu_guard.own():
-            identity.score(run_id, media.detect_faces, media.embed_faces)
-    return {**result(user, run_id), "identity_available": available}
+            identity.score(run_id, vectors)
+    return {**result(user, run_id), "identity_available": available, LIKENESS: identity.recipe_of(run).likeness}
 
 
 def exported(user, run_id, choice):
