@@ -8,8 +8,8 @@ from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
 REQUIRED_ATTRIBUTES = (
-    "family", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
-    "resolutions", "precision", "memory_presets", "load_test",
+    "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
+    "resolutions", "precision", "formats", "memory_presets", "load_test",
 )
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
@@ -59,6 +59,7 @@ class LoadTestRecipe:
 
 class FamilyAdapter:
     family: str
+    label: str
     adapter_version: str
     validated_core_versions: tuple
     footprint: Footprint
@@ -67,6 +68,7 @@ class FamilyAdapter:
     bucket_step: int
     resolutions: tuple
     precision: str
+    formats: tuple
     memory_presets: tuple
     load_test: LoadTestRecipe
     preset_fields: dict = {}
@@ -189,6 +191,19 @@ def _speed_lora(speed):
 
 def sample_settings(profile):
     return {name: profile[name] for name in SAMPLE_SETTINGS}
+
+
+def adapter_for(config):
+    adapter = get(config.family)
+    found = config.weights.denoiser.format
+    if found not in adapter.formats:
+        raise EngineError(
+            "config",
+            f"weights.denoiser.format: {found!r} is not a format of the family {config.family}, "
+            f"which reads {', '.join(adapter.formats)}",
+            {"key": "weights.denoiser.format"},
+        )
+    return adapter
 
 
 def get(family):

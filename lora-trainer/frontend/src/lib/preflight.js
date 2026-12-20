@@ -14,9 +14,10 @@ export function modelChoices(data) {
 	return models.filter((model) => filled(model?.id)).map((model) => ({ id: model.id, label: filled(model.filename) ? model.filename : model.id }));
 }
 
-export function planOf(chosen) {
+export function planOf(chosen, family = null) {
 	if (!MODEL_ROLES.every(({ role }) => filled(chosen[role]))) return null;
-	return { models: Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]])) };
+	const models = Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]]));
+	return filled(family) ? { family, models } : { models };
 }
 
 const CAPTION_CODES = ['empty_caption', 'trigger_in_caption'];

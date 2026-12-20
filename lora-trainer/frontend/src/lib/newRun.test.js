@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, familyLabel, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -36,7 +36,7 @@ const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25,
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const FAST_NOTE = 'With 25 steps instead of 50, expect each image in about half the time, with less detail. This comes from the step count, not from a measured run.';
 const NEEDS = { vram_mib: 11000, ram_gb: 24, text_encoder_on_cpu: true, card_gb: 12, steps_per_second: 0.2, pixels: 1048576 };
-const NOTHING = { models: [], choices: { resolution: [], scheduler: [], sample_side: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
+const NOTHING = { family: null, families: [], models: [], choices: { resolution: [], scheduler: [], sample_side: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
 
 test('base models keep the order and names of the core, only those the server offers, with their memory profile and needs', () => {
 	const core = [
@@ -46,9 +46,10 @@ test('base models keep the order and names of the core, only those the server of
 	];
 	const data = {
 		family: 'moss_image',
+		families: [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin' }, { label: 'nameless' }, null],
 		models: [
-			{ model_id: 'm3', format: 'bf16', memory_preset: null, needs: null },
-			{ model_id: 'm1', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
+			{ model_id: 'm3', family: 'moss_image', format: 'bf16', memory_preset: null, needs: null },
+			{ model_id: 'm1', family: 'moss_image', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
 		],
 		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_side: [768, 1024], sample_quality: ['faithful', 'fast'] },
 		sample_profiles: PROFILES,
@@ -57,9 +58,11 @@ test('base models keep the order and names of the core, only those the server of
 	};
 
 	assert.deepEqual(readBaseModels(core, data), {
+		family: 'moss_image',
+		families: [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'twin' }],
 		models: [
-			{ id: 'm1', label: 'moss-int8.safetensors', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
-			{ id: 'm3', label: 'moss-bf16.safetensors', preset: null, needs: null, reason: NO_PRESET }
+			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
+			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', preset: null, needs: null, reason: NO_PRESET }
 		],
 		choices: {
 			resolution: [512, 768, 1024],
@@ -172,7 +175,7 @@ test('a base model answer that cannot be read offers nothing', () => {
 		NOTHING
 	);
 	assert.deepEqual(readBaseModels(core, { companions: { vae: { files: ['ae.safetensors', 3, ''], recommended_ids: [null, 'v1'] } } }).companions.vae, { files: ['ae.safetensors'], recommended: ['v1'] });
-	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', preset: null, needs: null, reason: NO_PRESET }]);
+	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, preset: null, needs: null, reason: NO_PRESET }]);
 });
 
 test('the recommended encoders come first, in the order of the core, and are marked', () => {
@@ -352,7 +355,7 @@ test('a launch refused by the checks shows the blocking findings it lists, any o
 test('a saved check comes back on the same dataset, models and options, with its findings', () => {
 	const items = [{ id: 'a', state: 'active', caption: 'ann woman' }];
 	const data = { ...ANSWER, findings: [{ code: 'no_face', severity: 'warning', message: 'No face', item_id: 'a', detail: {} }] };
-	const saved = checkRecord(PLAN.models, data, checked(PLAN, data, items));
+	const saved = checkRecord(PLAN, data, checked(PLAN, data, items));
 	const restored = restoreCheck(saved, items);
 
 	assert.deepEqual(restored.chosen, PLAN.models);
@@ -361,9 +364,32 @@ test('a saved check comes back on the same dataset, models and options, with its
 	assert.deepEqual(restored.report.images.map((image) => [image.itemId, image.position]), [['a', 1]]);
 });
 
+test('a check of a plan with a model family sends the family, goes stale when the family changes and comes back with it', () => {
+	const items = [{ id: 'a', state: 'active', caption: 'ann woman' }];
+	const twin = { family: 'twin', models: PLAN.models };
+	const check = checked(twin, ANSWER, items);
+	const restored = restoreCheck(checkRecord(twin, ANSWER, check), items);
+
+	assert.equal(launchBody('d1', check).family, 'twin');
+	assert.equal(isStale(check, { ...twin, family: 'moss_image' }, check.form, items), true);
+	assert.equal(isStale(check, twin, check.form, items), false);
+	assert.equal(restored.family, 'twin');
+	assert.equal(launchReady(restored.check, twin, restored.check.form, items), true);
+	assert.equal(restoreCheck(checkRecord(PLAN, ANSWER, checked(PLAN, ANSWER, items)), items).family, null);
+	assert.equal('family' in launchBody('d1', checked(PLAN, ANSWER)), false);
+});
+
+test('the family of the base model is named only when the server trains more than one', () => {
+	const families = [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'Twin' }];
+
+	assert.equal(familyLabel(families, 'twin'), 'Twin');
+	assert.equal(familyLabel(families, 'other'), '');
+	assert.equal(familyLabel(families.slice(0, 1), 'moss_image'), '');
+});
+
 test('a saved check is dropped once an image, a caption or the check itself changed, or when it cannot be read', () => {
 	const items = [{ id: 'a', state: 'active', caption: 'ann woman' }];
-	const saved = checkRecord(PLAN.models, ANSWER, checked(PLAN, ANSWER, items));
+	const saved = checkRecord(PLAN, ANSWER, checked(PLAN, ANSWER, items));
 	const record = JSON.parse(saved);
 
 	assert.equal(restoreCheck(saved, [{ ...items[0], caption: 'ann woman, smiling' }]), null);

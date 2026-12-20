@@ -215,7 +215,6 @@ REFUSALS = [
     pytest.param((("weights.vae.sha256", "abc"),), "weights.vae.sha256", id="short_sha256"),
     pytest.param((("weights.vae.sha256", "A" * 64),), "weights.vae.sha256", id="uppercase_sha256"),
     pytest.param((("weights.vae.sha256", "g" * 64),), "weights.vae.sha256", id="non_hex_sha256"),
-    pytest.param((("weights.denoiser.format", "fp8"),), "weights.denoiser.format", id="unknown_denoiser_format"),
     pytest.param((("optimizer.name", "sgd"),), "optimizer.name", id="unknown_optimizer"),
     pytest.param((("optimizer.scheduler", "linear"),), "optimizer.scheduler", id="unknown_scheduler"),
     pytest.param((("lora.targets", "attention"),), "lora.targets", id="unknown_targets"),

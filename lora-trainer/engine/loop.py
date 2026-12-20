@@ -19,7 +19,7 @@ from .cache import TensorCache, fingerprint
 from .config import COMPILE_BLOCKS, load_config
 from .data import epoch_batches, face_weights, load_pixels, read_dataset
 from .errors import EngineError, classify
-from .families import Conditioning, get
+from .families import Conditioning, adapter_for
 from .lora import inject, rank_mask
 from .protocol import (
     CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
@@ -265,7 +265,7 @@ class Run:
 
     def execute(self):
         config = self.config = load_config(self.run_dir / CONFIG_FILE)
-        self.adapter = get(config.family)
+        self.adapter = adapter_for(config)
         if config.memory_preset.offloaded_blocks > 0:
             raise EngineError(
                 "config",
@@ -785,7 +785,7 @@ class Render(Run):
 
     def execute(self):
         config = self.config = load_config(self.run_dir / CONFIG_FILE)
-        self.adapter = get(config.family)
+        self.adapter = adapter_for(config)
         self.adapter.accepts(config.weights.denoiser.path)
         lora_state = checkpoint.load_lora(self.checkpoint_dir)
         self.step = checkpoint.steps_of(self.checkpoint_dir)[-1]

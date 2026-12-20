@@ -17,6 +17,7 @@
 		choiceLabel,
 		companionChoices,
 		companionNote,
+		familyLabel,
 		isStale,
 		launchBody,
 		launchReady,
@@ -52,6 +53,9 @@
 	let optionChoices = $state.raw(readBaseModels([], null).choices);
 	let companions = $state.raw(readBaseModels([], null).companions);
 	let freeVramMib = $state(null);
+	let family = $state(null);
+	let families = $state.raw([]);
+	let lists = [];
 	let chosen = $state(Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, ''])));
 	let form = $state(null);
 	let check = $state.raw(null);
@@ -61,8 +65,9 @@
 	let busy = $state(false);
 	let kept = $state(false);
 
-	const plan = $derived(planOf(chosen));
 	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
+	const plan = $derived(planOf(chosen, base?.family ?? family));
+	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
 	const quality = $derived(optionChoices.sample_quality.find((offered) => offered.value === form?.sample_quality) ?? null);
 	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps, sampleSeconds(form, quality?.measure)));
 	const stale = $derived(isStale(check, plan, form, items));
@@ -70,34 +75,55 @@
 
 	onMount(load);
 
+	$effect(() => {
+		const wanted = base?.family;
+		if (wanted && family && wanted !== family) switchFamily(wanted);
+	});
+
 	async function load() {
-		const [found, listed, ...lists] = await Promise.all([
+		const [found, itemList, ...listed] = await Promise.all([
 			getDataset(api, datasetId),
 			listItems(api, datasetId),
 			...MODEL_ROLES.map(({ type }) => listModels(api, type, admin))
 		]);
-		const refused = [found, listed, ...lists].find((result) => !result.ok);
+		const refused = [found, itemList, ...listed].find((result) => !result.ok);
 		loadError = refused?.error.message ?? '';
 		if (refused) return;
 		dataset = found.data;
-		items = listed.data ?? [];
-		const listedChoices = lists.map((result) => modelChoices(result.data));
-		const ids = (index) => listedChoices[index].map((choice) => choice.id);
-		const offered = await findBaseModels(api, ids(0), Object.fromEntries(COMPANION_ROLES.map(({ role }, index) => [`${role}_ids`, ids(index + 1)])));
-		if (!offered.ok) refusal = offered.error.message;
-		const read = readBaseModels(listedChoices[0], offered.ok ? offered.data : null);
-		optionChoices = read.choices;
-		companions = read.companions;
-		freeVramMib = read.freeVramMib;
-		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? companionChoices(listedChoices[index], read.companions[role]) : read.models]));
+		items = itemList.data ?? [];
+		lists = listed.map((result) => modelChoices(result.data));
+		await offer(null);
 		for (const { role } of COMPANION_ROLES) {
 			if (!chosen[role]) chosen[role] = preselected(choices[role]);
 		}
-		restore();
+		await restore();
 	}
 
-	function restore() {
+	async function offer(asked) {
+		const ids = (index) => lists[index].map((choice) => choice.id);
+		const compared = Object.fromEntries(COMPANION_ROLES.map(({ role }, index) => [`${role}_ids`, ids(index + 1)]));
+		const offered = await findBaseModels(api, ids(0), asked ? { ...compared, family: asked } : compared);
+		if (!offered.ok) refusal = offered.error.message;
+		const read = readBaseModels(lists[0], offered.ok ? offered.data : null);
+		optionChoices = read.choices;
+		companions = read.companions;
+		freeVramMib = read.freeVramMib;
+		family = read.family;
+		families = read.families;
+		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? companionChoices(lists[index], read.companions[role]) : read.models]));
+	}
+
+	async function switchFamily(wanted) {
+		await offer(wanted);
+		for (const { role } of COMPANION_ROLES) chosen[role] = preselected(choices[role]);
+		form = null;
+		check = null;
+		report = null;
+	}
+
+	async function restore() {
 		const restored = restoreCheck(savedChecks.read(storage(), datasetId), items);
+		if (restored?.family && restored.family !== family) await offer(restored.family);
 		if (!restored || !MODEL_ROLES.every(({ role }) => choices[role]?.some((choice) => choice.id === restored.chosen[role]))) return;
 		Object.assign(chosen, restored.chosen);
 		check = restored.check;
@@ -157,7 +183,7 @@
 		check = checked(asked, result.data, items);
 		form = check.form;
 		report = groupFindings(result.data, items);
-		savedChecks.write(storage(), datasetId, checkRecord(asked.models, result.data, check));
+		savedChecks.write(storage(), datasetId, checkRecord(asked, result.data, check));
 	}
 
 	async function launch() {
@@ -205,6 +231,9 @@
 					</label>
 				{/each}
 			</div>
+			{#if shownFamily}
+				<p class="text-sm text-fg-muted">Model family: <span class="text-fg">{shownFamily}</span></p>
+			{/if}
 			{#if base?.preset}
 				<div class="flex flex-col gap-1 rounded-md bg-surface-2 p-3">
 					<h3 class="text-sm font-semibold text-fg">What this run needs</h3>

@@ -26,6 +26,12 @@ test('a plan names one model for each role, and none until all three are chosen'
 	assert.equal(planOf({ denoiser: 'd', text_encoder: 't' }), null);
 });
 
+test('a plan names the model family when one is known', () => {
+	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: 'v' }, 'twin'), { family: 'twin', models: { denoiser: 'd', text_encoder: 't', vae: 'v' } });
+	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: 'v' }, ''), { models: { denoiser: 'd', text_encoder: 't', vae: 'v' } });
+	assert.equal(planOf({ denoiser: 'd', text_encoder: '', vae: 'v' }, 'twin'), null);
+});
+
 test('the findings split into global ones and one entry per image, blocking ones first, then by position', () => {
 	const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 	const result = {

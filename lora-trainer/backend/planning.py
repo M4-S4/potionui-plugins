@@ -40,13 +40,27 @@ def _scratch():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def _family(request, known):
+def _family(request, known, fallback=None):
     family = request.get(FAMILY)
-    if family is None and len(known) == 1:
-        family = known[0]
+    if family is None:
+        family = known[0] if len(known) == 1 else fallback
     if family not in known:
         raise Invalid("invalid_family", f"The model family must be one of {', '.join(known)}.")
     return family
+
+
+def _reads(adapter, path):
+    try:
+        return adapter.layout(path)
+    except Exception:
+        return None
+
+
+def _family_of(engine, path):
+    for family in engine.families.FAMILIES:
+        if _reads(engine.families.get(family), path) is not None:
+            return family
+    return engine.families.FAMILIES[0]
 
 
 def _copies(user, items, folder):
@@ -80,10 +94,10 @@ def _plan(user, app, dataset_id, request):
     dataset = datasets.own(user, dataset_id)
     engine = _engine()
     recipe = RECIPES[dataset["recipe"]]
-    family = _family(request, engine.families.FAMILIES)
+    found = weights.resolve(user, request.get("models"))
+    family = _family(request, engine.families.FAMILIES, _family_of(engine, found[weights.DENOISER]["path"]))
     adapter = engine.families.get(family)
     options = run_config.settle(recipe, adapter, dataset, request.get("options"))
-    found = weights.resolve(user, request.get("models"))
     layouts = []
     findings = [
         *checks.check_core(compat.core_version(app), settings.force_unvalidated_core()),
@@ -125,29 +139,37 @@ def _needs(preset):
     }
 
 
+def _offered(engine, user, model_ids):
+    adapters = [engine.families.get(family) for family in engine.families.FAMILIES]
+    for model_id, path in weights.denoisers(user, model_ids):
+        read = next(((adapter, layout) for adapter in adapters if (layout := _reads(adapter, path)) is not None), None)
+        if read is not None:
+            yield model_id, *read
+
+
+def _model(model_id, adapter, layout):
+    preset = next((preset for preset in adapter.memory_presets if preset[run_config.FORMAT] == layout.format), None)
+    return {
+        "model_id": model_id,
+        FAMILY: adapter.family,
+        run_config.FORMAT: layout.format,
+        "memory_preset": preset and preset["id"],
+        "needs": preset and _needs(preset),
+    }
+
+
 def base_models(user, request) -> dict:
     if not access.can_train(user):
         raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
     engine = _engine()
-    family = _family(request, engine.families.FAMILIES)
+    offered = [_model(*found) for found in _offered(engine, user, request["model_ids"])]
+    known = engine.families.FAMILIES
+    family = _family(request, known, offered[0][FAMILY] if offered else known[0])
     adapter = engine.families.get(family)
-    presets = {preset[run_config.FORMAT]: preset for preset in adapter.memory_presets}
-    offered = []
-    for model_id, path in weights.denoisers(user, request["model_ids"]):
-        try:
-            layout = adapter.layout(path)
-        except Exception:
-            continue
-        preset = presets.get(layout.format)
-        offered.append({
-            "model_id": model_id,
-            run_config.FORMAT: layout.format,
-            "memory_preset": preset and preset["id"],
-            "needs": preset and _needs(preset),
-        })
     asked = {role: request.get(f"{role}_ids") or [] for role in adapter.preset_fields}
     return {
         FAMILY: family,
+        "families": [{"id": name, "label": engine.families.get(name).label} for name in known],
         "models": offered,
         "choices": run_config.choices(adapter),
         "sample_profiles": run_config.profiles(adapter),

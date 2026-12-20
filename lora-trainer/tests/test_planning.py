@@ -10,7 +10,9 @@ from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
 from backend.recipes import CHARACTER
 from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
-from engine.families import get
+from engine import families
+from engine.families import Layout, get
+from engine.families.moss_image import MossImageAdapter
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
@@ -374,8 +376,8 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
 
     assert found["family"] == "moss_image"
     assert found["models"] == [
-        {"model_id": "bf16", "format": "bf16", "memory_preset": None, "needs": None},
-        {"model_id": MODELS["denoiser"], "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
+        {"model_id": "bf16", "family": "moss_image", "format": "bf16", "memory_preset": None, "needs": None},
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
     ]
 
 
@@ -449,3 +451,90 @@ def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unkn
 
     assert refused(Forbidden, base_models, world, asked, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
     assert refused(Invalid, base_models, world, asked, family="sdxl").code == "invalid_family"
+
+
+TWIN_BYTES = b"twin weights"
+TWIN_PROFILES = {"only": {"steps": 8, "cfg": 1.0, "shift": 3.0}}
+
+
+class TwinAdapter(MossImageAdapter):
+    family = "twin"
+    label = "Twin"
+    sample_profiles = TWIN_PROFILES
+    resolutions = (512,)
+    formats = ("twin_format",)
+    memory_presets = ({**MossImageAdapter.memory_presets[0], "id": "twin-12gb", "format": "twin_format"},)
+    preset_fields = {}
+
+    def layout(self, path):
+        if path.read_bytes() != TWIN_BYTES:
+            raise ValueError("not a twin file")
+        return Layout("twin_format", ())
+
+
+def twin_file(path):
+    path.write_bytes(TWIN_BYTES)
+
+
+@pytest.fixture
+def twin(world, monkeypatch):
+    monkeypatch.setattr(families, "FAMILIES", ("moss_image", "twin"))
+    monkeypatch.setitem(families._INSTANCES, "twin", TwinAdapter())
+    world.catalogue.add("twin-dit", "diffusion_model", "4" * 64, build=twin_file, visible_to=(OWNER,))
+    return world
+
+
+def test_with_two_families_the_base_models_are_the_files_of_either_each_named_with_the_family_that_reads_it(twin):
+    found = base_models(twin, ["twin-dit", "other", MODELS["denoiser"]])
+
+    assert [(model["model_id"], model["family"], model["memory_preset"]) for model in found["models"]] == [
+        ("twin-dit", "twin", "twin-12gb"), (MODELS["denoiser"], "moss_image", "moss-int8-12gb"),
+    ]
+    assert found["families"] == [{"id": "moss_image", "label": "MOSS-Image"}, {"id": "twin", "label": "Twin"}]
+
+
+def test_with_two_families_and_none_asked_the_options_are_those_of_the_family_of_the_first_base_model_offered(twin):
+    assert base_models(twin, ["twin-dit", MODELS["denoiser"]])["family"] == "twin"
+    assert base_models(twin, [MODELS["denoiser"], "twin-dit"])["family"] == "moss_image"
+    assert base_models(twin, [])["family"] == "moss_image"
+
+
+def test_with_two_families_the_family_asked_gives_its_own_options_profiles_and_companions(twin):
+    found = base_models(twin, [MODELS["denoiser"]], family="twin", text_encoder_ids=[MODELS["text_encoder"]])
+
+    assert found["family"] == "twin"
+    assert found["choices"]["resolution"] == [512]
+    assert found["sample_profiles"] == TWIN_PROFILES
+    assert found["companions"] == {}
+    assert found["models"][0]["family"] == "moss_image"
+
+
+def test_with_two_families_a_run_asked_without_a_family_is_planned_for_the_family_that_reads_its_base_model(twin, monkeypatch):
+    monkeypatch.setitem(compat.VALIDATED_CORE_VERSIONS, "twin", (VALIDATED,))
+    twin.fill()
+    asked = {"models": {**MODELS, "denoiser": "twin-dit"}}
+
+    report = preflight(twin, request=asked)
+
+    assert report["can_launch"], report["findings"]
+    assert report["options"]["resolution"] == 512
+    assert create(twin, request=asked)["config"]["family"] == "twin"
+
+
+def test_with_two_families_a_base_model_no_family_reads_is_a_blocking_finding_and_not_a_request_error(twin):
+    twin.catalogue.add("junk", "diffusion_model", "5" * 64, visible_to=(OWNER,))
+    twin.fill()
+
+    report = preflight(twin, request={"models": {**MODELS, "denoiser": "junk"}})
+
+    assert not report["can_launch"]
+    assert "weights_refused" in [finding["code"] for finding in report["findings"]]
+
+
+def test_with_two_families_a_base_model_of_another_family_than_the_one_asked_is_a_blocking_finding(twin):
+    twin.fill()
+
+    report = preflight(twin, request={"models": {**MODELS, "denoiser": "twin-dit"}, "family": "moss_image"})
+
+    assert not report["can_launch"]
+    assert "weights_refused" in [finding["code"] for finding in report["findings"]]

@@ -81,6 +81,7 @@ def load_test_form(denoiser, text_encoder, vae, lora):
 @register
 class MossImageAdapter(FamilyAdapter):
     family = "moss_image"
+    label = "MOSS-Image"
     adapter_version = "1"
     validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
@@ -114,6 +115,7 @@ class MossImageAdapter(FamilyAdapter):
     bucket_step = 64
     resolutions = (512, 768, 1024)
     precision = BF16
+    formats = (INT8_CONVROT, BF16)
     memory_presets = (
         {
             "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,

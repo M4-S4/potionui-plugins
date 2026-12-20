@@ -17,7 +17,6 @@ CONSTANT = "constant"
 ALL_BLOCKS = "all"
 NOISE_SAMPLER = "truncated_logit_normal"
 DEFAULT_TARGETS = "default"
-DENOISER_FORMATS = (INT8_CONVROT, BF16)
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
@@ -323,7 +322,7 @@ _NON_NEGATIVE_WHOLE = _whole(_NON_NEGATIVE, ">= 0")
 
 _DENOISER = _section(
     DenoiserWeights,
-    {"model_id": _text, "sha256": _sha256, "format": _choice(DENOISER_FORMATS), "path": _absolute_path},
+    {"model_id": _text, "sha256": _sha256, "format": _text, "path": _absolute_path},
 )
 _COMPONENT = _section(ComponentWeights, {"model_id": _text, "sha256": _sha256, "path": _absolute_path})
 

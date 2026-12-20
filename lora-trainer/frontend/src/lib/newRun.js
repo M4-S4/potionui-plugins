@@ -85,11 +85,14 @@ export function readBaseModels(choices, data) {
 	const models = choices
 		.filter((choice) => offered.has(choice.id))
 		.map((choice) => {
-			const { memory_preset: preset, needs } = offered.get(choice.id);
+			const { memory_preset: preset, needs, family } = offered.get(choice.id);
 			const known = isObject(needs) ? needs : null;
-			return filled(preset) ? { ...choice, preset, needs: known, reason: '' } : { ...choice, preset: null, needs: known, reason: NO_PRESET };
+			const read = { ...choice, family: filled(family) ? family : null };
+			return filled(preset) ? { ...read, preset, needs: known, reason: '' } : { ...read, preset: null, needs: known, reason: NO_PRESET };
 		});
 	return {
+		family: filled(data?.family) ? data.family : null,
+		families: list(data?.families).filter((entry) => filled(entry?.id)).map(({ id, label }) => ({ id, label: filled(label) ? label : id })),
 		models,
 		choices: { ...Object.fromEntries(CHOICES.map((name) => [name, list(data?.choices?.[name])])), [QUALITY]: qualities(data) },
 		companions: Object.fromEntries(COMPANIONS.map((role) => [role, companionOf(data?.companions?.[role])])),
@@ -211,7 +214,7 @@ export function optionsOf(form) {
 }
 
 function keyOf(plan, form, items) {
-	return JSON.stringify([plan?.models, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
+	return JSON.stringify([plan?.family ?? null, plan?.models, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
 }
 
 function diskOf(data) {
@@ -226,7 +229,7 @@ export function checked(plan, data, items = []) {
 		form,
 		key: keyOf(plan, form, items),
 		canLaunch: data?.can_launch === true && form !== null,
-		request: { models: plan.models, options: data?.options },
+		request: { ...(plan.family ? { family: plan.family } : {}), models: plan.models, options: data?.options },
 		disk: diskOf(data)
 	};
 }
@@ -255,18 +258,22 @@ function parsed(text) {
 	}
 }
 
-export function checkRecord(chosen, data, check) {
-	return JSON.stringify({ chosen, data, key: check.key });
+export function checkRecord(plan, data, check) {
+	return JSON.stringify({ chosen: plan.models, family: plan.family ?? null, data, key: check.key });
 }
 
 export function restoreCheck(text, items) {
 	const record = parsed(text);
 	if (!isObject(record) || !isObject(record.chosen)) return null;
-	const plan = planOf(record.chosen);
+	const plan = planOf(record.chosen, record.family);
 	if (!plan) return null;
 	const check = checked(plan, record.data, items);
 	if (check.key !== record.key) return null;
-	return { chosen: plan.models, check, report: groupFindings(record.data, items) };
+	return { chosen: plan.models, family: plan.family ?? null, check, report: groupFindings(record.data, items) };
+}
+
+export function familyLabel(families, family) {
+	return families.length > 1 ? (families.find((entry) => entry.id === family)?.label ?? '') : '';
 }
 
 const CHECK_PREFIX = 'lora-trainer:check:';
