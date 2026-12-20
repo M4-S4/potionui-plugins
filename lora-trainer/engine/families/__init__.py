@@ -7,6 +7,7 @@ from torch import Tensor
 from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
+ENGINE_FAMILIES = (*FAMILIES, "flux2_klein")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test",
@@ -207,11 +208,12 @@ def adapter_for(config):
 
 
 def get(family):
-    if family not in FAMILIES:
+    known = (*FAMILIES, *(name for name in ENGINE_FAMILIES if name not in FAMILIES))
+    if family not in known:
         raise EngineError(
             "config",
-            f"unknown model family {family!r}, known families: {', '.join(FAMILIES)}",
-            {"family": family, "known": list(FAMILIES)},
+            f"unknown model family {family!r}, known families: {', '.join(known)}",
+            {"family": family, "known": list(known)},
         )
     if family not in _INSTANCES:
         importlib.import_module(f"{__name__}.{family}")
