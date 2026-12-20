@@ -266,10 +266,10 @@ class Run:
     def execute(self):
         config = self.config = load_config(self.run_dir / CONFIG_FILE)
         self.adapter = adapter_for(config)
-        if config.memory_preset.offloaded_blocks > 0:
+        if config.memory_preset.offloaded_blocks and config.memory_preset.compile == COMPILE_BLOCKS:
             raise EngineError(
                 "config",
-                "memory_preset.offloaded_blocks: block offloading is not available yet, it must be 0",
+                "memory_preset.offloaded_blocks: offloaded blocks cannot be compiled, set compile to off",
                 {"key": "memory_preset.offloaded_blocks"},
             )
         self.items = read_dataset(config.dataset, config.buckets)
@@ -436,12 +436,14 @@ class Run:
         preset = config.memory_preset
         blocks = adapter.blocks(module)
         self.blocks = tuple(blocks)
-        if preset.unchecked_blocks > len(blocks):
-            raise EngineError(
-                "config",
-                f"memory_preset.unchecked_blocks: {preset.unchecked_blocks} is more than the {len(blocks)} blocks of the model",
-                {"key": "memory_preset.unchecked_blocks", "blocks": len(blocks)},
-            )
+        for key in ("unchecked_blocks", "offloaded_blocks"):
+            if getattr(preset, key) > len(blocks):
+                raise EngineError(
+                    "config",
+                    f"memory_preset.{key}: {getattr(preset, key)} is more than the {len(blocks)} blocks of the model",
+                    {"key": f"memory_preset.{key}", "blocks": len(blocks)},
+                )
+        self.offload(blocks)
         if preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
             memory.enable_checkpointing(blocks, preset.unchecked_blocks)
         if preset.compile == COMPILE_BLOCKS:
@@ -456,6 +458,13 @@ class Run:
             self.apply_learning_rate()
             self.resumed = None
         self.module = module
+
+    def offload(self, blocks):
+        count = self.config.memory_preset.offloaded_blocks
+        if count:
+            memory.offload_blocks(blocks, count, self.device)
+            release(self.device)
+            logger.info("%d blocks offloaded to the processor", count)
 
     def compile(self, blocks):
         reason = compile_ready(self.device)
@@ -809,6 +818,7 @@ class Render(Run):
         self.injection.load_state_dict(lora_state)
         self.module = module
         self.blocks = tuple(adapter.blocks(module))
+        self.offload(adapter.blocks(module))
 
 
 def class_text(text, trigger):

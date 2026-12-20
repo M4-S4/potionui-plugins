@@ -125,12 +125,33 @@ def test_the_unchecked_blocks_reach_the_checkpointing_of_the_model_blocks(make_r
     assert calls == [(DEPTH, 1)]
 
 
-def test_more_unchecked_blocks_than_the_model_has_fail_the_run_as_a_config_error(make_run):
-    run_dir = make_run(memory_preset__unchecked_blocks=DEPTH + 1, training__max_steps=1)
+@pytest.mark.parametrize("key", ["unchecked_blocks", "offloaded_blocks"])
+def test_more_unchecked_or_offloaded_blocks_than_the_model_has_fail_the_run_as_a_config_error(make_run, key):
+    run_dir = make_run(**{f"memory_preset__{key}": DEPTH + 1, "training__max_steps": 1})
     assert run(run_dir) == 1
     error = of_type(events(run_dir), "error")[-1]
     assert error["class"] == "config"
-    assert "unchecked_blocks" in error["message"]
+    assert key in error["message"]
+
+
+def test_offloaded_blocks_train_to_the_same_weights_and_draw_the_same_samples_as_plain_ones(make_run, monkeypatch):
+    staged = []
+
+    def stage(home):
+        staged.append(home.shape)
+        return home.clone()
+
+    monkeypatch.setattr(memory(), "offload_blocks", functools.partial(memory().offload_blocks, stage=stage))
+    plain = make_run("plain", **SAMPLED)
+    offloaded = make_run("offloaded", memory_preset__offloaded_blocks=DEPTH, **SAMPLED)
+    assert run(plain) == 0
+    assert run(offloaded) == 0
+    assert staged
+    for name, tensor in lora_weights(plain, STEPS).items():
+        torch.testing.assert_close(lora_weights(offloaded, STEPS)[name], tensor, atol=1e-6, rtol=0)
+    plain_pixels, offloaded_pixels = sample_pixels(plain), sample_pixels(offloaded)
+    assert plain_pixels and plain_pixels.keys() == offloaded_pixels.keys()
+    assert all(torch.equal(plain_pixels[name], offloaded_pixels[name]) for name in plain_pixels)
 
 
 def test_compiling_on_the_processor_is_skipped_with_a_warning_and_the_run_trains_as_without_it(make_run):
