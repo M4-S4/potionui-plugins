@@ -1,5 +1,6 @@
 import functools
 import importlib
+import shutil
 
 import pytest
 import torch
@@ -170,6 +171,18 @@ def test_without_triton_the_compile_check_names_it(engine, monkeypatch):
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
     assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_TRITON
     assert loop().compile_ready(PROCESSOR) == loop().NOT_ON_CARD
+
+
+def test_without_a_c_compiler_the_compile_check_names_it(engine, monkeypatch):
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    monkeypatch.delenv("CC", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_C_COMPILER
+    monkeypatch.setenv("CC", "/opt/cc")
+    assert loop().compile_ready(GRAPHICS_CARD) is None
+    monkeypatch.delenv("CC")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/gcc" if name == "gcc" else None)
+    assert loop().compile_ready(GRAPHICS_CARD) is None
 
 
 def test_samples_before_training_left_out_start_the_samples_at_the_first_interval(make_run):

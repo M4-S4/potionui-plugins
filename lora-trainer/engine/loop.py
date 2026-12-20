@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import logging
 import os
+import shutil
 import threading
 import time
 from dataclasses import replace
@@ -58,6 +59,8 @@ PERIODS_REFUSED = "the new periods were refused: checkpoints need a whole number
 TRITON = "triton"
 NOT_ON_CARD = "the run is not on a graphics card"
 NO_TRITON = "Triton is not installed"
+NO_C_COMPILER = "no C compiler is installed"
+C_COMPILERS = ("clang", "gcc")
 COMPILE_SKIPPED = "the blocks are not compiled: {reason}; the run goes on without compilation"
 COMPILE_FAILED = "the compiled blocks failed at the first step ({error}); the run goes on without compilation"
 
@@ -120,6 +123,8 @@ def compile_ready(device):
         return NOT_ON_CARD
     if importlib.util.find_spec(TRITON) is None:
         return NO_TRITON
+    if not os.environ.get("CC") and not any(shutil.which(name) for name in C_COMPILERS):
+        return NO_C_COMPILER
     return None
 
 
