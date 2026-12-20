@@ -156,7 +156,7 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 ## Limits
 
 - One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
-- Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher passes its tests, but no training was played; there, if a process started by the engine outlives a forced stop, it can stay behind.
+- Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, if a process started by the engine outlives a forced stop, it can stay behind.
 - The text encoder runs on the processor during training to keep the graphics memory for the model: preparing the captions takes about 25 seconds a caption the first time, then the training cache serves them.
 - Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
