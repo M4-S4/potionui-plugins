@@ -73,8 +73,8 @@
         "plugin_api": null
       },
       "release": {
-        "archive": null,
-        "sha256": null
+        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/lora-trainer-v0.2.0/lora-trainer-0.2.0.zip",
+        "sha256": "a6a87802d03f18b34d903f1ad98f0f0ca9fb7a7a10a3da5f166744ba9ec2c61d"
       }
     }
   ]
