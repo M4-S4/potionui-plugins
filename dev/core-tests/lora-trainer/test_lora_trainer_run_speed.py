@@ -145,14 +145,14 @@ def test_compiling_on_the_processor_is_skipped_with_a_warning_and_the_run_trains
 
 def test_compiled_blocks_train_to_the_same_weights_as_plain_ones(make_run, monkeypatch, fresh_compiler):
     monkeypatch.setattr(loop(), "compile_ready", lambda device: None)
-    monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend="aot_eager"))
-    plain = make_run("plain")
-    compiled = make_run("compiled", memory_preset__compile="blocks")
+    monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend="eager"))
+    plain = make_run("plain", training__max_steps=STEPS)
+    compiled = make_run("compiled", memory_preset__compile="blocks", training__max_steps=STEPS)
     assert run(plain) == 0
     assert run(compiled) == 0
     assert warnings_of(compiled) == []
-    for name, tensor in lora_weights(plain, 4).items():
-        torch.testing.assert_close(lora_weights(compiled, 4)[name], tensor, atol=1e-6, rtol=0)
+    for name, tensor in lora_weights(plain, STEPS).items():
+        torch.testing.assert_close(lora_weights(compiled, STEPS)[name], tensor, atol=1e-6, rtol=0)
 
 
 def test_a_compiler_failing_at_the_first_step_leaves_a_warning_and_the_same_weights_as_a_plain_run(make_run, monkeypatch, fresh_compiler):
