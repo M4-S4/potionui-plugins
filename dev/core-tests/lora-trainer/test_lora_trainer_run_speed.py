@@ -5,6 +5,7 @@ import sysconfig
 
 import pytest
 import torch
+from PIL import Image
 
 from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
 from test_lora_trainer_support import DEPTH, engine  # noqa: F401
@@ -213,6 +214,15 @@ def test_samples_before_training_kept_draw_step_zero(make_run):
     run_dir = make_run(**SAMPLED)
     assert run(run_dir) == 0
     assert {event["step"] for event in of_type(events(run_dir), "sample")} == {0, STEPS}
+
+
+@pytest.mark.parametrize("side, drawn", [(None, 32), (16, 16)])
+def test_the_samples_are_drawn_at_the_sample_size_when_one_is_set(make_run, side, drawn):
+    run_dir = make_run(samples__side=side, **SAMPLED) if side else make_run(**SAMPLED)
+    assert run(run_dir) == 0
+    for event in of_type(events(run_dir), "sample"):
+        with Image.open(run_dir / event["path"]) as image:
+            assert image.size == (drawn, drawn)
 
 
 @pytest.mark.parametrize("on_processor, widened", [(True, 2), (False, 0)])

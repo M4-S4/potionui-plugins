@@ -36,6 +36,7 @@ CHECKPOINT_EVERY = "checkpoint_every"
 SAMPLE_EVERY = "sample_every"
 SAMPLE_QUALITY = "sample_quality"
 SAMPLES_AT_START = "samples_at_start"
+SAMPLE_SIDE = "sample_side"
 LEARNING_RATE = "learning_rate"
 PROMPT = "prompt"
 NO_PRESET = (
@@ -91,7 +92,7 @@ def _flag(name, value):
 
 
 def choices(adapter) -> dict:
-    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(adapter.sample_profiles)}
+    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(adapter.sample_profiles), SAMPLE_SIDE: list(adapter.resolutions)}
 
 
 def settle(recipe, adapter, dataset, raw) -> dict:
@@ -116,6 +117,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         UPSCALE: (False, _flag),
         SAMPLE_QUALITY: (offered[SAMPLE_QUALITY][0], partial(_choice, options=offered[SAMPLE_QUALITY])),
         SAMPLES_AT_START: (True, _flag),
+        SAMPLE_SIDE: (max(offered[SAMPLE_SIDE]), partial(_choice, options=offered[SAMPLE_SIDE])),
         "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
     }
     unknown = sorted(set(raw) - set(rules))
@@ -204,6 +206,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             **sample_settings(adapter.sample_profiles[options[SAMPLE_QUALITY]]),
             "profile": options[SAMPLE_QUALITY],
             "at_start": options[SAMPLES_AT_START],
+            "side": options[SAMPLE_SIDE],
             "prompts": prompts,
             "seeds": list(range(1, len(prompts) + 1)),
         },

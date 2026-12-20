@@ -95,7 +95,7 @@ def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
     samples = 0
     if config.samples.every_steps:
         renders = math.ceil(steps / config.samples.every_steps) + config.samples.at_start
-        side = _engine().sampling.sample_side(config.buckets)
+        side = _engine().sampling.samples_side(config.buckets, config.samples)
         samples = renders * len(config.samples.prompts) * _png_bytes(side)
     return Estimate(text_cache, latent_cache, checkpoints, samples, LOG_FIXED_BYTES + LOG_STEP_BYTES * steps)
 

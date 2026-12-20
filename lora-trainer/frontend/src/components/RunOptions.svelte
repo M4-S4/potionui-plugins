@@ -19,6 +19,7 @@
 		['scheduler', 'Scheduler']
 	];
 	const STEPS = 'max_steps';
+	const SIDE_HELP = 'The size of each sample image, apart from the training resolution. At 768x768 each image takes about half the time; the likeness scores stay close but are a little less sure.';
 
 	let lowered = $state([]);
 
@@ -62,6 +63,17 @@
 			</select>
 		</label>
 		<span class="text-xs text-fg-muted">{qualityNote(choices.sample_quality, form.sample_quality)}</span>
+	</div>
+	<div class="flex flex-col gap-1 sm:col-span-2">
+		<label class={LABEL}>
+			Sample size
+			<select class={FIELD} bind:value={form.sample_side}>
+				{#each choices.sample_side as side (side)}
+					<option value={side}>{side}x{side}</option>
+				{/each}
+			</select>
+		</label>
+		<span class="text-xs text-fg-muted">{SIDE_HELP}</span>
 	</div>
 	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
 		<input class="mt-1" type="checkbox" bind:checked={form.samples_at_start} />

@@ -17,20 +17,21 @@ const SETTLED = {
 	sample_every: 250,
 	sample_quality: 'faithful',
 	samples_at_start: true,
+	sample_side: 1024,
 	sample_prompts: ['ann woman, portrait', 'ann woman, full body']
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
 test('the advanced options are the thirteen options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_prompts']);
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts']);
 });
 
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const FAST_NOTE = 'With 25 steps instead of 50, expect each image in about half the time, with less detail. This comes from the step count, not from a measured run.';
 const NEEDS = { vram_mib: 11000, ram_gb: 24, text_encoder_on_cpu: true, card_gb: 12, steps_per_second: 0.2, pixels: 1048576 };
-const NOTHING = { models: [], choices: { resolution: [], scheduler: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
+const NOTHING = { models: [], choices: { resolution: [], scheduler: [], sample_side: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
 
 test('base models keep the order and names of the core, only those the server offers, with their memory profile and needs', () => {
 	const core = [
@@ -44,7 +45,7 @@ test('base models keep the order and names of the core, only those the server of
 			{ model_id: 'm3', format: 'bf16', memory_preset: null, needs: null },
 			{ model_id: 'm1', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
 		],
-		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_quality: ['faithful', 'fast'] },
+		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_side: [768, 1024], sample_quality: ['faithful', 'fast'] },
 		sample_profiles: PROFILES,
 		companions: { text_encoder: { files: ['encoder.safetensors'], recommended_ids: ['t2'] }, vae: { files: ['ae.safetensors'], recommended_ids: [] } },
 		free_vram_mib: 10369
@@ -58,6 +59,7 @@ test('base models keep the order and names of the core, only those the server of
 		choices: {
 			resolution: [512, 768, 1024],
 			scheduler: ['constant', 'cosine'],
+			sample_side: [768, 1024],
 			sample_quality: [
 				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP, measure: null },
 				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}`, measure: null }
@@ -114,15 +116,15 @@ test('a measured quality says its time per image with the card, the size and the
 	assert.equal(qualities(['faithful'], { faithful: { steps: 50, measured: { ...MEASURED, seconds_per_image: 0 } } })[0].measure, null);
 });
 
-const FORM = { max_steps: 1800, sample_every: 300, samples_at_start: true, resolution: 1024, sample_prompts: 'a\n\n b \n' };
+const FORM = { max_steps: 1800, sample_every: 300, samples_at_start: true, resolution: 768, sample_side: 1024, sample_prompts: 'a\n\n b \n' };
 const MEASURE = { seconds: 149, side: 1024 };
 
-test('the time of the samples is renders times prompts times the measured seconds, only at the measured size', () => {
+test('the time of the samples is renders times prompts times the measured seconds, only at the measured sample size, whatever the training resolution', () => {
 	assert.equal(sampleSeconds(FORM, MEASURE), 7 * 2 * 149);
 	assert.equal(sampleSeconds({ ...FORM, samples_at_start: false }, MEASURE), 6 * 2 * 149);
 	assert.equal(sampleSeconds({ ...FORM, max_steps: 1801 }, MEASURE), 8 * 2 * 149);
 	assert.equal(sampleSeconds({ ...FORM, sample_every: 0 }, MEASURE), 0);
-	assert.equal(sampleSeconds({ ...FORM, resolution: 768 }, MEASURE), null);
+	assert.equal(sampleSeconds({ ...FORM, sample_side: 768, resolution: 1024 }, MEASURE), null);
 	assert.equal(sampleSeconds(FORM, null), null);
 	assert.equal(sampleSeconds({ ...FORM, sample_every: '300' }, MEASURE), null);
 	assert.equal(sampleSeconds(null, MEASURE), null);

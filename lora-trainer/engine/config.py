@@ -131,6 +131,7 @@ class Samples:
     seeds: tuple
     profile: str | None = None
     at_start: bool = True
+    side: int | None = None
 
 
 @dataclass(frozen=True)
@@ -380,6 +381,7 @@ SECTIONS = {
             "seeds": _list_of(_NON_NEGATIVE_WHOLE),
             "profile": _text,
             "at_start": _flag,
+            "side": _POSITIVE_WHOLE,
         },
         _check_sample_pairs,
     ),

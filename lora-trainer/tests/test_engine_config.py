@@ -113,6 +113,7 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.memory_preset.unchecked_blocks == 0
     assert config.samples.profile is None
     assert config.samples.at_start is True
+    assert config.samples.side is None
     assert config.cache_dir is None
 
 
@@ -121,8 +122,9 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         tmp_path, ("optimizer.warmup_steps", 25), ("memory_preset.measured", {"peak_vram_gb": 11.9}), ("memory_preset.text_encoder_on_cpu", True),
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
+        ("samples.side", 768),
     )
-    assert (config.samples.profile, config.samples.at_start) == ("fast", False)
+    assert (config.samples.profile, config.samples.at_start, config.samples.side) == ("fast", False, 768)
     assert config.cache_dir == "/data/cache"
     assert config.memory_preset.decode_on_cpu is True
     assert config.memory_preset.compile == "blocks"
@@ -183,6 +185,8 @@ REFUSALS = [
     pytest.param((("memory_preset.unchecked_blocks", 1.5),), "memory_preset.unchecked_blocks", id="fractional_unchecked_blocks"),
     pytest.param((("samples.profile", ""),), "samples.profile", id="empty_profile"),
     pytest.param((("samples.at_start", "no"),), "samples.at_start", id="string_for_at_start"),
+    pytest.param((("samples.side", 0),), "samples.side", id="zero_side"),
+    pytest.param((("samples.side", "768"),), "samples.side", id="string_side"),
     pytest.param((("schema", 2),), "schema", id="wrong_schema"),
     pytest.param((("schema", True),), "schema", id="bool_schema"),
     pytest.param((("weights.vae.path", "models/vae.safetensors"),), "weights.vae.path", id="relative_posix_path"),

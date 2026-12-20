@@ -23,7 +23,7 @@ from .lora import inject
 from .protocol import (
     CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
 )
-from .sampling import denoise, sample_side, write_png
+from .sampling import denoise, samples_side, write_png
 
 CONFIG_FILE = "config.yaml"
 LOG_FILE = "engine.log"
@@ -626,7 +626,7 @@ class Run:
     def render_samples(self, prompt=None, extra=0):
         self.enter("sampling")
         samples = self.config.samples
-        side = sample_side(self.config.buckets)
+        side = samples_side(self.config.buckets, self.config.samples)
         directory = self.run_dir / SAMPLES_DIR
         directory.mkdir(exist_ok=True)
         if prompt is None:

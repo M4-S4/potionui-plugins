@@ -2,11 +2,11 @@ import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 
 const QUALITY = 'sample_quality';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_prompts'];
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts'];
 const PROMPTS = 'sample_prompts';
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
-const CHOICES = ['resolution', 'scheduler'];
+const CHOICES = ['resolution', 'scheduler', 'sample_side'];
 const PREFLIGHT_FAILED = 'preflight_failed';
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const COMPANIONS = ['text_encoder', 'vae'];
@@ -117,7 +117,7 @@ function memoryLine(needs, freeMib) {
 }
 
 export function sampleSeconds(form, measure) {
-	if (!isObject(form) || !measure || form.resolution !== measure.side) return null;
+	if (!isObject(form) || !measure || form.sample_side !== measure.side) return null;
 	const every = form.sample_every;
 	if (!Number.isInteger(every) || !Number.isInteger(form.max_steps) || every < 0) return null;
 	if (every === 0) return 0;
