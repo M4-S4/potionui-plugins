@@ -72,6 +72,7 @@ class Lora:
     alpha: float
     targets: str
     anchor_weight: float = 0.0
+    rank_by_sigma: int | None = None
 
 
 @dataclass(frozen=True)
@@ -292,6 +293,11 @@ def _check_limits(values, key):
         _fail(_join(key, "max_steps"), "max_steps and max_hours cannot both be 0")
 
 
+def _check_rank_floor(values, key):
+    if values.get("rank_by_sigma", 0) > values["rank"]:
+        _fail(_join(key, "rank_by_sigma"), "must not be more than the rank")
+
+
 def _check_sample_pairs(values, key):
     if len(values["prompts"]) != len(values["seeds"]):
         _fail(_join(key, "seeds"), "must have as many entries as prompts")
@@ -334,7 +340,14 @@ SECTIONS = {
     ),
     "lora": _section(
         Lora,
-        {"rank": _POSITIVE_WHOLE, "alpha": _POSITIVE_REAL, "targets": _exactly(DEFAULT_TARGETS), "anchor_weight": _NON_NEGATIVE_REAL},
+        {
+            "rank": _POSITIVE_WHOLE,
+            "alpha": _POSITIVE_REAL,
+            "targets": _exactly(DEFAULT_TARGETS),
+            "anchor_weight": _NON_NEGATIVE_REAL,
+            "rank_by_sigma": _POSITIVE_WHOLE,
+        },
+        _check_rank_floor,
     ),
     "noise": _section(
         Noise,

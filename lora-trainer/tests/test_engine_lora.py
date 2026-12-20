@@ -313,3 +313,45 @@ def test_the_gradient_of_the_norm_pulls_every_trained_matrix_toward_a_smaller_de
             assert parameter.grad is not None
             parameter -= 1e-3 * parameter.grad
     assert injection.squared_norm().item() < before
+
+
+@pytest.mark.parametrize(
+    ("sigma", "minimum", "kept"),
+    [(1.0, 1, 1), (0.0, 1, RANK), (0.5, 1, 2), (0.99, 2, 2), (0.01, 2, 2), (0.0, RANK, RANK)],
+)
+def test_the_rank_mask_keeps_the_minimum_rank_at_full_noise_and_the_full_rank_at_no_noise(sigma, minimum, kept):
+    from engine.lora import rank_mask
+
+    mask = rank_mask(torch.tensor(sigma), RANK, minimum)
+    assert mask.tolist() == [1.0] * kept + [0.0] * (RANK - kept)
+
+
+def test_a_rank_limited_wrapper_adds_only_the_first_ranks_of_every_pair():
+    from engine.lora import rank_mask
+
+    x = make_input()
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        wrapper.mask = rank_mask(torch.tensor(1.0), RANK, 1)
+        with torch.no_grad():
+            first = torch.cat([pair.up.weight[:, :1] @ pair.down.weight[:1] for pair in pairs_of(wrapper)])
+            torch.testing.assert_close(wrapper(x), wrapper.base(x) + SCALE * x @ first.T)
+
+
+def test_limiting_the_rank_of_an_injection_reaches_every_wrapper_and_none_clears_it():
+    from engine.lora import rank_mask
+
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    wrappers = [toy.attention["qkv"], toy.proj, toy.layers[1]]
+    for seed, wrapper in enumerate(wrappers, 3):
+        fill_up(wrapper, seed)
+    x = make_input()
+    with torch.no_grad():
+        full = toy(x)
+        injection.limit_rank(rank_mask(torch.tensor(1.0), RANK, 1))
+        assert all(torch.equal(wrapper.mask, torch.tensor([1.0, 0.0, 0.0])) for wrapper in wrappers)
+        assert not torch.allclose(toy(x), full)
+        injection.limit_rank(None)
+        assert all(wrapper.mask is None for wrapper in wrappers)
+        torch.testing.assert_close(toy(x), full)

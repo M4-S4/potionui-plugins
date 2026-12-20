@@ -34,12 +34,21 @@ def _squared_product_norm(up, down):
     return ((up.T @ up) * (down @ down.T)).sum()
 
 
+def rank_mask(sigma, rank, minimum):
+    kept = minimum + math.floor((rank - minimum) * (1 - float(sigma)))
+    return (torch.arange(rank) < kept).to(LORA_DTYPE)
+
+
 class _LoraWrapper(nn.Module):
     def __init__(self, base, rank, alpha):
         super().__init__()
         self.base = base
         self.alpha = float(alpha)
         self.scale = self.alpha / rank
+        self.mask = None
+
+    def masked(self, hidden):
+        return hidden if self.mask is None else hidden * self.mask
 
     def forward(self, x):
         output = self.base(x)
@@ -61,7 +70,7 @@ class LoraLinear(_LoraWrapper):
         return [self]
 
     def delta(self, x):
-        return self.up(self.down(x))
+        return self.up(self.masked(self.down(x)))
 
 
 class FusedQkvLora(_LoraWrapper):
@@ -75,7 +84,7 @@ class FusedQkvLora(_LoraWrapper):
         return [self.q, self.k, self.v]
 
     def delta(self, x):
-        return torch.cat([pair(x) for pair in self.pairs()], dim=-1)
+        return torch.cat([pair.up(self.masked(pair.down(x))) for pair in self.pairs()], dim=-1)
 
 
 @dataclass(frozen=True)
@@ -142,6 +151,10 @@ class Injection:
 
     def squared_norm(self):
         return sum(wrapper.squared_norm() for _target, _original, wrapper in self._entries)
+
+    def limit_rank(self, mask):
+        for _target, _original, wrapper in self._entries:
+            wrapper.mask = None if mask is None else mask.to(wrapper.pairs()[0].down.weight.device)
 
     def state_dict(self):
         state = {}

@@ -20,7 +20,7 @@ from .config import COMPILE_BLOCKS, load_config
 from .data import epoch_batches, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, get
-from .lora import inject
+from .lora import inject, rank_mask
 from .protocol import (
     CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
 )
@@ -527,6 +527,7 @@ class Run:
                     {"step": self.step + 1},
                 )
             (loss / accumulation).backward()
+            self.injection.limit_rank(None)
             losses.append(loss.item())
         self.anchor()
         lr = self.optimizer.param_groups[0]["lr"]
@@ -572,6 +573,8 @@ class Run:
         sigma = adapter.sample_sigmas(count, self.generators["sigma"], config.noise)
         texts = [UNCONDITIONAL if drop else self.caption_of(self.items[position]) for position, drop in zip(batch, dropped)]
         x = adapter.noisy_input(latents, noise, sigma)
+        if config.lora.rank_by_sigma is not None:
+            self.injection.limit_rank(rank_mask(sigma.mean(), config.lora.rank, config.lora.rank_by_sigma))
         prediction = adapter.forward(
             self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
         )
