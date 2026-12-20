@@ -7,11 +7,12 @@ import types
 from pathlib import Path
 
 import pytest
+import yaml
 import torch
 from PIL import Image
 from safetensors.torch import save_file
 
-from .manual import compare_public_keys, identity_score, sample_grid, vram_log
+from .manual import compare_public_keys, identity_score, sample_grid, scratch_run, vram_log
 
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
@@ -687,3 +688,57 @@ def test_a_tensor_that_is_no_low_rank_matrix_is_listed_without_changing_the_modu
     result = compare_public_keys.compare(OURS_DIALECT, theirs)
     assert result["only_theirs"] == ["text_embedder.bias"]
     assert (result["same_modules"], result["same_layout"]) == (True, False)
+
+
+def finished_run(folder):
+    (folder / "checkpoints" / "step-00000300").mkdir(parents=True)
+    (folder / "checkpoints" / "step-00000300" / "lora.safetensors").write_bytes(b"weights")
+    config = {"samples": {"steps": 50, "cfg": 3.0}, "memory_preset": {"id": "p", "text_encoder_on_cpu": True}, "cache_dir": "/cache"}
+    (folder / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    return folder
+
+
+def test_a_scratch_run_copies_the_config_of_a_run_with_the_settings_given_and_can_reach_its_checkpoints(tmp_path):
+    source = finished_run(tmp_path / "run")
+    target = tmp_path / "scratch"
+
+    assert scratch_run.main([
+        "--from", str(source), "--to", str(target), "--set", "samples.steps=25", "--set", "memory_preset.text_encoder_gpu_min_free_mib=9500",
+        "--set", 'cache_dir="/elsewhere"', "--link-checkpoints",
+    ]) == scratch_run.EXIT_OK
+    config = yaml.safe_load((target / "config.yaml").read_text(encoding="utf-8"))
+    assert config == {
+        "samples": {"steps": 25, "cfg": 3.0},
+        "memory_preset": {"id": "p", "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9500},
+        "cache_dir": "/elsewhere",
+    }
+    assert (target / "checkpoints" / "step-00000300" / "lora.safetensors").read_bytes() == b"weights"
+    assert yaml.safe_load((source / "config.yaml").read_text(encoding="utf-8"))["samples"]["steps"] == 50
+
+
+def test_a_scratch_run_without_checkpoints_has_only_its_config(tmp_path):
+    target = tmp_path / "scratch"
+    assert scratch_run.main(["--from", str(finished_run(tmp_path / "run")), "--to", str(target)]) == scratch_run.EXIT_OK
+    assert [path.name for path in target.iterdir()] == ["config.yaml"]
+
+
+@pytest.mark.parametrize("settings", [["samples.missing.steps=1"], ["samples.steps.deeper=1"]], ids=["unknown section", "value as section"])
+def test_a_scratch_run_refuses_a_setting_that_names_no_section_and_creates_nothing(tmp_path, settings):
+    target = tmp_path / "scratch"
+    arguments = [item for text in settings for item in ("--set", text)]
+    assert scratch_run.main(["--from", str(finished_run(tmp_path / "run")), "--to", str(target), *arguments]) == scratch_run.EXIT_UNUSABLE
+    assert not target.exists()
+
+
+def test_a_scratch_run_never_writes_into_a_folder_that_exists(tmp_path):
+    target = tmp_path / "scratch"
+    target.mkdir()
+    (target / "keep").write_text("mine", encoding="utf-8")
+    assert scratch_run.main(["--from", str(finished_run(tmp_path / "run")), "--to", str(target)]) == scratch_run.EXIT_UNUSABLE
+    assert [path.name for path in target.iterdir()] == ["keep"]
+
+
+@pytest.mark.parametrize("text", ["samples.steps", "=3", "samples.steps=not json"])
+def test_a_setting_that_is_not_a_dotted_key_and_a_json_value_is_refused_on_the_command_line(tmp_path, text):
+    with pytest.raises(SystemExit):
+        scratch_run.parser().parse_args(["--from", "a", "--to", "b", "--set", text])
