@@ -573,6 +573,8 @@ class Run:
             return
         x, sigma, texts = self.pending
         self.pending = None
+        if self.step % self.config.training.preservation_every:
+            return
         cond = self.conditioning([self.class_text(text) for text in texts])
         with torch.no_grad(), self.injection.disabled():
             target = self.adapter.forward(self.module, x, sigma, cond).float()

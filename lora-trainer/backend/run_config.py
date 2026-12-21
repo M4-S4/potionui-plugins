@@ -44,6 +44,8 @@ ANCHOR_WEIGHT = "anchor_weight"
 RANK_FLOOR = "rank_floor"
 FACE_WEIGHT = "face_weight"
 PRESERVATION = "preservation"
+PRESERVATION_EVERY = "preservation_every"
+PRESERVATION_EVERY_LIMIT = 100
 EXTRA_RESOLUTIONS = "extra_resolutions"
 LORA_KIND = "lora_kind"
 WEIGHT_LIMIT = 1000
@@ -160,6 +162,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         RANK_FLOOR: (0, partial(_whole, low=0, high=rank)),
         FACE_WEIGHT: (1.0, _fraction),
         PRESERVATION: (0.0, _weight),
+        PRESERVATION_EVERY: (1, partial(_whole, low=1, high=PRESERVATION_EVERY_LIMIT)),
         EXTRA_RESOLUTIONS: ([], partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
         LORA_KIND: (LORA_KINDS[0], partial(_choice, options=offered[LORA_KIND])),
     }
@@ -256,6 +259,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "precision": adapter.precision,
             **({"loss_mask": options[FACE_WEIGHT]} if options[FACE_WEIGHT] != 1 else {}),
             **({PRESERVATION: options[PRESERVATION]} if options[PRESERVATION] else {}),
+            **({PRESERVATION_EVERY: options[PRESERVATION_EVERY]} if options[PRESERVATION] and options[PRESERVATION_EVERY] != 1 else {}),
         },
         "memory_preset": _preset(adapter, denoiser_format),
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},

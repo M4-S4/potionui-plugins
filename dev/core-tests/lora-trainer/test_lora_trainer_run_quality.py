@@ -200,6 +200,45 @@ def test_preservation_compares_the_lora_with_the_base_on_the_caption_without_the
     assert not same(kept, plain)
 
 
+def base_passes_of(make_run, monkeypatch, name, **changes):
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    lora = importlib.import_module("engine.lora")
+    forward = type(adapter).forward
+    steps = []
+
+    def recording(self, module, x, sigma, cond):
+        wrappers = [wrapper for wrapper in module.modules() if isinstance(wrapper, lora._LoraWrapper)]
+        if wrappers and not all(wrapper.enabled for wrapper in wrappers):
+            steps.append(run_of["loop"].step)
+        return forward(self, module, x, sigma, cond)
+
+    run_of = {}
+    loop = importlib.import_module("engine.loop")
+    preserve = loop.Run.preserve
+
+    def tracking(self, accumulation):
+        run_of["loop"] = self
+        return preserve(self, accumulation)
+
+    monkeypatch.setattr(type(adapter), "forward", recording)
+    monkeypatch.setattr(loop.Run, "preserve", tracking)
+    run_dir, weights = trained(make_run, name, dataset__caption_dropout=0.0, training__preservation=1.0, **changes)
+    return run_dir, weights, steps
+
+
+def test_preservation_every_one_step_trains_the_same_weights_as_a_run_file_without_the_key(make_run):
+    _plain_dir, plain = trained(make_run, "plain", dataset__caption_dropout=0.0, training__preservation=1.0)
+    _every_dir, every = trained(make_run, "every", dataset__caption_dropout=0.0, training__preservation=1.0, training__preservation_every=1)
+    assert same(plain, every)
+
+
+def test_preservation_every_two_steps_runs_the_base_pass_only_on_every_other_step(make_run, monkeypatch):
+    run_dir, _weights, steps = base_passes_of(make_run, monkeypatch, "every", training__preservation_every=2)
+    assert steps and sorted(set(steps)) == list(range(0, STEPS, 2))
+    reported = [event["step"] for event in progress(run_dir) if "preservation_loss" in event]
+    assert reported == list(range(1, STEPS + 1, 2))
+
+
 def test_preservation_pulls_the_lora_output_on_class_captions_back_toward_the_base(make_run):
     _plain_dir, plain = trained(make_run, "plain", dataset__caption_dropout=0.0)
     _kept_dir, kept = trained(make_run, "kept", dataset__caption_dropout=0.0, training__preservation=50.0)

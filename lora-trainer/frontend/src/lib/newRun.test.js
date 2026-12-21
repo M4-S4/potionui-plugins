@@ -23,14 +23,15 @@ const SETTLED = {
 	rank_floor: 0,
 	face_weight: 1,
 	preservation: 0,
+	preservation_every: 1,
 	extra_resolutions: [],
 	lora_kind: 'lora'
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
-test('the advanced options are the twenty options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'extra_resolutions', 'lora_kind']);
+test('the advanced options are the options of the server, in a fixed order', () => {
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', 'extra_resolutions', 'lora_kind']);
 });
 
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };

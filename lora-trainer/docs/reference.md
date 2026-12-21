@@ -122,14 +122,15 @@ The optimizer is AdamW. The optimizer state is kept with the last checkpoint onl
 
 ### Quality, experimental
 
-These options are off by default and have not been measured on a real run yet. Change one at a time to compare runs.
+These options are off by default. Anchor weight and Preservation weight have been measured on one character only: preservation on every step kept the person out of images without the trigger word far better and raised the likeness, for about twice the time; the anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
 
 | Option | Off at | Range | What it does |
 |---|---|---|---|
 | Anchor weight | 0 | 0 to 1000 | Adds to each step the weighted squared size of every change the LoRA makes to the model, to keep the changes small. Meant to make the person appear less in images without the trigger word. The Run events carry the size of the LoRA at each step. |
 | Rank at high noise | 0 | 0 to Rank | On each step, keeps only this many ranks of every LoRA when the noise is full and every rank when there is no noise, in between in proportion. The samples and the exported LoRA use every rank. |
 | Weight outside the face | 1 | 0 to 1 | The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
-| Preservation weight | 0 | 0 to 1000 | After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. Each step takes about twice as long, and the captions without the trigger word are cached too. |
+| Preservation weight | 0 | 0 to 1000 | After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about twice as long, and the captions without the trigger word are cached too. |
+| Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
 | Also train at | none | other sides of the family | Each image is also trained at each size ticked, as one more image of the epoch, unless it lands on the same size as before. The cache holds the images at every size. |
 | Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
 

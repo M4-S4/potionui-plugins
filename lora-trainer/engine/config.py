@@ -112,6 +112,7 @@ class Training:
     precision: str
     loss_mask: float = 1.0
     preservation: float = 0.0
+    preservation_every: int = 1
 
 
 @dataclass(frozen=True)
@@ -410,6 +411,7 @@ SECTIONS = {
             "precision": _exactly(BF16),
             "loss_mask": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
             "preservation": _NON_NEGATIVE_REAL,
+            "preservation_every": _POSITIVE_WHOLE,
         },
         _check_limits,
     ),

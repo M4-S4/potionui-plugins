@@ -23,11 +23,12 @@
 		['anchor_weight', 'Anchor weight', 'Keeps the changes of the LoRA small, so the person shows up less in images without the trigger word. 0 turns it off.'],
 		['rank_floor', 'Rank at high noise', 'Trains only this many ranks on the noisiest steps and every rank on the clearest ones, which can help with few images. 0 turns it off.'],
 		['face_weight', 'Weight outside the face', 'From 0 to 1. Below 1, the training cares less about what lies outside the face found on each image. 1 turns it off.'],
-		['preservation', 'Preservation weight', 'Keeps the images of the class word without the trigger word close to the base model. Each step takes about twice as long. 0 turns it off.']
+		['preservation', 'Preservation weight', 'Keeps the images of the class word without the trigger word close to the base model. A step that does it takes about twice as long. 0 turns it off.'],
+		['preservation_every', 'Preserve every (steps)', 'Does the preservation on one step out of this many, to save time. 1 does it on every step. Has no effect while the preservation weight is 0.']
 	];
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
 	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
-	const QUALITY_HELP = 'These options are off by default and not measured yet on real runs. Change one at a time to compare.';
+	const QUALITY_HELP = 'These options are off by default. Only the anchor and the preservation were measured, on one character. Change one at a time to compare.';
 	const SIDE_HELP = 'The size of each sample image, apart from the training resolution. At 768x768 each image takes about half the time; the likeness scores stay close but are a little less sure.';
 
 	let lowered = $state([]);

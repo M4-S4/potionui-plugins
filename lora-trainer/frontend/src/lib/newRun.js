@@ -3,7 +3,7 @@ import { groupFindings, planOf } from './preflight.js';
 
 const QUALITY = 'sample_quality';
 const EXTRA = 'extra_resolutions';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', EXTRA, 'lora_kind'];
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', EXTRA, 'lora_kind'];
 const PROMPTS = 'sample_prompts';
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
