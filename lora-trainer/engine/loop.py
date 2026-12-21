@@ -17,7 +17,7 @@ from safetensors.torch import load_file
 from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
 from .cache import TensorCache, fingerprint
 from .config import COMPILE_BLOCKS, load_config
-from .data import epoch_batches, face_weights, load_pixels, read_dataset
+from .data import bucket_size, epoch_batches, face_weights, load_pixels, read_dataset
 from .errors import EngineError, classify
 from .families import Conditioning, adapter_for
 from .lora import inject, rank_mask
@@ -42,6 +42,8 @@ EMA_DECAY = 0.9
 FLIP_PROBABILITY = 0.5
 UNCONDITIONAL = ""
 GENERATORS = ("data", "noise", "sigma", "augment")
+PRESERVATION_NOISE = "preservation"
+PRESERVATION_AREA = "training.preservation_area"
 LORA_SEED = "lora"
 SEED_BYTES = 8
 MEBIBYTE = 2**20
@@ -274,7 +276,7 @@ class Run:
             )
         self.items = read_dataset(config.dataset, config.buckets)
         self.adapter.accepts(config.weights.denoiser.path)
-        self.generators = {name: torch.Generator().manual_seed(derived_seed(config.seed, name)) for name in GENERATORS}
+        self.generators = {name: torch.Generator().manual_seed(derived_seed(config.seed, name)) for name in self.generator_names()}
         found = checkpoint.latest_complete(self.run_dir)
         if found is not None:
             self.resumed_step = found[0]
@@ -398,23 +400,25 @@ class Run:
         store = TensorCache(self.cache_root / LATENT_KIND)
         flips = (False, True) if config.dataset.flip else (False,)
         keys = {
-            (position, flipped): fingerprint(
-                "latents", adapter.family, adapter.adapter_version, config.weights.vae.sha256, item.sha256, *item.bucket, flipped,
+            (position, flipped, bucket): fingerprint(
+                "latents", adapter.family, adapter.adapter_version, config.weights.vae.sha256, item.sha256, *bucket, flipped,
             )
             for position, item in enumerate(self.items)
             for flipped in flips
+            for bucket in dict.fromkeys((item.bucket, self.preservation_bucket(item.bucket)))
         }
-        entries = {pair: store.get(key) for pair, key in keys.items()}
-        missing = [pair for pair, entry in entries.items() if entry is None]
+        entries = {view: store.get(key) for view, key in keys.items()}
+        missing = [view for view, entry in entries.items() if entry is None]
         logger.info("latent cache: %d of %d entries to compute", len(missing), len(entries))
         self.count(0, len(missing))
         if missing or self.sampling:
             self.vae = adapter.move(adapter.load_vae(config.weights.vae.path), self.device)
-        for done, (position, flipped) in enumerate(missing, 1):
+        for done, view in enumerate(missing, 1):
             self.check_commands()
-            pixels = load_pixels(self.items[position], flipped)[None]
-            entries[position, flipped] = {"latents": adapter.encode_images(self.vae, pixels)[0].cpu()}
-            store.put(keys[position, flipped], entries[position, flipped])
+            position, flipped, bucket = view
+            pixels = load_pixels(replace(self.items[position], bucket=bucket), flipped)[None]
+            entries[view] = {"latents": adapter.encode_images(self.vae, pixels)[0].cpu()}
+            store.put(keys[view], entries[view])
             self.count(done, len(missing))
         if self.sampling:
             self.vae = adapter.move(self.vae, CPU)
@@ -422,8 +426,29 @@ class Run:
         else:
             self.vae = None
             release(self.device)
-        self.latents = {pair: entry["latents"] for pair, entry in entries.items()}
+        self.latents = {view: entry["latents"] for view, entry in entries.items()}
         self.check_commands()
+
+    @property
+    def preservation_area(self):
+        training = self.config.training
+        return training.preservation_area if training.preservation else None
+
+    def generator_names(self):
+        return GENERATORS if self.preservation_area is None else (*GENERATORS, PRESERVATION_NOISE)
+
+    def preservation_bucket(self, bucket):
+        area = self.preservation_area
+        if area is None or bucket[0] * bucket[1] <= area:
+            return bucket
+        try:
+            return bucket_size(*bucket, self.config.buckets, area)
+        except ValueError as error:
+            raise EngineError("config", f"{PRESERVATION_AREA}: {error}", {"key": PRESERVATION_AREA}) from error
+
+    def injected(self, module):
+        lora = self.config.lora
+        return inject(self.adapter.lora_targets(module), lora.rank, lora.alpha, self.device, lora.kind, lora.factor, lora.compute)
 
     def prepare(self):
         self.enter("training")
@@ -432,7 +457,7 @@ class Run:
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(derived_seed(config.seed, LORA_SEED))
-            self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device, config.lora.kind, config.lora.factor)
+            self.injection = self.injected(module)
         preset = config.memory_preset
         blocks = adapter.blocks(module)
         self.blocks = tuple(blocks)
@@ -571,10 +596,15 @@ class Run:
         weight = self.config.training.preservation
         if not weight:
             return
-        x, sigma, texts = self.pending
+        batch, flipped, x, sigma, texts = self.pending
         self.pending = None
         if self.step % self.config.training.preservation_every:
             return
+        if self.preservation_area is not None:
+            latents = self.latents_of(batch, flipped, self.preservation_bucket(self.items[batch[0]].bucket))
+            noise = torch.randn(latents.shape, generator=self.generators[PRESERVATION_NOISE])
+            x = self.adapter.noisy_input(latents, noise, sigma).to(self.device, self.dtype)
+        sigma = sigma.to(self.device, self.dtype)
         cond = self.conditioning([self.class_text(text) for text in texts])
         with torch.no_grad(), self.injection.disabled():
             target = self.adapter.forward(self.module, x, sigma, cond).float()
@@ -599,13 +629,16 @@ class Run:
         self.position += 1
         return self.batches[self.position - 1]
 
+    def latents_of(self, batch, flipped, bucket):
+        return torch.stack([self.latents[position, flip, bucket] for position, flip in zip(batch, flipped)]).float()
+
     def micro_step(self, batch):
         config, adapter = self.config, self.adapter
         count = len(batch)
         augment = self.generators["augment"]
         dropped = (torch.rand(count, generator=augment) < config.dataset.caption_dropout).tolist()
         flipped = (torch.rand(count, generator=augment) < FLIP_PROBABILITY).tolist() if config.dataset.flip else [False] * count
-        latents = torch.stack([self.latents[position, flip] for position, flip in zip(batch, flipped)]).float()
+        latents = self.latents_of(batch, flipped, self.items[batch[0]].bucket)
         noise = torch.randn(latents.shape, generator=self.generators["noise"])
         sigma = adapter.sample_sigmas(count, self.generators["sigma"], config.noise)
         texts = [UNCONDITIONAL if drop else self.caption_of(self.items[position]) for position, drop in zip(batch, dropped)]
@@ -615,7 +648,7 @@ class Run:
             self.injection.limit_rank(rank_mask(sigma.mean(), config.lora.rank, config.lora.rank_by_sigma))
         prediction = adapter.forward(self.module, x, sigma_on_device, self.conditioning(texts))
         if config.training.preservation:
-            self.pending = (x, sigma_on_device, texts)
+            self.pending = (batch, flipped, x, sigma, texts)
         target = adapter.target(latents, noise).to(self.device)
         errors = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none")
         losses = self.weighted(errors, batch, flipped)
@@ -816,7 +849,7 @@ class Render(Run):
         config, adapter = self.config, self.adapter
         module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
-        self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device, config.lora.kind, config.lora.factor)
+        self.injection = self.injected(module)
         self.injection.load_state_dict(lora_state)
         self.module = module
         self.blocks = tuple(adapter.blocks(module))

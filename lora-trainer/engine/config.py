@@ -22,6 +22,7 @@ DEFAULT_TARGETS = "default"
 LORA_KINDS = ("lora", "lokr")
 CAPTION_STYLES = ("prose", "tags", "json")
 AUTO_FACTOR = -1
+LORA_COMPUTES = ("float32", "model")
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
@@ -80,6 +81,7 @@ class Lora:
     rank_by_sigma: int | None = None
     kind: str = LORA_KINDS[0]
     factor: int = AUTO_FACTOR
+    compute: str = LORA_COMPUTES[0]
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,7 @@ class Training:
     loss_mask: float = 1.0
     preservation: float = 0.0
     preservation_every: int = 1
+    preservation_area: int | None = None
 
 
 @dataclass(frozen=True)
@@ -317,9 +320,11 @@ def _check_extra_areas(values, key):
         _fail(_join(key, "extra_areas"), "must not repeat an area")
 
 
-def _check_rank_floor(values, key):
+def _check_lora(values, key):
     if values.get("rank_by_sigma", 0) > values["rank"]:
         _fail(_join(key, "rank_by_sigma"), "must not be more than the rank")
+    if values.get("kind", LORA_KINDS[0]) != LORA_KINDS[0] and values.get("compute", LORA_COMPUTES[0]) != LORA_COMPUTES[0]:
+        _fail(_join(key, "compute"), f"must be {LORA_COMPUTES[0]} unless the kind is {LORA_KINDS[0]}")
 
 
 def _check_sample_pairs(values, key):
@@ -374,8 +379,9 @@ SECTIONS = {
             "rank_by_sigma": _POSITIVE_WHOLE,
             "kind": _choice(LORA_KINDS),
             "factor": _whole(lambda number: number == AUTO_FACTOR or number >= 2, f"{AUTO_FACTOR} or >= 2"),
+            "compute": _choice(LORA_COMPUTES),
         },
-        _check_rank_floor,
+        _check_lora,
     ),
     "noise": _section(
         Noise,
@@ -412,6 +418,7 @@ SECTIONS = {
             "loss_mask": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
             "preservation": _NON_NEGATIVE_REAL,
             "preservation_every": _POSITIVE_WHOLE,
+            "preservation_area": _POSITIVE_WHOLE,
         },
         _check_limits,
     ),

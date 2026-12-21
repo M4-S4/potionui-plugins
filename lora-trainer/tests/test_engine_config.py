@@ -124,6 +124,8 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.buckets.extra_areas == ()
     assert config.training.preservation == 0.0
     assert config.training.preservation_every == 1
+    assert config.training.preservation_area is None
+    assert config.lora.compute == "float32"
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
@@ -133,8 +135,9 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
         ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
-        ("lora.kind", "lokr"), ("lora.factor", 16),
+        ("training.preservation_area", 262144), ("lora.kind", "lokr"), ("lora.factor", 16),
     )
+    assert config.training.preservation_area == 262144
     assert (config.lora.kind, config.lora.factor) == ("lokr", 16)
     assert config.training.preservation == 1.0
     assert config.training.preservation_every == 6
@@ -242,6 +245,9 @@ REFUSALS = [
     pytest.param((("lora.alpha", 0),), "lora.alpha", id="zero_alpha"),
     pytest.param((("lora.anchor_weight", -0.5),), "lora.anchor_weight", id="negative_anchor_weight"),
     pytest.param((("lora.kind", "loha"),), "lora.kind", id="unknown_lora_kind"),
+    pytest.param((("lora.compute", "fp16"),), "lora.compute", id="unknown_lora_compute"),
+    pytest.param((("lora.compute", "model"), ("lora.kind", "lokr")), "lora.compute", id="lokr_in_the_model_precision"),
+    pytest.param((("training.preservation_area", 0),), "training.preservation_area", id="zero_preservation_area"),
     pytest.param((("lora.factor", 1),), "lora.factor", id="factor_of_one"),
     pytest.param((("lora.factor", 0),), "lora.factor", id="factor_of_zero"),
     pytest.param((("lora.anchor_weight", True),), "lora.anchor_weight", id="bool_anchor_weight"),
@@ -288,6 +294,10 @@ REFUSALS = [
     pytest.param((("samples.seeds", [1, -2]),), "samples.seeds", id="negative_sample_seed"),
     pytest.param((("samples.seeds", [1]),), "samples.seeds", id="prompts_and_seeds_of_different_lengths"),
 ]
+
+
+def test_a_lora_can_be_computed_in_the_precision_of_the_model(tmp_path):
+    assert load_edited(tmp_path, ("lora.compute", "model")).lora.compute == "model"
 
 
 def test_a_run_file_without_shift_or_sigmas_keeps_the_noise_it_had_and_a_fixed_grid_reads_its_sigmas(tmp_path):

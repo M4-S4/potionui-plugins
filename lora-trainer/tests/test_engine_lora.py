@@ -1,9 +1,10 @@
 import pytest
 import torch
 from torch import nn
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from engine.errors import EngineError
-from engine.lora import KIND_LOKR, FusedQkvLora, LokrLinear, LoraLinear, Target, factorization, inject
+from engine.lora import COMPUTE_MODEL, KIND_LOKR, FusedQkvLora, LokrLinear, LoraLinear, Target, factorization, inject
 
 IN_FEATURES = 6
 OUT_FEATURES = 5
@@ -474,3 +475,85 @@ def test_a_rank_mask_limits_the_inner_rank_of_a_lokr_wrapper():
     expected = wrapper.base(x) + x @ (torch.kron(pair.w1, pair.w2_a[:, :1] @ pair.w2_b[:1]) * wrapper.scale).T
 
     torch.testing.assert_close(wrapper(x), expected, atol=1e-5, rtol=1e-5)
+
+
+class Activations(TorchDispatchMode):
+    def __init__(self):
+        super().__init__()
+        self.widest = torch.bfloat16
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        output = func(*args, **(kwargs or {}))
+        if isinstance(output, torch.Tensor) and output.dtype == torch.float32 and output.dim() == make_input().dim():
+            self.widest = torch.float32
+        return output
+
+
+def in_model_precision(wrapper):
+    wrapper.compute = COMPUTE_MODEL
+    return wrapper
+
+
+def gradients(wrapper, x):
+    x = x.clone().requires_grad_()
+    output = wrapper(x)
+    target = torch.randn(output.shape, generator=torch.Generator().manual_seed(5))
+    (output.float() - target).square().mean().backward()
+    found = [output.detach().float(), x.grad.float()]
+    for pair in pairs_of(wrapper):
+        found += [pair.down.weight.grad.clone(), pair.up.weight.grad.clone()]
+        pair.down.weight.grad = pair.up.weight.grad = None
+    return found
+
+
+@pytest.mark.parametrize("mask", [None, torch.tensor([1.0, 0.0, 1.0])])
+def test_in_the_model_precision_a_float32_wrapper_gives_the_same_output_and_gradients(mask):
+    x = make_input()
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        wrapper.mask = mask
+        expected = gradients(wrapper, x)
+        found = gradients(in_model_precision(wrapper), x)
+        assert expected[2].abs().sum() > 0
+        for tensor, reference in zip(found, expected, strict=True):
+            torch.testing.assert_close(tensor, reference)
+
+
+def test_in_the_model_precision_a_bfloat16_base_never_sees_a_float32_activation_and_the_lora_weights_stay_float32():
+    for wrapper in make_wrappers():
+        wrapper.base.to(torch.bfloat16)
+        fill_up(wrapper)
+        x = make_input().to(torch.bfloat16)
+        expected = gradients(wrapper, x)
+        in_model_precision(wrapper)
+        with Activations() as seen:
+            found = wrapper(x)
+        assert seen.widest == torch.bfloat16
+        assert found.dtype == torch.bfloat16
+        for tensor, reference in zip(gradients(wrapper, x), expected, strict=True):
+            torch.testing.assert_close(tensor, reference, rtol=0.05, atol=0.02)
+        for pair in pairs_of(wrapper):
+            assert (pair.down.weight.dtype, pair.up.weight.dtype) == (torch.float32, torch.float32)
+
+
+def test_in_the_model_precision_a_fresh_or_disabled_wrapper_returns_exactly_the_output_of_its_base():
+    x = make_input()
+    for wrapper in map(in_model_precision, make_wrappers()):
+        torch.testing.assert_close(wrapper(x), wrapper.base(x), rtol=0, atol=0)
+        fill_up(wrapper)
+        assert not torch.equal(wrapper(x), wrapper.base(x))
+        wrapper.enabled = False
+        torch.testing.assert_close(wrapper(x), wrapper.base(x), rtol=0, atol=0)
+
+
+def test_an_injection_passes_the_precision_to_every_wrapper_and_exports_the_same_float32_weights():
+    plain, fast = make_toy(), make_toy()
+    torch.manual_seed(3)
+    expected = inject(toy_targets(plain), RANK, ALPHA)
+    torch.manual_seed(3)
+    injection = inject(toy_targets(fast), RANK, ALPHA, compute=COMPUTE_MODEL)
+    assert {wrapper.compute for wrapper in (fast.attention["qkv"], fast.proj, fast.layers[1])} == {COMPUTE_MODEL}
+    state, reference = injection.state_dict(), expected.state_dict()
+    assert state.keys() == reference.keys()
+    assert all(torch.equal(state[key], reference[key]) for key in state)
+    torch.testing.assert_close(fast(make_input()), plain(make_input()))

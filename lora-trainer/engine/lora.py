@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from .config import AUTO_FACTOR, LORA_KINDS
+from .config import AUTO_FACTOR, LORA_COMPUTES, LORA_KINDS
 from .errors import EngineError
 
 LORA_DTYPE = torch.float32
@@ -22,6 +22,7 @@ W2_A_SUFFIX = "lokr_w2_a"
 W2_B_SUFFIX = "lokr_w2_b"
 WEIGHTS_ERROR = "weights"
 KIND_LORA, KIND_LOKR = LORA_KINDS
+COMPUTE_FLOAT32, COMPUTE_MODEL = LORA_COMPUTES
 
 
 class LoraPair(nn.Module):
@@ -107,6 +108,7 @@ class _LoraWrapper(nn.Module):
         self.scale = self.alpha / rank
         self.mask = None
         self.enabled = True
+        self.compute = COMPUTE_FLOAT32
 
     def masked(self, hidden):
         return hidden if self.mask is None else hidden * self.mask
@@ -115,8 +117,20 @@ class _LoraWrapper(nn.Module):
         output = self.base(x)
         if not self.enabled:
             return output
+        if self.compute == COMPUTE_MODEL:
+            return self.added(output, x)
         delta = self.delta(x.to(LORA_DTYPE))
         return output + (self.scale * delta).to(output.dtype)
+
+    def added(self, output, x):
+        dtype = output.dtype
+        downs, ups = zip(*(pair.tensors().values() for pair in self.pairs()))
+        down, up = torch.cat(downs), torch.block_diag(*ups)
+        if self.mask is not None:
+            down = down * self.mask.repeat(len(downs))[:, None]
+        hidden = nn.functional.linear(x.to(dtype), down.to(dtype))
+        flat = torch.addmm(output.flatten(0, -2), hidden.flatten(0, -2), up.to(dtype).T, alpha=self.scale)
+        return flat.view(output.shape)
 
     def squared_norm(self):
         return sum(pair.product_norm() for pair in self.pairs()) * self.scale**2
@@ -205,13 +219,14 @@ def _wrap(target, base, rank, alpha, kind, factor):
     return FusedQkvLora(base, target.in_features, target.out_features // FUSED_PARTS, rank, alpha)
 
 
-def inject(targets, rank, alpha, device=None, kind=KIND_LORA, factor=AUTO_FACTOR):
+def inject(targets, rank, alpha, device=None, kind=KIND_LORA, factor=AUTO_FACTOR, compute=COMPUTE_FLOAT32):
     targets = list(targets)
     _check(targets)
     entries = []
     for target in targets:
         original = getattr(target.parent, target.name)
         wrapper = _wrap(target, original, rank, alpha, kind, factor)
+        wrapper.compute = compute
         for parameter in original.parameters():
             parameter.requires_grad_(False)
         entries.append((target, original, wrapper))
