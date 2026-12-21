@@ -9,12 +9,12 @@ from engine.config import BF16, INT8_CONVROT, load_config
 from engine.errors import EngineError
 from engine.export import read_lora, save_lora
 from engine import families
-from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, get, register, sample_settings
+from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, adapter_for, get, register, sample_settings
 from engine.families.moss_image import MossImageAdapter
 from engine.noise import sample_sigmas
 
 from .test_disk import ShapedDenoiser
-from .test_engine_config import EXAMPLE, SHA, write
+from .test_engine_config import EXAMPLE, SHA, load_edited, write
 from .weight_support import DEPTH, DIM, FFN, PUBLISHED, SIGNATURE, int8_file, moss_entries, moss_file, write_header_file
 
 METHODS = {
@@ -29,9 +29,10 @@ def leave_nothing(*args):
 
 
 ATTRIBUTES = {
-    "family": "test_family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
+    "family": "test_family", "label": "Test family", "adapter_version": "1", "validated_core_versions": ("0.4.0",),
     "footprint": Footprint(1, 1, 1, 1, 1, 1), "noise": {}, "sample_profiles": {"only": {"steps": 4, "cfg": 1.0, "shift": 1.0}}, "bucket_step": 64, "resolutions": (512,),
-    "precision": "bf16", "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
+    "precision": "bf16", "formats": ("bf16",), "memory_presets": (), "load_test": LoadTestRecipe("preset", "Preset", "txt2img", leave_nothing),
+    "caption_style": "prose",
 }
 
 
@@ -59,6 +60,13 @@ def test_register_refuses_an_adapter_class_without_any_sample_profile_and_names_
 
     with pytest.raises(TypeError, match="sample_profiles"):
         register(type("ProfilelessAdapter", (FamilyAdapter,), namespace))
+
+
+def test_register_refuses_an_adapter_class_with_an_unknown_caption_style():
+    namespace = {**{name: leave_nothing for name in METHODS}, **ATTRIBUTES, "caption_style": "haiku"}
+
+    with pytest.raises(TypeError, match="haiku"):
+        register(type("PoetAdapter", (FamilyAdapter,), namespace))
 
 
 MEASURE = {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024}
@@ -319,3 +327,17 @@ def test_the_load_test_form_asks_for_a_few_custom_steps_at_512_pixels_with_the_t
         "vae": "model:ae",
         "loras": [{"model": "model:lora-1", "strength": 1.0}],
     }
+
+
+@pytest.mark.parametrize("found", [INT8_CONVROT, BF16])
+def test_a_run_file_gets_the_adapter_of_its_family_when_the_family_reads_the_format_of_its_base_model(tmp_path, found):
+    assert adapter_for(load_edited(tmp_path, ("weights.denoiser.format", found))) is get("moss_image")
+
+
+def test_a_run_file_whose_base_model_format_its_family_does_not_read_is_refused_with_the_dotted_key(tmp_path):
+    with pytest.raises(EngineError) as caught:
+        adapter_for(load_edited(tmp_path, ("weights.denoiser.format", "fp8")))
+
+    assert caught.value.error_class == "config"
+    assert caught.value.detail == {"key": "weights.denoiser.format"}
+    assert "fp8" in caught.value.message and "int8_convrot, bf16" in caught.value.message

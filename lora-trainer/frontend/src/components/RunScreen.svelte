@@ -15,7 +15,7 @@
 	import { confirm, toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary } from '../lib/runs.js';
+	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary, waitText } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 	import { runStages } from '../lib/stages.js';
 	import { resumeBody, settingsForm } from '../lib/steer.js';
@@ -105,6 +105,9 @@
 				<p class="text-xs text-fg-muted">
 					{summary.step}{summary.queue ? ` · ${summary.queue}` : ''}{summary.intent ? ` · ${summary.intent}` : ''}
 				</p>
+				{#if summary.wait}
+					<p class="text-xs text-fg-muted">{waitText(summary.wait, (date) => date.toLocaleString())}</p>
+				{/if}
 				<p class="text-xs text-fg-subtle">
 					{#if summary.started}Started {summary.started.toLocaleString()}{/if}{#if summary.finished}{summary.started ? ' · ' : ''}Finished {summary.finished.toLocaleString()}{/if}
 				</p>

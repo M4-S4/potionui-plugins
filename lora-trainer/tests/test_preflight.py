@@ -7,7 +7,7 @@ import pytest
 from PIL import Image, ImageFilter
 
 from backend import compat, preflight
-from backend.recipes import CHARACTER
+from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine.config import Buckets
 
 SIDE = 512
@@ -103,6 +103,20 @@ def test_fewer_images_than_the_advice_level_give_a_warning_only(dataset):
     assert finding.detail == {"count": CHARACTER.min_images, "advised": CHARACTER.advised_images}
     assert "too_few_images" not in codes(findings)
     assert preflight.summarize(findings).can_launch is True
+
+
+@pytest.mark.parametrize("recipe", [STYLE, OBJECT])
+def test_a_recipe_that_is_not_about_a_face_does_not_look_for_faces(dataset, recipe):
+    asked = []
+
+    def detect(paths, min_score):
+        asked.append(paths)
+        return [[] for _ in paths]
+
+    findings = preflight.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect)
+
+    assert asked == []
+    assert not {"no_face", "face_model_missing"} & set(codes(findings))
 
 
 @pytest.mark.parametrize("broken", ["missing", "not_an_image", "not_fetched"])

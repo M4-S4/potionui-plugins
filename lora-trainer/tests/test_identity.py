@@ -33,7 +33,7 @@ def test_each_checkpoint_scores_the_mean_similarity_of_the_largest_face_of_its_s
     faces.show(sample_name(200, 0), (LARGE, (0.0, 2.0)))
     faces.show(sample_name(200, 1), (SMALL, (-1.0, 0.0)), (LARGE, (3.0, 3.0)))
 
-    rows = identity.score(world.run["id"], faces.detect, faces.embed)
+    rows = identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
 
     assert rows == runs.checkpoints_of(world.run["id"])
     assert scores(world)[100] == pytest.approx(HALF)
@@ -52,7 +52,7 @@ def test_the_samples_of_a_checkpoint_are_its_files_with_their_prompt_index_and_s
     seeds = world.run["config"]["samples"]["seeds"]
     labels = {100: [*range(world.prompts), world.prompts + 1], 200: range(world.prompts)}
 
-    identity.score(world.run["id"], faces.detect, faces.embed)
+    identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
 
     assert stored_samples(world) == {
         step: [
@@ -70,7 +70,7 @@ def test_a_checkpoint_without_sample_files_has_no_samples_and_no_score(finished,
     for index in range(world.prompts):
         (world.folder / sample_path(200, index)).unlink()
 
-    identity.score(world.run["id"], faces.detect, faces.embed)
+    identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
 
     assert stored_samples(world)[200] == [] and scores(world)[200] is None
 
@@ -79,7 +79,7 @@ def test_a_dataset_without_a_face_leaves_every_score_empty_without_an_error(fini
     world = finished()
     faces.show(sample_name(100, 0), (LARGE, (1.0, 0.0)))
 
-    identity.score(world.run["id"], faces.detect, faces.embed)
+    identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
 
     assert scores(world) == {100: None, 200: None}
     assert all(len(samples) == world.prompts for samples in stored_samples(world).values())
@@ -89,12 +89,12 @@ def test_a_checkpoint_already_scored_is_not_computed_again(finished, faces):
     world = finished()
     show_dataset(faces, world)
     faces.show(sample_name(100, 0), (LARGE, (1.0, 0.0)))
-    identity.score(world.run["id"], faces.detect, faces.embed)
+    identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
     before = runs.checkpoints_of(world.run["id"])
     later = FakeFaces()
     later.show(sample_name(100, 0), (LARGE, (0.0, 1.0)))
 
-    assert identity.score(world.run["id"], later.detect, later.embed) == before
+    assert identity.score(world.run["id"], identity.face_vectors(later.detect, later.embed)) == before
     assert later.detected == [] and later.embedded == []
 
 
@@ -103,7 +103,7 @@ def test_only_the_checkpoints_not_yet_scored_have_their_samples_looked_at(finish
     show_dataset(faces, world)
     runs.score_checkpoint(world.checkpoints[100]["id"], [], None)
 
-    identity.score(world.run["id"], faces.detect, faces.embed)
+    identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
 
     looked_at = [name for call in faces.detected for name in call]
     assert sorted(looked_at) == sorted([*world.images, *(sample_name(200, index) for index in range(world.prompts))])
@@ -120,7 +120,7 @@ def test_a_merged_checkpoint_drawn_again_lists_and_scores_its_own_samples_not_th
         (world.folder / SAMPLES_DIR / f"{name}-{index}{PNG_SUFFIX}").write_bytes(b"merged sample")
     faces.show(f"{name}-0{PNG_SUFFIX}", (LARGE, (1.0, 0.0)))
 
-    identity.score(world.run["id"], faces.detect, faces.embed)
+    identity.score(world.run["id"], identity.face_vectors(faces.detect, faces.embed))
 
     [merged] = [row for row in runs.checkpoints_of(world.run["id"]) if row["path"] == f"{CHECKPOINTS_DIR}/{name}"]
     assert [sample["path"] for sample in runs.samples_of(merged)] == [f"{SAMPLES_DIR}/{name}-{index}{PNG_SUFFIX}" for index in range(world.prompts)]

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from backend import routes_results, runs
@@ -73,11 +75,31 @@ def test_a_run_that_has_not_finished_training_has_no_result(site, trainers, stat
 def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(site, world, faces):
     result = data(site().post(url(world, "scores")))
 
-    assert set(result) == RESULT_KEYS | {"identity_available"}
+    assert set(result) == RESULT_KEYS | {"identity_available", "likeness"}
+    assert result["likeness"] == "face"
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
     assert steps_of(result)[1]["samples"] == listed(world, STEP, [pytest.approx(1.0)])
     assert data(site().get(url(world, "result")))["checkpoints"] == result["checkpoints"]
+
+
+def test_a_style_run_is_scored_by_the_similarity_of_whole_sample_images_to_the_dataset_images(site, finished, models, faces, monkeypatch):
+    from src.plugin_api import media
+
+    world = finished(recipe="style")
+    first, second, _ = world.images
+    looks = {first: [1.0, 0.0], second: [1.0, 0.0], sample_name(100, 0): [0.0, 1.0], sample_name(STEP, 0): [2.0, 0.0]}
+    embedder = {"available": True}
+    monkeypatch.setattr(media, "image_embedder", lambda: {"model": "fake", **embedder})
+    monkeypatch.setattr(media, "embed_images", lambda images: [looks.get(Path(image).name, [0.0, 0.0]) for image in images])
+
+    result = data(site().post(url(world, "scores")))
+
+    assert (result["likeness"], result["identity_available"]) == ("image", True)
+    assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
+    assert faces.detected == []
+    embedder["available"] = False
+    assert data(site().post(url(world, "scores")))["identity_available"] is False
 
 
 def test_the_face_models_of_the_scoring_count_as_the_plugin_own_use_of_the_card(site, world, faces, monkeypatch):

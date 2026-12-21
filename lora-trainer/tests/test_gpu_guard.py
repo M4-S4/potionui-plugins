@@ -176,3 +176,17 @@ def test_a_model_held_by_another_feature_while_the_plugin_holds_none_still_start
     card.leases = 0
 
     assert (during, gpu_guard.clear(later(1))) == (False, False)
+
+
+def test_the_card_is_idle_since_the_last_time_it_was_busy_and_never_while_held(monkeypatch):
+    start = datetime(2026, 12, 21, 1, 0, tzinfo=UTC)
+    monkeypatch.setattr(gpu_guard, "LAST_BUSY", None)
+    monkeypatch.setattr(gpu_guard, "HOLDS", 0)
+
+    assert gpu_guard.idle_seconds(start) == float("inf")
+    gpu_guard.note(start)
+    assert gpu_guard.idle_seconds(start + timedelta(minutes=5)) == 300
+    gpu_guard.enter()
+    assert gpu_guard.idle_seconds(start + timedelta(minutes=9)) == 0
+    gpu_guard.leave(start + timedelta(minutes=10))
+    assert gpu_guard.idle_seconds(start + timedelta(minutes=12)) == 120

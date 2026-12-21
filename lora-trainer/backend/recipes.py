@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 if __name__.count(".") >= 2:
     from ..engine.config import ADAMW, CONSTANT
@@ -6,6 +6,8 @@ else:
     from engine.config import ADAMW, CONSTANT
 
 SUBJECT = "subject"
+FACE = "face"
+IMAGE = "image"
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class Recipe:
     caption_dropout: float
     flip: bool
     sample_prompts: tuple
+    likeness: str = FACE
 
     def prompts(self, subject):
         return [template.format_map({SUBJECT: subject}) for template in self.sample_prompts]
@@ -72,4 +75,38 @@ CHARACTER = Recipe(
         "{subject}, full-body shot, walking in a park on a sunny day",
     ),
 )
-RECIPES = {CHARACTER.id: CHARACTER}
+STYLE = replace(
+    CHARACTER,
+    id="style",
+    advised_images=20,
+    caption_instruction=(
+        "Write three different captions for this image, to train an image model on its visual style. "
+        "Each caption is one or two plain sentences that describe what the image shows: the subjects, their pose, the setting and the framing, "
+        "in other words than the other captions. "
+        "Do not describe the style, the medium, the technique, the palette or the brushwork, do not name an artist, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    flip=True,
+    sample_prompts=(
+        "{subject}, a lighthouse on a rocky coast at dusk, waves breaking below",
+        "{subject}, an old fisherman in a knitted sweater mending a net on a pier",
+    ),
+    likeness=IMAGE,
+)
+OBJECT = replace(
+    CHARACTER,
+    id="object",
+    caption_instruction=(
+        "Write three different captions for this photo, to train an image model on the object in it. "
+        "Each caption is one or two plain sentences that describe the angle, the framing, the setting, the light and what else is in the picture, "
+        "in other words than the other captions. "
+        "Do not describe the shape, the colors, the material, the text or the logo of the object, do not name its brand or model, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    sample_prompts=(
+        "{subject} on a wooden kitchen table, soft morning light, close-up",
+        "{subject} held in a hand on a busy city street, evening",
+    ),
+    likeness=IMAGE,
+)
+RECIPES = {recipe.id: recipe for recipe in (CHARACTER, STYLE, OBJECT)}

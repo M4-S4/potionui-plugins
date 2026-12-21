@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RECIPES, datasetFields, emptyForm, formErrors, nameError, recipeLabel } from './datasetForm.js';
+import { RECIPES, datasetFields, emptyForm, formErrors, nameError, recipeLabel, recipeOf } from './datasetForm.js';
 
 const NAME = 'The name must have 1 to 80 characters';
 const TRIGGER = 'The trigger word has 2 to 32 letters, digits, underscores or hyphens';
@@ -9,8 +9,8 @@ const CONSENT = 'Confirm that the person in the images agreed to this training';
 
 const valid = () => ({ ...emptyForm(), name: 'Ann', trigger_word: 'ann_v1', class_word: 'woman', consent: true });
 
-test('the only recipe offered is Character, and a new form starts on it with nothing confirmed', () => {
-	assert.deepEqual(RECIPES, [{ id: 'character', label: 'Character' }]);
+test('the recipes offered are Character, Style and Object, and a new form starts on Character with nothing confirmed', () => {
+	assert.deepEqual(RECIPES.map((recipe) => [recipe.id, recipe.label]), [['character', 'Character'], ['style', 'Style'], ['object', 'Object']]);
 	assert.deepEqual(emptyForm(), { name: '', recipe: 'character', trigger_word: '', class_word: '', consent: false });
 });
 
@@ -40,7 +40,7 @@ test('the class word is one line of 1 to 40 characters once trimmed', () => {
 });
 
 test('an unknown recipe and an unconfirmed consent are refused', () => {
-	assert.deepEqual(formErrors({ ...valid(), recipe: 'style' }), { recipe: 'The recipe must be one of character' });
+	assert.deepEqual(formErrors({ ...valid(), recipe: 'landscape' }), { recipe: 'The recipe must be one of character, style, object' });
 	assert.deepEqual(formErrors({ ...valid(), consent: false }), { consent: CONSENT });
 	assert.deepEqual(formErrors({ ...valid(), consent: 'yes' }), { consent: CONSENT });
 });
@@ -51,5 +51,15 @@ test('every wrong field is reported at once', () => {
 
 test('a recipe is shown by its label, an unknown one by its id', () => {
 	assert.equal(recipeLabel('character'), 'Character');
-	assert.equal(recipeLabel('style'), 'style');
+	assert.equal(recipeLabel('style'), 'Style');
+	assert.equal(recipeLabel('landscape'), 'landscape');
+});
+
+test('a style or object dataset asks to confirm the right to use the images, not the consent of a person', () => {
+	for (const id of ['style', 'object']) {
+		assert.deepEqual(formErrors({ ...valid(), recipe: id, consent: false }), { consent: 'Confirm that you may train on these images' });
+		assert.match(recipeOf(id).consent, /^I may use the images/);
+	}
+	assert.match(recipeOf('character').consent, /agreed to have a LoRA trained on their likeness/);
+	assert.equal(recipeOf('landscape').id, 'character');
 });

@@ -282,3 +282,22 @@ def test_another_user_cannot_set_the_variants_of_an_item(item, dataset):
     with pytest.raises(NotFound):
         dataset_items.set_variants(make_user(OTHER), item["id"], ["mine"])
     assert stored_variants(dataset) == []
+
+
+def test_a_caption_of_another_style_is_kept_apart_from_the_prose_caption(item):
+    owner = make_user(OWNER)
+    dataset_items.set_caption(owner, item["id"], "smiling in a park")
+
+    updated = dataset_items.set_caption(owner, item["id"], "  1girl, smile, park ", style="tags")
+
+    assert updated["caption"] == "smiling in a park"
+    assert dataset_items.caption_for(updated, "tags") == "1girl, smile, park"
+    assert dataset_items.caption_for(updated, "prose") == "smiling in a park"
+    assert dataset_items.caption_for(updated, "json") == ""
+
+
+def test_an_unknown_caption_style_is_refused(item):
+    with pytest.raises(Invalid) as caught:
+        dataset_items.set_caption(make_user(OWNER), item["id"], "text", style="haiku")
+
+    assert caught.value.code == "invalid_caption_style"

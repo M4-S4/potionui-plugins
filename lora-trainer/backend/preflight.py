@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
 from . import compat
-from .recipes import Recipe
+from .recipes import FACE, Recipe
 
 BLOCKING = "blocking"
 WARNING = "warning"
@@ -211,7 +211,8 @@ def check_images(
         findings.extend(_caption_findings(image, trigger))
     if readable:
         findings.extend(_duplicate_findings(readable, recipe, embed_images))
-        findings.extend(_face_findings(readable, recipe, detect_faces))
+        if recipe.likeness == FACE:
+            findings.extend(_face_findings(readable, recipe, detect_faces))
     return findings
 
 

@@ -82,6 +82,12 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
         ],
+        "anchor_weight": 0.0,
+        "rank_floor": 0,
+        "face_weight": 1.0,
+        "preservation": 0.0,
+        "extra_resolutions": [],
+        "lora_kind": "lora",
     }
     assert 0 <= seed <= SEED_LIMIT
     assert len({settle(raw)["seed"] for _ in range(5)}) > 1
@@ -107,6 +113,9 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("sample_prompts", [PROMPT]), ("sample_prompts", [PROMPT] * 4), ("sample_prompts", ["x" * 500]),
     ("upscale", True), ("upscale", False),
     ("sample_quality", "faithful"), ("sample_quality", "fast"),
+    ("anchor_weight", 0.0), ("anchor_weight", 1000.0), ("rank_floor", 0), ("rank_floor", 16),
+    ("face_weight", 0.0), ("face_weight", 1.0), ("preservation", 0.0), ("preservation", 1000.0),
+    ("extra_resolutions", []), ("extra_resolutions", [768, 512]), ("lora_kind", "lora"), ("lora_kind", "lokr"),
 ])
 def test_a_value_inside_the_bounds_is_kept(name, value):
     raw = {"max_steps": MAX_STEPS, name: value} if name != "max_steps" else {name: value}
@@ -132,6 +141,10 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("sample_quality", "turbo"), ("sample_quality", "Fast"), ("sample_quality", 25), ("sample_quality", None),
     ("sample_quality", ["fast"]),
     ("learning_rates", 1e-4),
+    ("anchor_weight", -0.1), ("anchor_weight", 1000.5), ("anchor_weight", True), ("rank_floor", -1), ("rank_floor", 17),
+    ("rank_floor", 1.0), ("face_weight", 1.1), ("face_weight", -0.1), ("preservation", -1), ("preservation", "1"),
+    ("extra_resolutions", [1024]), ("extra_resolutions", [640]), ("extra_resolutions", [768, 768]), ("extra_resolutions", 768),
+    ("extra_resolutions", [768.0]), ("lora_kind", "LoKr"), ("lora_kind", "loha"), ("lora_kind", None),
 ])
 def test_a_value_outside_the_bounds_or_of_another_type_is_refused_and_named(name, value):
     raw = {"max_steps": MAX_STEPS, name: value} if name != "max_steps" else {name: value}
@@ -354,6 +367,34 @@ def test_a_stored_config_the_engine_refuses_stops_the_write(stored_run):
 
     with pytest.raises(EngineError):
         run_config.write(broken, run_dir)
+
+
+def test_the_rank_floor_is_bounded_by_the_rank_asked_with_it():
+    assert settle({"rank": 4, "rank_floor": 4})["rank_floor"] == 4
+    assert refusal({"rank": 4, "rank_floor": 5}).items == ("rank_floor",)
+
+
+def test_extra_resolutions_are_any_other_side_of_the_family_largest_first():
+    assert settle({"resolution": 768, "extra_resolutions": [512, 1024]})["extra_resolutions"] == [1024, 512]
+    assert refusal({"resolution": 768, "extra_resolutions": [768]}).items == ("extra_resolutions",)
+
+
+def test_quality_options_left_at_their_defaults_write_nothing_into_the_config():
+    config = compose()
+    assert set(config["lora"]) == {"rank", "alpha", "targets"}
+    assert "extra_areas" not in config["buckets"]
+    assert {"loss_mask", "preservation"}.isdisjoint(config["training"])
+
+
+def test_quality_options_go_into_the_engine_sections_and_the_engine_reads_them(tmp_path):
+    config = compose({"anchor_weight": 0.5, "rank_floor": 2, "face_weight": 0.25, "preservation": 1.5, "extra_resolutions": [512, 768], "lora_kind": "lokr"})
+    run = {"id": "01M4NGDDGASNZ1SFY7236C95QW", "config": config}
+    document = run_config.document(run, {role: tmp_path / f"{role}.safetensors" for role in FOUND}, tmp_path / "version")
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
+    loaded = load_config(tmp_path / "config.yaml")
+    assert (loaded.lora.anchor_weight, loaded.lora.rank_by_sigma, loaded.lora.kind) == (0.5, 2, "lokr")
+    assert (loaded.training.loss_mask, loaded.training.preservation) == (0.25, 1.5)
+    assert loaded.buckets.extra_areas == (768 * 768, 512 * 512)
 
 
 @pytest.mark.parametrize("upscale", [True, False])

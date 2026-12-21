@@ -11,15 +11,17 @@ EXPECTED_COLUMNS = {
         "id", "owner_user_id", "name", "recipe", "trigger_word", "class_word", "created_at", "updated_at",
     ],
     "lora_trainer_dataset_items": [
-        "id", "dataset_id", "media_ref", "caption", "state", "preflight", "created_at", "updated_at", "variants",
+        "id", "dataset_id", "media_ref", "caption", "state", "preflight", "created_at", "updated_at", "variants", "styled_captions",
     ],
     "lora_trainer_dataset_versions": ["id", "dataset_id", "fingerprint", "created_at"],
     "lora_trainer_runs": [
         "id", "owner_user_id", "dataset_version_id", "base_model_id", "base_model_sha256", "config", "state", "step",
         "error_code", "error_message", "chosen_checkpoint_id", "output_model_id", "intent", "interrupted_by", "queued_at",
-        "events_offset", "created_at", "updated_at", "started_at", "finished_at", "load_test_generation_id",
+        "events_offset", "created_at", "updated_at", "started_at", "finished_at", "load_test_generation_id", "start_after",
+        "idle_minutes",
     ],
     "lora_trainer_checkpoints": ["id", "run_id", "step", "path", "samples", "identity_score", "created_at"],
+    "lora_trainer_run_spans": ["id", "run_id", "owner_user_id", "started_at", "ended_at"],
 }
 
 
@@ -47,7 +49,7 @@ def _schema(db):
         return [tuple(row) for row in cursor.fetchall()]
 
 
-def test_table_names_are_the_five_prefixed_plugin_tables():
+def test_table_names_are_the_six_prefixed_plugin_tables():
     assert set(tables.TABLE_NAMES) == set(EXPECTED_COLUMNS)
 
 

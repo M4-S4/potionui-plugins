@@ -87,7 +87,7 @@ def test_a_missing_image_fails_the_run_as_a_data_error_naming_the_file(make_run)
 @pytest.mark.parametrize(("changes", "named"), [
     ({"family": "unknown_family"}, "unknown_family"),
     ({"lora__rank": 0}, "lora.rank"),
-    ({"memory_preset__offloaded_blocks": 2}, "memory_preset.offloaded_blocks"),
+    ({"memory_preset__offloaded_blocks": 1, "memory_preset__compile": "blocks"}, "memory_preset.offloaded_blocks"),
 ])
 def test_an_unknown_family_or_a_bad_config_fails_the_run_as_a_config_error(make_run, changes, named):
     run_dir = make_run()

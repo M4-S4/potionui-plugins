@@ -2,11 +2,12 @@ import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 
 const QUALITY = 'sample_quality';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts'];
+const EXTRA = 'extra_resolutions';
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', EXTRA, 'lora_kind'];
 const PROMPTS = 'sample_prompts';
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
-const CHOICES = ['resolution', 'scheduler', 'sample_side'];
+const CHOICES = ['resolution', 'scheduler', 'sample_side', 'lora_kind'];
 const PREFLIGHT_FAILED = 'preflight_failed';
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const COMPANIONS = ['text_encoder', 'vae'];
@@ -84,11 +85,14 @@ export function readBaseModels(choices, data) {
 	const models = choices
 		.filter((choice) => offered.has(choice.id))
 		.map((choice) => {
-			const { memory_preset: preset, needs } = offered.get(choice.id);
+			const { memory_preset: preset, needs, family } = offered.get(choice.id);
 			const known = isObject(needs) ? needs : null;
-			return filled(preset) ? { ...choice, preset, needs: known, reason: '' } : { ...choice, preset: null, needs: known, reason: NO_PRESET };
+			const read = { ...choice, family: filled(family) ? family : null };
+			return filled(preset) ? { ...read, preset, needs: known, reason: '' } : { ...read, preset: null, needs: known, reason: NO_PRESET };
 		});
 	return {
+		family: filled(data?.family) ? data.family : null,
+		families: list(data?.families).filter((entry) => filled(entry?.id)).map(({ id, label }) => ({ id, label: filled(label) ? label : id })),
 		models,
 		choices: { ...Object.fromEntries(CHOICES.map((name) => [name, list(data?.choices?.[name])])), [QUALITY]: qualities(data) },
 		companions: Object.fromEntries(COMPANIONS.map((role) => [role, companionOf(data?.companions?.[role])])),
@@ -151,6 +155,23 @@ function timeLine(needs, steps, samplesSeconds) {
 const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
 const AT_MOST_STEPS = 'At most the number of steps.';
 
+export function extraSides(sides, form) {
+	return list(sides).filter((side) => side !== form?.resolution);
+}
+
+export function isExtra(form, side) {
+	return list(form?.[EXTRA]).includes(side);
+}
+
+export function toggleExtra(form, side, on) {
+	const kept = list(form[EXTRA]).filter((chosen) => chosen !== side);
+	return { ...form, [EXTRA]: on ? [...kept, side].sort((a, b) => b - a) : kept };
+}
+
+export function withResolution(form) {
+	return { ...form, [EXTRA]: list(form[EXTRA]).filter((side) => side !== form.resolution) };
+}
+
 export function fitToSteps(form) {
 	const steps = form.max_steps;
 	if (!Number.isInteger(steps) || steps < 1) return { form, lowered: [] };
@@ -193,7 +214,7 @@ export function optionsOf(form) {
 }
 
 function keyOf(plan, form, items) {
-	return JSON.stringify([plan?.models, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
+	return JSON.stringify([plan?.family ?? null, plan?.models, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
 }
 
 function diskOf(data) {
@@ -208,7 +229,7 @@ export function checked(plan, data, items = []) {
 		form,
 		key: keyOf(plan, form, items),
 		canLaunch: data?.can_launch === true && form !== null,
-		request: { models: plan.models, options: data?.options },
+		request: { ...(plan.family ? { family: plan.family } : {}), models: plan.models, options: data?.options },
 		disk: diskOf(data)
 	};
 }
@@ -221,8 +242,14 @@ export function launchReady(check, plan, form, items = []) {
 	return check !== null && check.canLaunch && !isStale(check, plan, form, items);
 }
 
-export function launchBody(datasetId, check) {
-	return { dataset_id: datasetId, ...check.request };
+export function startOf({ later, at, idleMinutes }) {
+	if (!later) return null;
+	const minutes = Number(idleMinutes);
+	return { at: at ? new Date(at).toISOString() : null, idle_minutes: Number.isInteger(minutes) && minutes > 0 ? minutes : 0 };
+}
+
+export function launchBody(datasetId, check, start = null) {
+	return { dataset_id: datasetId, ...check.request, ...(start ? { start } : {}) };
 }
 
 export function refusedFindings(error, items) {
@@ -237,18 +264,22 @@ function parsed(text) {
 	}
 }
 
-export function checkRecord(chosen, data, check) {
-	return JSON.stringify({ chosen, data, key: check.key });
+export function checkRecord(plan, data, check) {
+	return JSON.stringify({ chosen: plan.models, family: plan.family ?? null, data, key: check.key });
 }
 
 export function restoreCheck(text, items) {
 	const record = parsed(text);
 	if (!isObject(record) || !isObject(record.chosen)) return null;
-	const plan = planOf(record.chosen);
+	const plan = planOf(record.chosen, record.family);
 	if (!plan) return null;
 	const check = checked(plan, record.data, items);
 	if (check.key !== record.key) return null;
-	return { chosen: plan.models, check, report: groupFindings(record.data, items) };
+	return { chosen: plan.models, family: plan.family ?? null, check, report: groupFindings(record.data, items) };
+}
+
+export function familyLabel(families, family) {
+	return families.length > 1 ? (families.find((entry) => entry.id === family)?.label ?? '') : '';
 }
 
 const CHECK_PREFIX = 'lora-trainer:check:';

@@ -4,6 +4,8 @@ from statistics import NormalDist
 import pytest
 import torch
 
+from engine.config import Noise
+from engine.noise import draw as draw_noise
 from engine.noise import sample_sigmas
 
 MEAN = -1.09
@@ -116,3 +118,40 @@ def test_a_grid_of_two_steps_sends_below_one_half_the_share_the_distribution_put
     sigmas = draw(count=DRAWS, grid=2)
     assert set(sigmas.tolist()) == {0.5, 1.0}
     assert (sigmas == 0.5).double().mean().item() == pytest.approx(expected_cdf(0.5), abs=0.01)
+
+
+def config(**changes):
+    return Noise(**{"sampler": "truncated_logit_normal", "logit_mean": MEAN, "logit_std": STD, "cutoff": CUTOFF, "uniform_ratio": 0.01, "grid_steps": GRID, **changes})
+
+
+def test_draw_with_the_default_shift_gives_exactly_the_truncated_logit_normal_draws():
+    expected = sample_sigmas(4096, make_generator(), MEAN, STD, CUTOFF, 0.01, GRID)
+
+    assert torch.equal(draw_noise(4096, make_generator(), config()), expected)
+
+
+def test_a_shift_moves_every_drawn_sigma_by_the_time_shift_of_flow_models_and_keeps_it_on_the_grid():
+    shift = 3.0
+    plain = sample_sigmas(4096, make_generator(), MEAN, STD, CUTOFF, 0.0, GRID).double()
+    shifted = draw_noise(4096, make_generator(), config(uniform_ratio=0.0, shift=shift)).double()
+    moved = shift * plain / (1 + (shift - 1) * plain)
+
+    assert torch.all((shifted - moved).abs() <= (shift + 1) / GRID)
+    assert torch.all(shifted >= plain)
+    assert torch.all((shifted * GRID - torch.round(shifted * GRID)).abs() < 1e-3)
+
+
+def test_a_fixed_grid_draws_only_its_sigmas_each_about_as_often():
+    sigmas = (1.0, 0.8, 0.6, 0.4, 0.2, 0.05)
+    drawn = draw_noise(60000, make_generator(), config(sampler="fixed_grid", sigmas=sigmas))
+    found = {round(value, 6): count for value, count in zip(*[part.tolist() for part in torch.unique(drawn, return_counts=True)])}
+
+    assert set(found) == {round(value, 6) for value in sigmas}
+    assert all(abs(count - 10000) < 500 for count in found.values())
+    assert drawn.dtype == torch.float32
+
+
+def test_the_same_seed_gives_the_same_fixed_grid_draws():
+    noise = config(sampler="fixed_grid", sigmas=(0.9, 0.3))
+
+    assert torch.equal(draw_noise(64, make_generator(3), noise), draw_noise(64, make_generator(3), noise))

@@ -68,7 +68,7 @@ def world(tmp_path, monkeypatch, plugin):
             upload_repository=UploadRepository(),
             storage_driver=LocalFileStorageDriver(str(tmp_path / "library")),
         )
-        monkeypatch.setattr(runtime_registries, "_container", SimpleNamespace(media_store=store))
+        monkeypatch.setattr(runtime_registries, "_container", SimpleNamespace(media_store=store, model_roots=SimpleNamespace(type_dirs=lambda kind: [])))
         storage = tmp_path / "plugin-storage"
         monkeypatch.setattr(plugin.paths, "_current", plugin.paths.Roots(datasets=storage / "datasets", runs=storage / "runs"))
         plugin.tables.create_tables()

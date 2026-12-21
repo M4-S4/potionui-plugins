@@ -12,11 +12,11 @@ from .errors import Invalid
 
 if __name__.count(".") >= 2:
     from ..engine import CONFIG_SCHEMA
-    from ..engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+    from ..engine.config import DEFAULT_TARGETS, LORA_KINDS, SCHEDULERS, load_config
     from ..engine.families import sample_settings
 else:
     from engine import CONFIG_SCHEMA
-    from engine.config import DEFAULT_TARGETS, SCHEDULERS, load_config
+    from engine.config import DEFAULT_TARGETS, LORA_KINDS, SCHEDULERS, load_config
     from engine.families import sample_settings
 
 CONFIG_FILE = "config.yaml"
@@ -40,6 +40,13 @@ SAMPLE_SIDE = "sample_side"
 SPEED_LORA = "speed_lora"
 SPEED_LORA_GONE = ("speed_lora_not_available", "The speed LoRA file of this sample quality is no longer on the server.")
 LEARNING_RATE = "learning_rate"
+ANCHOR_WEIGHT = "anchor_weight"
+RANK_FLOOR = "rank_floor"
+FACE_WEIGHT = "face_weight"
+PRESERVATION = "preservation"
+EXTRA_RESOLUTIONS = "extra_resolutions"
+LORA_KIND = "lora_kind"
+WEIGHT_LIMIT = 1000
 PROMPT = "prompt"
 NO_PRESET = (
     "no_memory_preset",
@@ -93,6 +100,20 @@ def _flag(name, value):
     return value
 
 
+def _weight(name, value):
+    return _real(name, value, accepts=lambda weight: 0 <= weight <= WEIGHT_LIMIT, expected=f"a number from 0 to {WEIGHT_LIMIT}")
+
+
+def _fraction(name, value):
+    return _real(name, value, accepts=lambda weight: 0 <= weight <= 1, expected="a number from 0 to 1")
+
+
+def _subset(name, value, options):
+    if not isinstance(value, list) or len(set(value)) != len(value) or not all(_is_whole(item) and item in options for item in value):
+        raise _invalid(name, f"a list without repeats taken from {', '.join(str(option) for option in options)}")
+    return sorted(value, reverse=True)
+
+
 def _speed_lora(profile):
     speed = profile.get(SPEED_LORA)
     return None if speed is None else weights.speed_lora(speed["sha256"])
@@ -103,7 +124,10 @@ def profiles(adapter) -> dict:
 
 
 def choices(adapter) -> dict:
-    return {RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)), SAMPLE_SIDE: list(adapter.resolutions)}
+    return {
+        RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)),
+        SAMPLE_SIDE: list(adapter.resolutions), LORA_KIND: list(LORA_KINDS),
+    }
 
 
 def settle(recipe, adapter, dataset, raw) -> dict:
@@ -111,15 +135,17 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     if not isinstance(raw, dict):
         raise _invalid("options", "a mapping of option names to values")
     max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
+    rank = _whole("rank", raw.get("rank", recipe.rank), 1, RANK_LIMIT)
     offered = choices(adapter)
+    resolution = _choice(RESOLUTION, raw.get(RESOLUTION, max(offered[RESOLUTION])), offered[RESOLUTION])
     rules = {
-        "rank": (recipe.rank, partial(_whole, low=1, high=RANK_LIMIT)),
+        "rank": (rank, _kept),
         "alpha": (recipe.alpha, partial(
             _real, accepts=lambda value: 0 < value <= ALPHA_LIMIT, expected=f"a number above 0 and at most {ALPHA_LIMIT}",
         )),
         LEARNING_RATE: (recipe.learning_rate, _learning_rate),
         MAX_STEPS: (max_steps, _kept),
-        RESOLUTION: (max(offered[RESOLUTION]), partial(_choice, options=offered[RESOLUTION])),
+        RESOLUTION: (resolution, _kept),
         SCHEDULER: (recipe.scheduler, partial(_choice, options=offered[SCHEDULER])),
         "warmup_steps": (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
         "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
@@ -130,6 +156,12 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         SAMPLES_AT_START: (True, _flag),
         SAMPLE_SIDE: (max(offered[SAMPLE_SIDE]), partial(_choice, options=offered[SAMPLE_SIDE])),
         "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
+        ANCHOR_WEIGHT: (0.0, _weight),
+        RANK_FLOOR: (0, partial(_whole, low=0, high=rank)),
+        FACE_WEIGHT: (1.0, _fraction),
+        PRESERVATION: (0.0, _weight),
+        EXTRA_RESOLUTIONS: ([], partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
+        LORA_KIND: (LORA_KINDS[0], partial(_choice, options=offered[LORA_KIND])),
     }
     unknown = sorted(set(raw) - set(rules))
     if unknown:
@@ -167,7 +199,8 @@ def periods_of(config) -> dict:
 
 
 def buckets(adapter, options) -> dict:
-    return {"area": options[RESOLUTION] ** 2, "step": adapter.bucket_step, UPSCALE: options[UPSCALE]}
+    extra = [side**2 for side in options.get(EXTRA_RESOLUTIONS, [])]
+    return {"area": options[RESOLUTION] ** 2, "step": adapter.bucket_step, UPSCALE: options[UPSCALE], **({"extra_areas": extra} if extra else {})}
 
 
 def _preset(adapter, denoiser_format):
@@ -201,7 +234,12 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "flip": recipe.flip,
         },
         "buckets": buckets(adapter, options),
-        "lora": {"rank": options["rank"], "alpha": options["alpha"], "targets": DEFAULT_TARGETS},
+        "lora": {
+            "rank": options["rank"], "alpha": options["alpha"], "targets": DEFAULT_TARGETS,
+            **({ANCHOR_WEIGHT: options[ANCHOR_WEIGHT]} if options[ANCHOR_WEIGHT] else {}),
+            **({"rank_by_sigma": options[RANK_FLOOR]} if options[RANK_FLOOR] else {}),
+            **({"kind": options[LORA_KIND]} if options[LORA_KIND] != LORA_KINDS[0] else {}),
+        },
         "noise": deepcopy(adapter.noise),
         "optimizer": {
             "name": recipe.optimizer,
@@ -216,6 +254,8 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "max_steps": options[MAX_STEPS],
             "max_hours": max_hours,
             "precision": adapter.precision,
+            **({"loss_mask": options[FACE_WEIGHT]} if options[FACE_WEIGHT] != 1 else {}),
+            **({PRESERVATION: options[PRESERVATION]} if options[PRESERVATION] else {}),
         },
         "memory_preset": _preset(adapter, denoiser_format),
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},

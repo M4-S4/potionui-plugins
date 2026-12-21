@@ -4,12 +4,14 @@ from dataclasses import dataclass
 
 from torch import Tensor
 
+from ..config import CAPTION_STYLES
 from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
+ENGINE_FAMILIES = (*FAMILIES, "flux2_klein")
 REQUIRED_ATTRIBUTES = (
-    "family", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
-    "resolutions", "precision", "memory_presets", "load_test",
+    "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
+    "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
 )
 REQUIRED_METHODS = (
     "accepts", "load_text_encoder", "encode_captions", "load_vae", "encode_images", "decode", "load_denoiser",
@@ -59,6 +61,7 @@ class LoadTestRecipe:
 
 class FamilyAdapter:
     family: str
+    label: str
     adapter_version: str
     validated_core_versions: tuple
     footprint: Footprint
@@ -67,6 +70,7 @@ class FamilyAdapter:
     bucket_step: int
     resolutions: tuple
     precision: str
+    formats: tuple
     memory_presets: tuple
     load_test: LoadTestRecipe
     preset_fields: dict = {}
@@ -139,6 +143,8 @@ def register(adapter_class):
     for name in REQUIRED_METHODS:
         if getattr(adapter_class, name, None) is getattr(FamilyAdapter, name):
             raise TypeError(f"adapter {adapter_class.__name__} does not define the method {name}")
+    if adapter_class.caption_style not in CAPTION_STYLES:
+        raise TypeError(f"adapter {adapter_class.__name__} has the unknown caption style {adapter_class.caption_style}")
     if not adapter_class.sample_profiles:
         raise TypeError(f"adapter {adapter_class.__name__} defines no profile in sample_profiles")
     for name, profile in adapter_class.sample_profiles.items():
@@ -191,12 +197,26 @@ def sample_settings(profile):
     return {name: profile[name] for name in SAMPLE_SETTINGS}
 
 
-def get(family):
-    if family not in FAMILIES:
+def adapter_for(config):
+    adapter = get(config.family)
+    found = config.weights.denoiser.format
+    if found not in adapter.formats:
         raise EngineError(
             "config",
-            f"unknown model family {family!r}, known families: {', '.join(FAMILIES)}",
-            {"family": family, "known": list(FAMILIES)},
+            f"weights.denoiser.format: {found!r} is not a format of the family {config.family}, "
+            f"which reads {', '.join(adapter.formats)}",
+            {"key": "weights.denoiser.format"},
+        )
+    return adapter
+
+
+def get(family):
+    known = (*FAMILIES, *(name for name in ENGINE_FAMILIES if name not in FAMILIES))
+    if family not in known:
+        raise EngineError(
+            "config",
+            f"unknown model family {family!r}, known families: {', '.join(known)}",
+            {"family": family, "known": list(known)},
         )
     if family not in _INSTANCES:
         importlib.import_module(f"{__name__}.{family}")

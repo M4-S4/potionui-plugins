@@ -1,8 +1,9 @@
 import torch
 from torch import nn
-from torch.utils.checkpoint import checkpoint
+from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
 FORWARD = "forward"
+OFFLOADED = "lora_trainer_offloaded"
 
 
 class CheckpointedBlock(nn.Module):
@@ -11,9 +12,12 @@ class CheckpointedBlock(nn.Module):
         self.block = block
 
     def forward(self, *args, **kwargs):
-        if torch.is_grad_enabled():
+        if not torch.is_grad_enabled():
+            return self.block(*args, **kwargs)
+        if not getattr(self.block, OFFLOADED, False):
             return checkpoint(self.block, *args, use_reentrant=False, **kwargs)
-        return self.block(*args, **kwargs)
+        with set_checkpoint_early_stop(False):
+            return checkpoint(self.block, *args, use_reentrant=False, **kwargs)
 
 
 def enable_checkpointing(blocks, unchecked=0):
@@ -36,5 +40,42 @@ def compile_blocks(blocks, backend="inductor"):
     def undo():
         for block in compiled:
             block.__dict__.pop(FORWARD, None)
+
+    return undo
+
+
+def _frozen(block):
+    yield from (parameter for parameter in block.parameters() if not parameter.requires_grad)
+    yield from block.buffers()
+
+
+def offload_blocks(blocks, count, device, stage=None):
+    pin = device.type == "cuda"
+    stage = stage or (lambda home: home.to(device, non_blocking=True))
+    handles, offloaded = [], []
+    for block in list(blocks)[:count]:
+        entries = []
+        for tensor in _frozen(block):
+            home = tensor.data.to("cpu")
+            entries.append((tensor, home.pin_memory() if pin else home))
+            tensor.data = entries[-1][1]
+
+        def load(_module, _inputs, entries=entries):
+            for tensor, home in entries:
+                tensor.data = stage(home)
+
+        def unload(_module, _inputs, _output, entries=entries):
+            for tensor, home in entries:
+                tensor.data = home
+
+        handles += [block.register_forward_pre_hook(load), block.register_forward_hook(unload)]
+        setattr(block, OFFLOADED, True)
+        offloaded.append(block)
+
+    def undo():
+        for handle in handles:
+            handle.remove()
+        for block in offloaded:
+            delattr(block, OFFLOADED)
 
     return undo

@@ -45,7 +45,7 @@ def test_a_user_who_may_not_train_cannot_create_a_dataset(trainers):
         ({"name": "   "}, "invalid_name"),
         ({"name": "x" * 81}, "invalid_name"),
         ({"name": None}, "invalid_name"),
-        ({"recipe": "style"}, "invalid_recipe"),
+        ({"recipe": "landscape"}, "invalid_recipe"),
         ({"trigger_word": "z"}, "invalid_trigger_word"),
         ({"trigger_word": "z" * 33}, "invalid_trigger_word"),
         ({"trigger_word": "two words"}, "invalid_trigger_word"),
@@ -169,7 +169,7 @@ def test_an_admin_sees_another_users_dataset_and_may_delete_it_but_not_change_it
 def test_the_recipes_a_dataset_accepts_are_the_recipes_the_plugin_knows(trainers):
     from backend import recipes
 
-    assert list(recipes.RECIPES) == ["character"]
+    assert list(recipes.RECIPES) == ["character", "style", "object"]
     assert all(create(name=name, recipe=name)["recipe"] == name for name in recipes.RECIPES)
 
 

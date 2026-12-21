@@ -8,7 +8,7 @@ from ..config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..errors import EngineError
 from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
-from ..noise import sample_sigmas
+from ..noise import draw
 from . import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
 
 ARCHITECTURE = "moss-image-base"
@@ -81,6 +81,7 @@ def load_test_form(denoiser, text_encoder, vae, lora):
 @register
 class MossImageAdapter(FamilyAdapter):
     family = "moss_image"
+    label = "MOSS-Image"
     adapter_version = "1"
     validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
@@ -114,7 +115,9 @@ class MossImageAdapter(FamilyAdapter):
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)
+    caption_style = "prose"
     precision = BF16
+    formats = (INT8_CONVROT, BF16)
     memory_presets = (
         {
             "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,
@@ -219,9 +222,7 @@ class MossImageAdapter(FamilyAdapter):
         return [target for index, block in enumerate(self.blocks(module)) for target in _block_targets(index, block.proj, widths)]
 
     def sample_sigmas(self, count, generator, noise):
-        return sample_sigmas(
-            count, generator, noise.logit_mean, noise.logit_std, noise.cutoff, noise.uniform_ratio, noise.grid_steps
-        )
+        return draw(count, generator, noise)
 
     def noisy_input(self, latents, noise, sigma):
         sigma = sigma.reshape(-1, *[1] * (latents.ndim - 1))
