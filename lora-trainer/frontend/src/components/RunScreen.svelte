@@ -9,13 +9,13 @@
 	import SlowImages from './SlowImages.svelte';
 	import StageList from './StageList.svelte';
 	import SteerPanel from './SteerPanel.svelte';
-	import { cancelRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
+	import { cancelRun, finishRun, getRun, getRunEvents, getSample, getSocketTicket, resumeRun, stopRun } from '../lib/client.js';
 	import { emptyFeed, progressFigures, readEvents, sampleGroups } from '../lib/events.js';
 	import { eventTime, sampleProfileNote } from '../lib/format.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary } from '../lib/runs.js';
+	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary, waitText } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 	import { runStages } from '../lib/stages.js';
 	import { resumeBody, settingsForm } from '../lib/steer.js';
@@ -80,9 +80,22 @@
 		busy = true;
 		const result = await call(api, runId, body);
 		busy = false;
-		if (!result.ok) return toast(host(), 'error', result.error.message);
-		run = result.data;
+		if (!result.ok) {
+			toast(host(), 'error', result.error.message);
+			return false;
+		}
+		run = { ...result.data, checkpoints: run.checkpoints };
 		poller.poll();
+		return true;
+	}
+
+	async function finish() {
+		const sure = await confirm(host(), {
+			title: 'Finish here',
+			message: 'End the training at its last checkpoint? You then choose among the checkpoints it has, and the run cannot be resumed.',
+			confirmLabel: 'Finish here'
+		});
+		if (sure && (await act(finishRun))) onResult();
 	}
 
 	async function cancel() {
@@ -105,12 +118,16 @@
 				<p class="text-xs text-fg-muted">
 					{summary.step}{summary.queue ? ` · ${summary.queue}` : ''}{summary.intent ? ` · ${summary.intent}` : ''}
 				</p>
+				{#if summary.wait}
+					<p class="text-xs text-fg-muted">{waitText(summary.wait, (date) => date.toLocaleString())}</p>
+				{/if}
 				<p class="text-xs text-fg-subtle">
 					{#if summary.started}Started {summary.started.toLocaleString()}{/if}{#if summary.finished}{summary.started ? ' · ' : ''}Finished {summary.finished.toLocaleString()}{/if}
 				</p>
 			</div>
 			{#if actions.stop}<ActionButton disabled={busy} onclick={() => act(stopRun)}>Stop</ActionButton>{/if}
 			{#if actions.resume}<ActionButton variant="primary" disabled={busy} onclick={() => act(resumeRun, resumeBody(settings))}>Resume</ActionButton>{/if}
+			{#if actions.finish}<ActionButton disabled={busy} onclick={finish}>Finish here</ActionButton>{/if}
 			{#if actions.cancel}<ActionButton variant="danger" disabled={busy} onclick={cancel}>Cancel</ActionButton>{/if}
 			{#if actions.result}<ActionButton variant="primary" onclick={onResult}>{resultLabel(run)}</ActionButton>{/if}
 		{/if}

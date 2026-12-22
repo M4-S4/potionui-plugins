@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person from your own images on your PotionUI ser
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.2.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
+Version 0.3.0. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -20,7 +20,7 @@ Version 0.2.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
 - **A language model with vision** that PotionUI lends you, to write the captions for you. Without one, you write them yourself.
 - **Disk space**: a run of the default length writes about 3 GB (checkpoints, samples and caches). **Clean up** frees most of it once you have exported.
 
-Training opens only on the PotionUI versions it was tested on, 0.4.0 for this version. On another version the page says so; an admin can allow training anyway in the settings, at their own risk.
+Training opens only on the PotionUI versions it was tested on, 0.4.0 and 0.4.1 for this version. On another version the page says so; an admin can allow training anyway in the settings, at their own risk.
 
 ## Who can train
 
@@ -32,11 +32,11 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 2. **Captions.** Each image needs a caption that describes the pose, the framing, the clothes, the setting and the light, never the face. **Write captions automatically** asks the language model for them; you can edit any of them, and give an image up to three caption variants, of which training picks one at random at each step. Training puts the trigger and class words at the start of every caption by itself, so they are never written into the captions.
 
    ![The dataset of Lumi: the Captions panel with Write captions automatically, then the images, each with its caption and its caption variants](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/dataset-dark.webp)
-3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
+3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, captions that repeat each other, no face or several faces found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. **Training** offers two kinds of run: **Shorter training**, or **Only with the trigger word**, which takes about 2.3 times as long but keeps the person out of images that do not use the trigger word. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
 
-   ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server, the advanced options and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
+   ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server with 900 steps, the two kinds of training with their time and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
 
-4. **Follow the run.** The Run screen shows the stages, the step, the time left, the loss curve, the samples drawn every 300 steps and the images that learn slowly. **Draw samples now**, **Save a checkpoint now** and the periods of checkpoints and samples work during the run. **Stop** saves a checkpoint at the current step and **Resume** continues from it.
+4. **Follow the run.** The Run screen shows the stages, the step, the time left, the loss curve, the samples drawn every 300 steps and the images that learn slowly. **Draw samples now**, **Save a checkpoint now** and the periods of checkpoints and samples work during the run. **Stop** saves a checkpoint at the current step and **Resume** continues from it; **Finish here** ends the training there instead, to choose and export one of the checkpoints it has.
 
    ![A run training at step 166 of 300 on a test server: the Control panel with Draw samples now, Save a checkpoint now and the periods, the stages with the time left, and the loss curve](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/run-dark.webp)
 
@@ -46,7 +46,7 @@ The last finished trainings also sit at the top of the home page of LoRA Trainer
 
 ![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-A run of 1800 steps, the default, took about 3 hours on a 12 GB card in our tests, samples included.
+On a 12 GB card, the 900 steps of a default Character run take about 40 minutes at the speed of our tests (about 1 h 30 with **Only with the trigger word**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take twice as long. Without a C compiler on the server the 900 steps take about 1 hour; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
@@ -56,7 +56,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Limits worth knowing
 
-- One recipe in this version: a person (character), trained on MOSS-Image. No style or object recipe yet.
+- Three recipes, trained on MOSS-Image: a person (character), a style and an object. Style and Object keep the settings Character had before (1800 steps, alpha 1) and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
 - Only the int8 base model can be trained on 12 GB. The bf16 base model is refused.
 - A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
 - The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.
@@ -65,6 +65,18 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes
+
+### What changed in 0.3.0
+
+- **PotionUI 0.4.1.** Training opens on it as on 0.4.0.
+- **Faster training.** On a 12 GB card a step takes about 2.6 seconds instead of 5, so 1800 steps take about 1 h 20 instead of 2 h 30, before the time of the samples. The likeness score was 0.62 instead of 0.65 in the test, on one person. It needs the C compiler that the current Docker image of PotionUI installs; without it a step takes about 4 seconds.
+- **Shorter Character runs.** A Character run now defaults to 900 steps and alpha 16 instead of 1800 steps and alpha 1, which halves its time. The likeness score was 0.64 instead of 0.62 in the test, on one person; the likeness of other people rose from 0.41 to 0.45, within the limit set before the test. Both stay adjustable in New run.
+- **Only with the trigger word.** New run offers a second kind of training that keeps the person out of images that do not use the trigger word. It takes about 2.3 times as long. Measured on one person.
+- **Finish here.** A stopped run no longer has to be resumed to the end: choose and export one of the checkpoints it already has.
+- **More warnings in the Check.** It warns when two captions are nearly the same, when the captions of the dataset repeat each other, and when an image of a person shows several faces.
+- **Style and Object recipes.** Not measured on a real run yet: they keep 1800 steps and alpha 1.
+- **Start later, limits and assistant.** A run can wait for a time or for a free graphics card, an admin can limit the training disk and hours per plan, and the assistant or an MCP client can read your runs, plan one and start it with your approval.
+- **Experimental options.** Six quality options and the LoKr adapter, all off by default. Only the anchor and the preservation were measured, on one person.
 
 ### What changed in 0.2.0
 

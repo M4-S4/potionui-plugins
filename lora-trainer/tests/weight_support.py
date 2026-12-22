@@ -121,3 +121,34 @@ def catalogue(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "visible_model_ids", fake.visible_ids)
     monkeypatch.setattr(models, "model_for_sha256", fake.for_sha256)
     return fake
+
+
+KLEIN_HIDDEN, KLEIN_MLP, KLEIN_DOUBLES, KLEIN_SINGLES = 8, 12, 2, 3
+
+
+def klein_shapes(hidden=KLEIN_HIDDEN, mlp=KLEIN_MLP):
+    double = {"attn.qkv": [3 * hidden, hidden], "attn.proj": [hidden, hidden], "mlp.0": [2 * mlp, hidden], "mlp.2": [hidden, mlp]}
+    single = {"linear1": [3 * hidden + 2 * mlp, hidden], "linear2": [hidden, hidden + mlp]}
+    return double, single
+
+
+def klein_entries(doubles=KLEIN_DOUBLES, singles=KLEIN_SINGLES, dtype="BF16", prefix="", guidance=False):
+    double, single = klein_shapes()
+    entries = {
+        f"{prefix}double_stream_modulation_img.lin.weight": ("BF16", [6 * KLEIN_HIDDEN, KLEIN_HIDDEN]),
+        f"{prefix}img_in.weight": ("BF16", [KLEIN_HIDDEN, 128]),
+    }
+    if guidance:
+        entries[f"{prefix}guidance_in.in_layer.weight"] = ("BF16", [KLEIN_HIDDEN, 256])
+    for index in range(doubles):
+        for stream in ("img", "txt"):
+            for name, shape in double.items():
+                entries[f"{prefix}double_blocks.{index}.{stream}_{name}.weight"] = (dtype, shape)
+    for index in range(singles):
+        for name, shape in single.items():
+            entries[f"{prefix}single_blocks.{index}.{name}.weight"] = (dtype, shape)
+    return entries
+
+
+def klein_file(path, **options):
+    return write_header_file(path, klein_entries(**options))

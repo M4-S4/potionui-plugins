@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUN_POLL_MS, hasResult, isLive, resultActions, resultLabel, runActions, runSummary } from './runs.js';
+import { RUN_POLL_MS, hasResult, isLive, resultActions, resultLabel, runActions, runSummary, waitText } from './runs.js';
 
 const STATES = ['queued', 'preparing', 'caching', 'training', 'yielded', 'interrupted', 'selecting', 'exporting', 'done', 'failed', 'cancelled'];
 
@@ -110,24 +110,24 @@ test('each state offers only the actions the server accepts', () => {
 	const offered = Object.fromEntries(STATES.map((state) => [state, runActions(run({ state }))]));
 
 	assert.deepEqual(offered, {
-		queued: { stop: false, cancel: true, resume: false, result: false, purge: false },
-		preparing: { stop: true, cancel: true, resume: false, result: false, purge: false },
-		caching: { stop: true, cancel: true, resume: false, result: false, purge: false },
-		training: { stop: true, cancel: true, resume: false, result: false, purge: false },
-		yielded: { stop: true, cancel: true, resume: false, result: false, purge: false },
-		interrupted: { stop: false, cancel: true, resume: true, result: false, purge: false },
-		selecting: { stop: false, cancel: true, resume: false, result: true, purge: false },
-		exporting: { stop: false, cancel: false, resume: false, result: true, purge: false },
-		done: { stop: false, cancel: false, resume: false, result: true, purge: false },
-		failed: { stop: false, cancel: false, resume: false, result: false, purge: true },
-		cancelled: { stop: false, cancel: false, resume: false, result: false, purge: true }
+		queued: { stop: false, cancel: true, resume: false, finish: false, result: false, purge: false },
+		preparing: { stop: true, cancel: true, resume: false, finish: false, result: false, purge: false },
+		caching: { stop: true, cancel: true, resume: false, finish: false, result: false, purge: false },
+		training: { stop: true, cancel: true, resume: false, finish: false, result: false, purge: false },
+		yielded: { stop: true, cancel: true, resume: false, finish: false, result: false, purge: false },
+		interrupted: { stop: false, cancel: true, resume: true, finish: false, result: false, purge: false },
+		selecting: { stop: false, cancel: true, resume: false, finish: false, result: true, purge: false },
+		exporting: { stop: false, cancel: false, resume: false, finish: false, result: true, purge: false },
+		done: { stop: false, cancel: false, resume: false, finish: false, result: true, purge: false },
+		failed: { stop: false, cancel: false, resume: false, finish: false, result: false, purge: true },
+		cancelled: { stop: false, cancel: false, resume: false, finish: false, result: false, purge: true }
 	});
-	assert.deepEqual(runActions(null), { stop: false, cancel: false, resume: false, result: false, purge: false });
+	assert.deepEqual(runActions(null), { stop: false, cancel: false, resume: false, finish: false, result: false, purge: false });
 });
 
 test('a running run whose stop is asked offers only cancel, and nothing more once cancel is asked', () => {
-	assert.deepEqual(runActions(run({ state: 'training', intent: 'stop' })), { stop: false, cancel: true, resume: false, result: false, purge: false });
-	assert.deepEqual(runActions(run({ state: 'caching', intent: 'cancel' })), { stop: false, cancel: false, resume: false, result: false, purge: false });
+	assert.deepEqual(runActions(run({ state: 'training', intent: 'stop' })), { stop: false, cancel: true, resume: false, finish: false, result: false, purge: false });
+	assert.deepEqual(runActions(run({ state: 'caching', intent: 'cancel' })), { stop: false, cancel: false, resume: false, finish: false, result: false, purge: false });
 });
 
 test('a followed run is read again every two seconds', () => {
@@ -157,4 +157,32 @@ test('a run summary names the dataset of the run, or nothing once the dataset is
 	assert.equal(runSummary(run({ dataset: { id: 'd1', name: 'Portraits' } })).dataset, 'Portraits');
 	assert.equal(runSummary(run({ dataset: null })).dataset, '');
 	assert.equal(runSummary(run({})).dataset, '');
+});
+
+test('a queued run with a delayed start says when it may start, other runs say nothing', () => {
+	const delayed = runSummary({ state: 'queued', start_after: '2026-12-21 01:30:00.000000', idle_minutes: 15 });
+	const timeOnly = runSummary({ state: 'queued', start_after: '2026-12-21 01:30:00.000000', idle_minutes: null });
+	const idleOnly = runSummary({ state: 'queued', start_after: null, idle_minutes: 30 });
+	const format = (date) => date.toISOString();
+
+	assert.deepEqual(delayed.wait, { at: new Date(Date.UTC(2026, 11, 21, 1, 30)), idleMinutes: 15 });
+	assert.equal(waitText(delayed.wait, format), 'Starts after 2026-12-21T01:30:00.000Z, once the graphics card has been free for 15 min');
+	assert.equal(waitText(timeOnly.wait, format), 'Starts after 2026-12-21T01:30:00.000Z');
+	assert.equal(waitText(idleOnly.wait, format), 'Starts once the graphics card has been free for 30 min');
+	assert.equal(runSummary({ state: 'queued' }).wait, null);
+	assert.equal(runSummary({ state: 'training', start_after: '2026-12-21 01:30:00.000000', idle_minutes: 15 }).wait, null);
+	assert.equal(waitText(null, format), '');
+});
+
+test('a stopped run can be finished at its last checkpoint, unless it has none or goes back to the queue by itself', () => {
+	const stopped = (fields) => runActions(run({ state: 'interrupted', interrupted_by: 'user', checkpoints: [{ id: 'c1', step: 640 }], ...fields })).finish;
+
+	assert.equal(stopped({}), true);
+	assert.equal(stopped({ interrupted_by: 'engine' }), true);
+	assert.equal(stopped({ interrupted_by: 'gpu' }), true);
+	assert.equal(stopped({ interrupted_by: 'server' }), false);
+	assert.equal(stopped({ interrupted_by: 'generation' }), false);
+	assert.equal(stopped({ checkpoints: [] }), false);
+	assert.equal(stopped({ checkpoints: undefined }), false);
+	assert.equal(stopped({ state: 'training' }), false);
 });

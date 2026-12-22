@@ -13,7 +13,16 @@ In **Admin › Plugins › LoRA Trainer › Settings**:
 | Longest training run | 24 hours by default, from 1 to 168. A run that reaches it stops and keeps its last checkpoint. Only the training steps count, not the time spent waiting or paused. |
 | Wait before a paused run resumes | 30 seconds by default, from 5 to 600: how long the server must stay free of generations before a paused run takes the graphics card again. |
 | Disk space for datasets and runs | 100 GB by default, from 1 to 10 000. A new run is refused once the datasets and runs of LoRA Trainer hold this much. |
-| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
+| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 and 0.4.1 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
+
+### Limits per plan
+
+The plugin adds two limits that an admin can put on a plan in **Admin › Plans**, like any other limit of the server. Both apply per user, on top of the settings above, and an admin the plan settings exempt is never refused.
+
+| Limit | What counts |
+|---|---|
+| Disk space for training datasets and runs | The files of the user's datasets and runs. The shared training cache does not count. A new run is refused when its estimate would go over. |
+| Training hours per month | The time the user's runs held the graphics card this month: preparing, caching, training and drawing samples. Time paused for a generation or waiting for a choice does not count. A new run is refused once the hours are spent, until the first day of next month. A run already going is not stopped. |
 
 An admin also sees a **Training cache** block on the home page of LoRA Trainer, with the size of the cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
 
@@ -28,10 +37,10 @@ Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not tr
 | Field | Rule |
 |---|---|
 | Name | 1 to 80 characters, unique among your datasets. |
-| Recipe | Character, the only recipe in this version. |
+| Recipe | Character (a person), Style or Object. The recipe sets the instruction given to the language model that writes the captions, the sample prompts and how the likeness is scored; the training settings are those of Character for all three. |
 | Trigger word | 2 to 32 letters, digits, underscores or hyphens: the made-up word that calls the person in a prompt. |
 | Class word | One line of 1 to 40 characters, such as `woman`, `man` or `person`. |
-| Consent | A box to tick: the person shown in the images agreed to have a LoRA trained on their likeness. The page does not create a dataset without it. |
+| Consent | A box to tick. Character: the person shown in the images agreed to have a LoRA trained on their likeness. Style and Object: you may use the images to train a LoRA on them. The page does not create a dataset without it. |
 | Images | 200 at most, PNG, JPEG or WebP, from your Library, your History or your Kits, or uploaded from your computer into your Library. |
 | Caption | 2000 characters at most, plus up to three variants of the same length. |
 
@@ -42,6 +51,8 @@ An image can be excluded from the next runs without being removed from the datas
 **Write captions automatically** sends each image without a caption to a language model with vision that PotionUI lends you: your default model, or one an admin assigned to you. The model is asked for three captions of the image that describe the pose, the framing, the clothing, the setting and the light, never the face nor any permanent feature, and without a name or a trigger word. The first becomes the caption, the others its variants. **Cancel captioning** stops the job, and **Resume captioning** goes on with the images still without a caption.
 
 Training puts the trigger word and the class word at the start of every caption by itself. At each step it picks one of the captions of the image at random, when the image has variants.
+
+Each image can also keep one caption per style, beside its prose caption: `tags` (comma-separated tags) and `json` (a structured description). Every model family reads one style, and a run trains on the captions of that style; the Check and the frozen version of the dataset use them too. The families offered today all read prose. A caption in another style is set through the item route with `style`; the page edits prose only for now.
 
 ## The Check
 
@@ -57,15 +68,22 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | Low resolution | Warning | An image with less than 9/10 of the area of the training size. It trains at a lower resolution, or is enlarged when **Upscale small images** is on. |
 | Blurry image | Warning | The sharpness of the image (variance of the Laplacian) is under 100. |
 | Near-duplicate images | Warning | Two images whose embeddings are 95 % alike or more. Needs an image embedder among the models of the server, else a warning says they were not looked for. |
-| No face | Warning | No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
+| Similar captions | Warning | The caption of an image shares 80 % or more of its words with the caption of another image. The words count once each, without case, order or punctuation. |
+| Captions that repeat each other | Warning | Half of the pairs of captions of the dataset share 50 % or more of their words. Looked for from 10 captions on. |
+| No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
+| Several faces | Warning | Character only. More than one face was found on the image, people in the background included. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
 | Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file. |
 | Not enough disk space | Blocking | Less free disk than the run needs. |
 | Over the disk quota | Blocking | The run would bring LoRA Trainer over its quota. |
+| Over the disk of the plan | Blocking | The run would bring the user's datasets and runs over the disk limit of their plan. |
+| Training hours spent | Blocking | The user has spent the training hours of their plan this month. |
 | No graphics card | Blocking | The server has no graphics card that training can use. |
 | Version not tested | Blocking | The PotionUI version is not one the model family was tested on, and the admin setting is off. |
 
-Each finding on an image shows the image, with **Exclude** and **Remove**.
+Each finding on an image shows the image, with **Exclude** and **Remove**. A finding about a caption also shows the caption to edit, and a similar caption names the image it is close to.
+
+The two findings on similar captions compare the main caption of each image, not its variants, and leave out captions of fewer than 6 different words. Their limits come from the captions of one dataset.
 
 The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than about 10 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
 
@@ -75,11 +93,32 @@ On a server without a graphics card that training can use, the page says "This s
 
 The New run screen fills every option from the recipe; **Advanced options** shows them all.
 
+### Training
+
+New run asks for one of two kinds of training, each with its expected time:
+
+- **Shorter training**, the default. The class word alone, without the trigger word, also brings back what you trained.
+- **Only with the trigger word**. After each image, the model with the LoRA is also held close to the base model on the same caption without the trigger word. What you trained then appears far less without the trigger word.
+
+Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB card, on one person, with one run of each kind:
+
+| | Shorter training | Only with the trigger word |
+|---|---|---|
+| Time of a step | 2.6 seconds | 5.9 seconds |
+| Whole run, with fewer samples than the default | 1 h 23 | 3 h 11 |
+| Likeness with the trigger word (higher is better) | 0.62 | 0.72 |
+| Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
+| Likeness of other people (lower is better) | 0.41 | 0.20 |
+
+Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the 900 steps and alpha 16 that Character uses by default.
+
+### All the options
+
 | Option | Default | Range |
 |---|---|---|
-| Steps | 1800 | 1 to 20 000 |
+| Steps | 900 with Character, 1800 with Style and Object | 1 to 20 000 |
 | Rank | 16 | 1 to 128 |
-| Alpha | 1.0 | above 0, at most 128 |
+| Alpha | 16 with Character, 1 with Style and Object | above 0, at most 128 |
 | Learning rate | 0.0001 | 0.000001 to 0.01 |
 | Scheduler | constant | constant, constant with warmup, cosine |
 | Warmup steps | 0 | 0 to Steps |
@@ -92,6 +131,16 @@ The New run screen fills every option from the recipe; **Advanced options** show
 | Samples before training | on | on or off |
 | Sample size | 1024 | 512, 768 or 1024 pixels of side |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
+
+The steps and the alpha of Character come from two full runs that differed only by alpha, 16 and 1, on one person with one seed. Likeness was scored every 300 steps on 8 images: with alpha 16 it passed the limit set before the test at step 600, and with alpha 1 at step 900. At step 900 with alpha 16, on the full set of test images, the scores were:
+
+| | Alpha 16, 900 steps | Alpha 1, 1800 steps |
+|---|---|---|
+| Likeness with the trigger word (higher is better) | 0.64 | 0.62 |
+| Likeness without the trigger word (lower is better) | 0.64 | 0.62 |
+| Likeness of other people (lower is better) | 0.45 | 0.41 |
+
+For a person that comes out too weak, raise Steps.
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 
@@ -107,23 +156,51 @@ Samples before training draws the sample prompts with the base model alone, befo
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 
+### Speed
+
+With the int8 base model, a run compiles the blocks of the model and computes the LoRA in the precision of the model (bf16), while the weights of the LoRA stay in float32. In a full run of 1 800 steps at 1024 pixels on a 12 GB card, a step took about 2.6 seconds instead of 5, the likeness score was 0.62 instead of 0.65, within the limit set before the test, and the card stayed below its earlier peak. That comparison was made on one person with one seed.
+
+Compiling needs a C compiler and the Python headers beside the server, which the current Docker image of PotionUI installs. When one is missing, or when the compilation fails at the first step, the run says so in a warning and goes on without it: a step then takes about 4 seconds, and the training time shown before the launch is too short. The first step takes longer, up to about 30 seconds in our tests, and so can the first step at another image size, with the preservation, or the first Turbo sample.
+
+A LoKr adapter is compiled too, but keeps its computation in float32. A run created before this version keeps its own settings when it resumes.
+
+### Quality, experimental
+
+These options are off by default. Anchor weight and Preservation weight have been measured on one character only. Preservation at 1 on every step is what **Only with the trigger word** sets, see Training above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
+
+| Option | Off at | Range | What it does |
+|---|---|---|---|
+| Anchor weight | 0 | 0 to 1000 | Adds to each step the weighted squared size of every change the LoRA makes to the model, to keep the changes small. Meant to make the person appear less in images without the trigger word. The Run events carry the size of the LoRA at each step. |
+| Rank at high noise | 0 | 0 to Rank | On each step, keeps only this many ranks of every LoRA when the noise is full and every rank when there is no noise, in between in proportion. The samples and the exported LoRA use every rank. |
+| Weight outside the face | 1 | 0 to 1 | The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
+| Preservation weight | 0 | 0 to 1000 | After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
+| Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
+| Also train at | none | other sides of the family | Each image is also trained at each size ticked, as one more image of the epoch, unless it lands on the same size as before. The cache holds the images at every size. |
+| Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
+
+The face boxes are found when the dataset is frozen for a run, by the face detector of the server, and written with the captions of that version. A version frozen without a face detector, or before this version of the plugin, has no box: with Weight outside the face below 1, the run warns and trains as if it were 1. The dataset is frozen again with the boxes on the next run when faces are found.
+
 ## The states of a run
 
 | State | Meaning |
 |---|---|
-| Waiting in the queue | Another run trains; one run trains at a time. |
+| Waiting in the queue | Another run trains, one run trains at a time; or the run was launched for later and waits for its time. |
 | Preparing | The engine starts and loads the models. |
 | Preparing the images and captions | The images and captions are encoded once and kept in the training cache, which the next runs of the same images reuse. |
 | Training | The steps run. |
 | Paused for a generation | A generation took the graphics card; the run resumes by itself. |
-| Interrupted | You stopped the run, the server stopped, a generation needed the graphics card, or the graphics card had too little free memory to start. The page says which. A run stopped by the server or by a generation goes back to its place in the queue by itself; one you stopped waits for **Resume**. |
-| Training finished | The run waits for you to choose a checkpoint. |
+| Interrupted | You stopped the run, the server stopped, a generation needed the graphics card, or the graphics card had too little free memory to start. The page says which. A run stopped by the server or by a generation goes back to its place in the queue by itself; one you stopped waits for **Resume** or **Finish here**. |
+| Training finished | The run waits for you to choose a checkpoint: it did all its steps, or you ended it with **Finish here**. |
 | Exporting | The chosen checkpoint is being written to the models of the server. |
 | Done | Exported. Another checkpoint can still be exported until Clean up. |
 | Failed | The engine stopped on an error. The page shows it; the engine log of the run has the detail. |
 | Cancelled | You cancelled the run. |
 
+**Start later**, next to **Launch**, keeps the run in the queue until a time you choose, until the graphics card has been free of generations for a number of minutes (up to 1 440), or both. Runs queued behind it that may start go first. The run page and the list say what it waits for.
+
 **Stop** saves a checkpoint at the current step and ends the run as Interrupted. **Resume** continues from the last checkpoint and may change the learning rate. **Cancel** ends the run for good.
+
+**Finish here**, on an interrupted run that has a checkpoint, ends the training at its last checkpoint and opens the Result screen, after asking to confirm. You choose, export and test among the checkpoints it has, like after a full run, but the run can no longer be resumed. The checkpoint saved by **Stop** has no samples when the stop falls between two rounds of samples: **Draw samples** draws them.
 
 ### During the run
 
@@ -137,7 +214,7 @@ The Run screen shows the stages with their progress and the time left, the step,
 
 ## The result
 
-When training ends, the Result screen lists one row per checkpoint with all its samples. An export card at the top, which stays in view on a wide screen, names the picked checkpoint and holds the export name, **Export**, **Test**, the last test and **Clean up**. Below it, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. The score compares the faces of the samples to the faces of the dataset and gives each checkpoint a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
+When training ends, the Result screen lists one row per checkpoint with all its samples. An export card at the top, which stays in view on a wide screen, names the picked checkpoint and holds the export name, **Export**, **Test**, the last test and **Clean up**. Below it, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style or Object run, it compares each whole sample image to the images of the dataset with the image embedder of the server. Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
 
 Each score comes with a margin of error, shown as `± 0.06` and as a light band on its bar: two rows whose bands overlap cannot be told apart. With the 2 samples of a run the margin comes from a measured spread of the score between images; from 5 images on, it comes from the images of that checkpoint. **Refine +8**, on a row, draws 8 more images of that checkpoint, with the prompts of the run and new seeds, and scores them: the score becomes the mean of all its images and the margin narrows. Refine it again for 8 more. It uses the graphics card like **Draw samples** below, and needs the checkpoint to have samples first. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It can be exported like the others.
 
@@ -147,7 +224,7 @@ A merged checkpoint starts with no samples and no score. **Draw samples**, on an
 
 ### Export
 
-Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word and the base model it was trained on; the other training settings stay in the run.
+Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word (also under `modelspec.trigger_phrase`) and the base model it was trained on; the other training settings stay in the run.
 
 After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
 
@@ -157,16 +234,30 @@ After an export, any checkpoint whose file is still there, the merged one includ
 
 **Clean up** deletes every checkpoint but the last exported one, the optimizer state, and the text and image caches of the run, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the list and can no longer be exported.
 
+## Assistant and MCP
+
+Five tools let the assistant of PotionUI, and MCP clients with a key of the user, look at your training and start a run. They see what you see on the page: your own datasets and runs, every one for an administrator.
+
+| Tool | What it returns |
+|---|---|
+| `lora_trainer_datasets` | Your datasets: id, name, recipe, trigger word, class word. |
+| `lora_trainer_runs` | Your runs, newest first: state, step out of the total, place in the queue, model family, dataset. |
+| `lora_trainer_run` | One run by id: state, step, error if any, and its checkpoints with their identity score. |
+| `lora_trainer_plan` | Runs the Check of a new run without starting it, from a dataset, the model ids of the base model files and optional run options. When the run can start, also returns a launch token, valid 10 minutes. |
+| `lora_trainer_start` | Starts the run a launch token stands for. The Check runs again first. A token works once, and only for the user who asked for it. In the assistant, you approve the start before it happens. |
+
+No tool stops, exports or deletes anything. Launch tokens live in the server's memory: a restart forgets them.
+
 ## Files on the server
 
-Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.
+Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes up to about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.
 
 ## Limits
 
-- One recipe, a person (character), on one model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
+- The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
+- One model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
-- Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
 - **Test** proves that a generation with the LoRA finished, not that every key of the file was applied: the count of applied and rejected keys is written only to the log of the server.
 - The engine reads commands between two steps and between two captions, and reads Stop and the graphics card requests of a generation at every denoising step of a sample. A generation that starts while samples are being drawn waits a few seconds: the run saves a checkpoint at its current step and resumes from it once the server is free. The samples of that step can stay incomplete; **Refine +8** draws more on the Result screen.

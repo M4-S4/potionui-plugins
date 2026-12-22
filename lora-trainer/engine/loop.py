@@ -17,10 +17,10 @@ from safetensors.torch import load_file
 from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
 from .cache import TensorCache, fingerprint
 from .config import COMPILE_BLOCKS, load_config
-from .data import epoch_batches, load_pixels, read_dataset
+from .data import bucket_size, epoch_batches, face_weights, load_pixels, read_dataset
 from .errors import EngineError, classify
-from .families import Conditioning, get
-from .lora import inject
+from .families import Conditioning, adapter_for
+from .lora import inject, rank_mask
 from .protocol import (
     CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
 )
@@ -42,6 +42,8 @@ EMA_DECAY = 0.9
 FLIP_PROBABILITY = 0.5
 UNCONDITIONAL = ""
 GENERATORS = ("data", "noise", "sigma", "augment")
+PRESERVATION_NOISE = "preservation"
+PRESERVATION_AREA = "training.preservation_area"
 LORA_SEED = "lora"
 SEED_BYTES = 8
 MEBIBYTE = 2**20
@@ -67,6 +69,7 @@ NO_PYTHON_HEADERS = "the Python headers are not installed"
 PYTHON_HEADER = "Python.h"
 INCLUDE_VARIABLES = ("CPATH", "C_INCLUDE_PATH")
 COMPILE_SKIPPED = "the blocks are not compiled: {reason}; the run goes on without compilation"
+NO_FACE_BOX = "no image of this dataset version has a face box, so the loss weight stays the same everywhere"
 COMPILE_FAILED = "the compiled blocks failed at the first step ({error}); the run goes on without compilation"
 
 logger = logging.getLogger(__name__)
@@ -204,12 +207,16 @@ class Run:
         self.vae = None
         self.module = None
         self.blocks = ()
+        self.layers = ()
         self.injection = None
         self.optimizer = None
         self.scheduler = None
         self.batches = ()
         self.position = 0
         self.loss_ema = None
+        self.lora_norm = None
+        self.pending = None
+        self.preservation_losses = []
         self.elapsed = 0.0
         self.session_steps = 0
         self.session_seconds = 0.0
@@ -261,16 +268,16 @@ class Run:
 
     def execute(self):
         config = self.config = load_config(self.run_dir / CONFIG_FILE)
-        self.adapter = get(config.family)
-        if config.memory_preset.offloaded_blocks > 0:
+        self.adapter = adapter_for(config)
+        if config.memory_preset.offloaded_blocks and config.memory_preset.compile == COMPILE_BLOCKS:
             raise EngineError(
                 "config",
-                "memory_preset.offloaded_blocks: block offloading is not available yet, it must be 0",
+                "memory_preset.offloaded_blocks: offloaded blocks cannot be compiled, set compile to off",
                 {"key": "memory_preset.offloaded_blocks"},
             )
         self.items = read_dataset(config.dataset, config.buckets)
         self.adapter.accepts(config.weights.denoiser.path)
-        self.generators = {name: torch.Generator().manual_seed(derived_seed(config.seed, name)) for name in GENERATORS}
+        self.generators = {name: torch.Generator().manual_seed(derived_seed(config.seed, name)) for name in self.generator_names()}
         found = checkpoint.latest_complete(self.run_dir)
         if found is not None:
             self.resumed_step = found[0]
@@ -351,6 +358,7 @@ class Run:
     def release_models(self):
         self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
         self.blocks = ()
+        self.layers = ()
         release(self.device)
 
     @property
@@ -361,6 +369,8 @@ class Run:
         self.enter("caching_text")
         config, adapter = self.config, self.adapter
         captions = [text for item in self.items for text in (item.caption, *item.variants)]
+        if config.training.preservation:
+            captions += [self.class_text(text) for text in captions]
         texts = dict.fromkeys(captions + [UNCONDITIONAL] + list(config.samples.prompts))
         store = TensorCache(self.cache_root / TEXT_KIND)
         keys = {
@@ -392,23 +402,25 @@ class Run:
         store = TensorCache(self.cache_root / LATENT_KIND)
         flips = (False, True) if config.dataset.flip else (False,)
         keys = {
-            (position, flipped): fingerprint(
-                "latents", adapter.family, adapter.adapter_version, config.weights.vae.sha256, item.sha256, *item.bucket, flipped,
+            (position, flipped, bucket): fingerprint(
+                "latents", adapter.family, adapter.adapter_version, config.weights.vae.sha256, item.sha256, *bucket, flipped,
             )
             for position, item in enumerate(self.items)
             for flipped in flips
+            for bucket in dict.fromkeys((item.bucket, self.preservation_bucket(item.bucket)))
         }
-        entries = {pair: store.get(key) for pair, key in keys.items()}
-        missing = [pair for pair, entry in entries.items() if entry is None]
+        entries = {view: store.get(key) for view, key in keys.items()}
+        missing = [view for view, entry in entries.items() if entry is None]
         logger.info("latent cache: %d of %d entries to compute", len(missing), len(entries))
         self.count(0, len(missing))
         if missing or self.sampling:
             self.vae = adapter.move(adapter.load_vae(config.weights.vae.path), self.device)
-        for done, (position, flipped) in enumerate(missing, 1):
+        for done, view in enumerate(missing, 1):
             self.check_commands()
-            pixels = load_pixels(self.items[position], flipped)[None]
-            entries[position, flipped] = {"latents": adapter.encode_images(self.vae, pixels)[0].cpu()}
-            store.put(keys[position, flipped], entries[position, flipped])
+            position, flipped, bucket = view
+            pixels = load_pixels(replace(self.items[position], bucket=bucket), flipped)[None]
+            entries[view] = {"latents": adapter.encode_images(self.vae, pixels)[0].cpu()}
+            store.put(keys[view], entries[view])
             self.count(done, len(missing))
         if self.sampling:
             self.vae = adapter.move(self.vae, CPU)
@@ -416,8 +428,29 @@ class Run:
         else:
             self.vae = None
             release(self.device)
-        self.latents = {pair: entry["latents"] for pair, entry in entries.items()}
+        self.latents = {view: entry["latents"] for view, entry in entries.items()}
         self.check_commands()
+
+    @property
+    def preservation_area(self):
+        training = self.config.training
+        return training.preservation_area if training.preservation else None
+
+    def generator_names(self):
+        return GENERATORS if self.preservation_area is None else (*GENERATORS, PRESERVATION_NOISE)
+
+    def preservation_bucket(self, bucket):
+        area = self.preservation_area
+        if area is None or bucket[0] * bucket[1] <= area:
+            return bucket
+        try:
+            return bucket_size(*bucket, self.config.buckets, area)
+        except ValueError as error:
+            raise EngineError("config", f"{PRESERVATION_AREA}: {error}", {"key": PRESERVATION_AREA}) from error
+
+    def injected(self, module):
+        lora = self.config.lora
+        return inject(self.adapter.lora_targets(module), lora.rank, lora.alpha, self.device, lora.kind, lora.factor, lora.compute)
 
     def prepare(self):
         self.enter("training")
@@ -426,20 +459,21 @@ class Run:
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(derived_seed(config.seed, LORA_SEED))
-            self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+            self.injection = self.injected(module)
         preset = config.memory_preset
         blocks = adapter.blocks(module)
         self.blocks = tuple(blocks)
-        if preset.unchecked_blocks > len(blocks):
-            raise EngineError(
-                "config",
-                f"memory_preset.unchecked_blocks: {preset.unchecked_blocks} is more than the {len(blocks)} blocks of the model",
-                {"key": "memory_preset.unchecked_blocks", "blocks": len(blocks)},
-            )
+        for key in ("unchecked_blocks", "offloaded_blocks"):
+            if getattr(preset, key) > len(blocks):
+                raise EngineError(
+                    "config",
+                    f"memory_preset.{key}: {getattr(preset, key)} is more than the {len(blocks)} blocks of the model",
+                    {"key": f"memory_preset.{key}", "blocks": len(blocks)},
+                )
+        self.offload(blocks)
         if preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
             memory.enable_checkpointing(blocks, preset.unchecked_blocks)
-        if preset.compile == COMPILE_BLOCKS:
-            self.compile(blocks)
+        self.layers = blocks
         self.optimizer = optim.build_optimizer(self.injection.parameters(), config.optimizer)
         self.scheduler = optim.build_scheduler(self.optimizer, config.optimizer, config.training.max_steps)
         if self.resumed is not None:
@@ -450,6 +484,13 @@ class Run:
             self.apply_learning_rate()
             self.resumed = None
         self.module = module
+
+    def offload(self, blocks):
+        count = self.config.memory_preset.offloaded_blocks
+        if count:
+            memory.offload_blocks(blocks, count, self.device)
+            release(self.device)
+            logger.info("%d blocks offloaded to the processor", count)
 
     def compile(self, blocks):
         reason = compile_ready(self.device)
@@ -469,10 +510,15 @@ class Run:
 
     def train(self):
         self.prepare()
+        if self.config.training.loss_mask != 1 and all(item.face is None for item in self.items):
+            logger.warning(NO_FACE_BOX)
+            self.events.emit("warning", message=NO_FACE_BOX)
         if self.sampling and self.config.samples.at_start and self.resumed_step is None:
             self.render_samples()
             self.enter("training")
         self.check_commands()
+        if self.config.memory_preset.compile == COMPILE_BLOCKS:
+            self.compile(self.layers)
         while not self.budget_reached():
             loss, lr = self.train_step() if self.compile_undo is None else self.first_compiled_step()
             self.report(loss, lr)
@@ -526,11 +572,17 @@ class Run:
                     {"step": self.step + 1},
                 )
             (loss / accumulation).backward()
+            self.preserve(accumulation)
+            self.injection.limit_rank(None)
             losses.append(loss.item())
+        self.anchor()
         lr = self.optimizer.param_groups[0]["lr"]
         self.optimizer.step()
         self.scheduler.step()
         self.optimizer.zero_grad(set_to_none=True)
+        if self.config.lora.anchor_weight:
+            with torch.no_grad():
+                self.lora_norm = self.injection.squared_norm().sqrt().item()
         seconds = time.monotonic() - started
         self.step += 1
         self.loss_log.write([
@@ -543,6 +595,36 @@ class Run:
         self.session_seconds += seconds
         return sum(losses) / len(losses), lr
 
+    def preserve(self, accumulation):
+        weight = self.config.training.preservation
+        if not weight:
+            return
+        batch, flipped, x, sigma, texts = self.pending
+        self.pending = None
+        if self.step % self.config.training.preservation_every:
+            return
+        if self.preservation_area is not None:
+            latents = self.latents_of(batch, flipped, self.preservation_bucket(self.items[batch[0]].bucket))
+            noise = torch.randn(latents.shape, generator=self.generators[PRESERVATION_NOISE])
+            x = self.adapter.noisy_input(latents, noise, sigma).to(self.device, self.dtype)
+        sigma = sigma.to(self.device, self.dtype)
+        cond = self.conditioning([self.class_text(text) for text in texts])
+        with torch.no_grad(), self.injection.disabled():
+            target = self.adapter.forward(self.module, x, sigma, cond).float()
+        prediction = self.adapter.forward(self.module, x, sigma, cond).float()
+        loss = torch.nn.functional.mse_loss(prediction, target)
+        (weight * loss / accumulation).backward()
+        self.preservation_losses.append(loss.item())
+
+    def class_text(self, text):
+        return class_text(text, self.config.dataset.trigger)
+
+    def anchor(self):
+        weight = self.config.lora.anchor_weight
+        if not weight:
+            return
+        (weight * self.injection.squared_norm()).backward()
+
     def next_batch(self):
         if self.position >= len(self.batches):
             self.batches = epoch_batches(self.items, self.config.training.batch_size, self.generators["data"])
@@ -550,24 +632,41 @@ class Run:
         self.position += 1
         return self.batches[self.position - 1]
 
+    def latents_of(self, batch, flipped, bucket):
+        return torch.stack([self.latents[position, flip, bucket] for position, flip in zip(batch, flipped)]).float()
+
     def micro_step(self, batch):
         config, adapter = self.config, self.adapter
         count = len(batch)
         augment = self.generators["augment"]
         dropped = (torch.rand(count, generator=augment) < config.dataset.caption_dropout).tolist()
         flipped = (torch.rand(count, generator=augment) < FLIP_PROBABILITY).tolist() if config.dataset.flip else [False] * count
-        latents = torch.stack([self.latents[position, flip] for position, flip in zip(batch, flipped)]).float()
+        latents = self.latents_of(batch, flipped, self.items[batch[0]].bucket)
         noise = torch.randn(latents.shape, generator=self.generators["noise"])
         sigma = adapter.sample_sigmas(count, self.generators["sigma"], config.noise)
         texts = [UNCONDITIONAL if drop else self.caption_of(self.items[position]) for position, drop in zip(batch, dropped)]
-        x = adapter.noisy_input(latents, noise, sigma)
-        prediction = adapter.forward(
-            self.module, x.to(self.device, self.dtype), sigma.to(self.device, self.dtype), self.conditioning(texts),
-        )
+        x = adapter.noisy_input(latents, noise, sigma).to(self.device, self.dtype)
+        sigma_on_device = sigma.to(self.device, self.dtype)
+        if config.lora.rank_by_sigma is not None:
+            self.injection.limit_rank(rank_mask(sigma.mean(), config.lora.rank, config.lora.rank_by_sigma))
+        prediction = adapter.forward(self.module, x, sigma_on_device, self.conditioning(texts))
+        if config.training.preservation:
+            self.pending = (batch, flipped, x, sigma, texts)
         target = adapter.target(latents, noise).to(self.device)
-        losses = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none").flatten(1).mean(1)
+        errors = torch.nn.functional.mse_loss(prediction.float(), target, reduction="none")
+        losses = self.weighted(errors, batch, flipped)
         self.sample_losses.extend(zip(batch, sigma.tolist(), losses.detach().tolist()))
         return losses.mean()
+
+    def weighted(self, errors, batch, flipped):
+        outside = self.config.training.loss_mask
+        if outside == 1:
+            return errors.flatten(1).mean(1)
+        maps = [face_weights(self.items[position], flip, errors.shape[-2:], outside) for position, flip in zip(batch, flipped)]
+        uniform = torch.ones(errors.shape[-2:])
+        weights = torch.stack([uniform if found is None else found for found in maps]).to(errors.device)
+        weights = weights.view(len(batch), *[1] * (errors.dim() - 3), *errors.shape[-2:]).expand_as(errors)
+        return (errors * weights).flatten(1).sum(1) / weights.flatten(1).sum(1)
 
     def caption_of(self, item):
         if not item.variants:
@@ -597,9 +696,13 @@ class Run:
         vram, reserved = memory_peaks(self.device)
         vram, reserved = higher(vram, self.peaks[0]), higher(reserved, self.peaks[1])
         logger.info("step %d loss %.6f", self.step, loss)
+        norm = {} if self.lora_norm is None else {"lora_norm": self.lora_norm}
+        if self.preservation_losses:
+            norm["preservation_loss"] = sum(self.preservation_losses) / len(self.preservation_losses)
+            self.preservation_losses = []
         self.events.emit(
             "progress", step=self.step, total=training.max_steps or None, loss=loss, loss_ema=self.loss_ema, lr=lr,
-            it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None),
+            it_s=it_s, vram_peak_mb=vram, vram_reserved_mb=reserved, eta_s=min(remaining, default=None), **norm,
         )
 
     def trainer_state(self):
@@ -729,7 +832,7 @@ class Render(Run):
 
     def execute(self):
         config = self.config = load_config(self.run_dir / CONFIG_FILE)
-        self.adapter = get(config.family)
+        self.adapter = adapter_for(config)
         self.adapter.accepts(config.weights.denoiser.path)
         lora_state = checkpoint.load_lora(self.checkpoint_dir)
         self.step = checkpoint.steps_of(self.checkpoint_dir)[-1]
@@ -749,10 +852,15 @@ class Render(Run):
         config, adapter = self.config, self.adapter
         module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
-        self.injection = inject(adapter.lora_targets(module), config.lora.rank, config.lora.alpha, self.device)
+        self.injection = self.injected(module)
         self.injection.load_state_dict(lora_state)
         self.module = module
         self.blocks = tuple(adapter.blocks(module))
+        self.offload(adapter.blocks(module))
+
+
+def class_text(text, trigger):
+    return text.removeprefix(f"{trigger} ")
 
 
 def sample_seed(seeds, label):

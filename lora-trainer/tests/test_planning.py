@@ -1,16 +1,21 @@
 import json
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
-from backend import compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, paths, planning, runs
+import src.plugin_api.limits as core_limits
+from backend import compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, planning, runs
 from backend.api import router
 from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
 from backend.recipes import CHARACTER
 from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
-from engine.families import get
+from engine import families
+from engine.families import Layout, get
+from engine.families.moss_image import MossImageAdapter
+from src.plugin_api.limits import LimitStatus
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
@@ -26,7 +31,7 @@ SHAS = {"denoiser": "1" * 64, "text_encoder": "2" * 64, "vae": "3" * 64}
 REQUEST = {"models": MODELS}
 FREE_MIB = 10369
 MOSS_PRESET = "01M52YQH5XRAH60J82RY5NTM2V"
-INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9200, "card_gb": 12, "steps_per_second": 0.1995, "pixels": 1048576}
+INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9200, "card_gb": 12, "steps_per_second": 0.391, "preservation_slowdown": 2.28, "pixels": 1048576}
 SHIPPED = SimpleNamespace(modes={"txt2img": SimpleNamespace(forms=[SimpleNamespace(fields=[
     SimpleNamespace(name="text_encoder", children=None, configuration={"recommendations": [{"name": "encoder.safetensors", "sha256": SHAS["text_encoder"]}]}),
     SimpleNamespace(name="vae", children=None, configuration={"recommendations": [{"name": "ae.safetensors", "sha256": SHAS["vae"]}]}),
@@ -178,6 +183,30 @@ def test_a_run_over_the_disk_quota_of_the_plugin_blocks_the_launch_wherever_the_
     finding = next(finding for finding in result["findings"] if finding["code"] == "over_disk_quota")
     assert "GB" in finding["message"]
     assert str(paths.roots().runs.parent) not in finding["message"]
+
+
+def test_a_run_over_the_disk_of_the_plan_of_the_user_blocks_the_check_and_the_launch(world, monkeypatch):
+    world.fill()
+    full = LimitStatus(kind=limits.DISK, limit=1, used=0)
+    monkeypatch.setattr(core_limits, "limit_status", lambda user_id, kind: full if (user_id, kind) == (OWNER, limits.DISK) else LimitStatus(kind=kind))
+
+    result = preflight(world)
+
+    assert blocking(result) == {("over_plan_disk", None)}
+    finding = next(finding for finding in result["findings"] if finding["code"] == "over_plan_disk")
+    assert finding["detail"]["needed_bytes"] == result["estimate"]["total"]
+    with pytest.raises(Invalid):
+        create(world)
+
+
+def test_a_created_run_keeps_its_delayed_start(world):
+    world.fill()
+    at = datetime(2026, 12, 21, 1, 30, tzinfo=UTC)
+
+    run = planning.create(world.owner, app(VALIDATED), world.dataset["id"], REQUEST, start={"at": at, "idle_minutes": 15})
+
+    assert (run["start_after"], run["idle_minutes"]) == (runs.stamp(at), 15)
+    assert (create(world)["start_after"], create(world)["idle_minutes"]) == (None, None)
 
 
 def test_warnings_alone_do_not_block_and_the_preflight_reports_options_and_estimate(world):
@@ -374,8 +403,8 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
 
     assert found["family"] == "moss_image"
     assert found["models"] == [
-        {"model_id": "bf16", "format": "bf16", "memory_preset": None, "needs": None},
-        {"model_id": MODELS["denoiser"], "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
+        {"model_id": "bf16", "family": "moss_image", "format": "bf16", "memory_preset": None, "needs": None},
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
     ]
 
 
@@ -388,7 +417,8 @@ def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_
         "text_encoder_on_cpu": True,
         "text_encoder_gpu_min_free_mib": 9200,
         "card_gb": 12,
-        "steps_per_second": 0.1995,
+        "steps_per_second": 0.391,
+        "preservation_slowdown": 2.28,
         "pixels": 1048576,
     }
     assert found["free_vram_mib"] == FREE_MIB
@@ -417,7 +447,7 @@ def test_without_text_encoders_or_vaes_asked_about_the_recommended_files_are_sti
 def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_that_are_choices(world):
     choices = base_models(world, [])["choices"]
 
-    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS), "sample_quality": ["faithful", "fast"], "sample_side": [512, 768, 1024]}
+    assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS), "sample_quality": ["faithful", "fast"], "sample_side": [512, 768, 1024], "lora_kind": ["lora", "lokr"]}
     for name, values in choices.items():
         for value in values:
             assert preflight(world, request={**REQUEST, "options": {name: value}})["options"][name] == value
@@ -449,3 +479,114 @@ def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unkn
 
     assert refused(Forbidden, base_models, world, asked, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
     assert refused(Invalid, base_models, world, asked, family="sdxl").code == "invalid_family"
+
+
+TWIN_BYTES = b"twin weights"
+TWIN_PROFILES = {"only": {"steps": 8, "cfg": 1.0, "shift": 3.0}}
+
+
+class TwinAdapter(MossImageAdapter):
+    family = "twin"
+    label = "Twin"
+    sample_profiles = TWIN_PROFILES
+    resolutions = (512,)
+    formats = ("twin_format",)
+    memory_presets = ({**MossImageAdapter.memory_presets[0], "id": "twin-12gb", "format": "twin_format"},)
+    preset_fields = {}
+
+    def layout(self, path):
+        if path.read_bytes() != TWIN_BYTES:
+            raise ValueError("not a twin file")
+        return Layout("twin_format", ())
+
+
+def twin_file(path):
+    path.write_bytes(TWIN_BYTES)
+
+
+@pytest.fixture
+def twin(world, monkeypatch):
+    monkeypatch.setattr(families, "FAMILIES", ("moss_image", "twin"))
+    monkeypatch.setitem(families._INSTANCES, "twin", TwinAdapter())
+    world.catalogue.add("twin-dit", "diffusion_model", "4" * 64, build=twin_file, visible_to=(OWNER,))
+    return world
+
+
+def test_with_two_families_the_base_models_are_the_files_of_either_each_named_with_the_family_that_reads_it(twin):
+    found = base_models(twin, ["twin-dit", "other", MODELS["denoiser"]])
+
+    assert [(model["model_id"], model["family"], model["memory_preset"]) for model in found["models"]] == [
+        ("twin-dit", "twin", "twin-12gb"), (MODELS["denoiser"], "moss_image", "moss-int8-12gb"),
+    ]
+    assert found["families"] == [{"id": "moss_image", "label": "MOSS-Image"}, {"id": "twin", "label": "Twin"}]
+
+
+def test_with_two_families_and_none_asked_the_options_are_those_of_the_family_of_the_first_base_model_offered(twin):
+    assert base_models(twin, ["twin-dit", MODELS["denoiser"]])["family"] == "twin"
+    assert base_models(twin, [MODELS["denoiser"], "twin-dit"])["family"] == "moss_image"
+    assert base_models(twin, [])["family"] == "moss_image"
+
+
+def test_with_two_families_the_family_asked_gives_its_own_options_profiles_and_companions(twin):
+    found = base_models(twin, [MODELS["denoiser"]], family="twin", text_encoder_ids=[MODELS["text_encoder"]])
+
+    assert found["family"] == "twin"
+    assert found["choices"]["resolution"] == [512]
+    assert found["sample_profiles"] == TWIN_PROFILES
+    assert found["companions"] == {}
+    assert found["models"][0]["family"] == "moss_image"
+
+
+def test_with_two_families_a_run_asked_without_a_family_is_planned_for_the_family_that_reads_its_base_model(twin, monkeypatch):
+    monkeypatch.setitem(compat.VALIDATED_CORE_VERSIONS, "twin", (VALIDATED,))
+    twin.fill()
+    asked = {"models": {**MODELS, "denoiser": "twin-dit"}}
+
+    report = preflight(twin, request=asked)
+
+    assert report["can_launch"], report["findings"]
+    assert report["options"]["resolution"] == 512
+    assert create(twin, request=asked)["config"]["family"] == "twin"
+
+
+def test_with_two_families_a_base_model_no_family_reads_is_a_blocking_finding_and_not_a_request_error(twin):
+    twin.catalogue.add("junk", "diffusion_model", "5" * 64, visible_to=(OWNER,))
+    twin.fill()
+
+    report = preflight(twin, request={"models": {**MODELS, "denoiser": "junk"}})
+
+    assert not report["can_launch"]
+    assert "weights_refused" in [finding["code"] for finding in report["findings"]]
+
+
+def test_with_two_families_a_base_model_of_another_family_than_the_one_asked_is_a_blocking_finding(twin):
+    twin.fill()
+
+    report = preflight(twin, request={"models": {**MODELS, "denoiser": "twin-dit"}, "family": "moss_image"})
+
+    assert not report["can_launch"]
+    assert "weights_refused" in [finding["code"] for finding in report["findings"]]
+
+
+class TaggedTwinAdapter(TwinAdapter):
+    caption_style = "tags"
+
+
+def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of_the_dataset(twin, monkeypatch):
+    monkeypatch.setitem(families._INSTANCES, "twin", TaggedTwinAdapter())
+    monkeypatch.setitem(compat.VALIDATED_CORE_VERSIONS, "twin", (VALIDATED,))
+    _, added = twin.fill()
+    asked = {"models": {**MODELS, "denoiser": "twin-dit"}}
+
+    blocked = preflight(twin, request=asked)
+
+    assert not blocked["can_launch"]
+    assert {code for code, item_id in blocking(blocked) if item_id} == {"empty_caption"}
+    for number, item in enumerate(added):
+        dataset_items.set_caption(twin.owner, item["id"], f"tag{number}, smile", style="tags")
+
+    run = create(twin, request=asked)
+
+    folder = paths.version_dir(paths.roots(), twin.dataset["id"], run["dataset_version_id"])
+    written = json.loads((folder / dataset_versions.CAPTIONS_FILE).read_text(encoding="utf-8"))
+    assert [entry["caption"] for entry in written["items"]] == [f"tag{number}, smile" for number in range(len(added))]

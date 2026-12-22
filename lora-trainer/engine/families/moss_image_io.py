@@ -1,6 +1,3 @@
-import json
-import os
-import struct
 from pathlib import Path
 
 import torch
@@ -8,9 +5,8 @@ import torch
 from ..config import BF16 as BF16_FORMAT
 from ..config import INT8_CONVROT
 from ..errors import EngineError
+from . import headers
 
-HEADER_SIZE_BYTES = 8
-METADATA_KEY = "__metadata__"
 EXCLUSIVE_PREFIX = "net."
 DENOISER_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
 SIGNATURE_KEYS = ("shared_block_modulation.weight", "layers.0.proj.ffn_up_gate.weight")
@@ -38,51 +34,12 @@ def _refuse(name, reason):
     return EngineError("weights", f"{name} {reason}; {NEEDED}", {"file": name})
 
 
-def _not_safetensors(name):
-    return _refuse(name, "is not a safetensors file")
-
-
 def _read_header(path):
-    name = Path(path).name
-    try:
-        with open(path, "rb") as handle:
-            size = os.fstat(handle.fileno()).st_size
-            prefix = handle.read(HEADER_SIZE_BYTES)
-            if len(prefix) < HEADER_SIZE_BYTES:
-                raise _not_safetensors(name)
-            (length,) = struct.unpack("<Q", prefix)
-            if length > size - HEADER_SIZE_BYTES:
-                raise _not_safetensors(name)
-            raw = handle.read(length)
-    except OSError as error:
-        raise _refuse(name, f"cannot be read ({error.strerror or type(error).__name__})") from error
-    try:
-        header = json.loads(raw)
-    except ValueError as error:
-        raise _not_safetensors(name) from error
-    if not isinstance(header, dict):
-        raise _not_safetensors(name)
-    tensors = {key: entry for key, entry in header.items() if key != METADATA_KEY}
-    ends = []
-    for entry in tensors.values():
-        offsets = entry.get("data_offsets") if isinstance(entry, dict) else None
-        if not isinstance(offsets, list) or len(offsets) != 2 or not isinstance(entry.get("dtype"), str):
-            raise _not_safetensors(name)
-        ends.append(offsets[1])
-    if HEADER_SIZE_BYTES + length + max(ends, default=0) > size:
-        raise _refuse(name, "is incomplete: its header announces more data than the file holds")
-    return tensors
+    return headers.read_header(path, _refuse)
 
 
 def _strip_prefix(tensors):
-    keys = list(tensors)
-    if keys and all(key.startswith(EXCLUSIVE_PREFIX) for key in keys):
-        prefix = EXCLUSIVE_PREFIX
-    else:
-        counts = {candidate: sum(key.startswith(candidate) for key in keys) for candidate in DENOISER_PREFIXES}
-        best = max(counts, key=counts.get)
-        prefix = best if counts[best] else ""
-    return {key[len(prefix):]: entry for key, entry in tensors.items() if key.startswith(prefix)}
+    return headers.strip_prefix(tensors, DENOISER_PREFIXES, EXCLUSIVE_PREFIX)
 
 
 def _block_indices(tensors):

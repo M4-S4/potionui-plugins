@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Optional, Tuple
 
 from . import settings
@@ -25,6 +26,14 @@ def core_version(app: Any) -> Optional[str]:
     if not isinstance(version, str) or not version.strip():
         return None
     return version.strip()
+
+
+def running_version() -> Optional[str]:
+    try:
+        from src.platform.version import POTIONUI_VERSION
+    except ImportError:
+        return None
+    return core_version(SimpleNamespace(version=POTIONUI_VERSION))
 
 
 def validated_versions() -> Tuple[str, ...]:

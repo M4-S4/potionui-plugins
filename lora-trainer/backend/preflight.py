@@ -1,12 +1,13 @@
 import math
 import re
+import statistics
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
 from . import compat
-from .recipes import Recipe
+from .recipes import FACE, Recipe
 
 BLOCKING = "blocking"
 WARNING = "warning"
@@ -171,6 +172,33 @@ def _duplicate_findings(readable, recipe, embed_images):
     return findings
 
 
+def _words(caption):
+    return frozenset(re.findall(r"\w+", caption.lower()))
+
+
+def _similarity_findings(images, recipe):
+    compared = [(image, words) for image in images if len(words := _words(image.caption)) >= recipe.caption_min_words]
+    similarities, findings = [], []
+    for later, (image, words) in enumerate(compared):
+        shared = [len(words & other) / len(words | other) for _, other in compared[:later]]
+        similarities.extend(shared)
+        closest = max(range(later), key=shared.__getitem__, default=None)
+        if closest is not None and shared[closest] >= recipe.caption_similarity:
+            findings.append(Finding(
+                "similar_captions", WARNING,
+                "This caption is nearly the same as the one of another image. Describe what is particular to this image.",
+                image.item_id, {"similar_to": compared[closest][0].item_id, "similarity": shared[closest]},
+            ))
+    if len(compared) >= recipe.min_images and (median := statistics.median(similarities)) >= recipe.captions_median:
+        findings.append(Finding(
+            "captions_alike", WARNING,
+            "The captions of this dataset repeat each other. Captions that each describe their own image "
+            "help training tell the subject from the rest of the picture.",
+            detail={"similarity": median},
+        ))
+    return findings
+
+
 def _face_findings(readable, recipe, detect_faces):
     try:
         faces = detect_faces([image.path for image in readable], min_score=recipe.face_min_score)
@@ -179,11 +207,20 @@ def _face_findings(readable, recipe, detect_faces):
             "face_model_missing", WARNING,
             "Faces were not looked for: the face detector is not on this server.",
         )]
-    return [
-        Finding("no_face", WARNING, "No face was found on this image. A character is learnt from images that show the face.", image.item_id)
-        for image, found in zip(readable, faces)
-        if not found
-    ]
+    findings = []
+    for image, found in zip(readable, faces):
+        if not found:
+            findings.append(Finding(
+                "no_face", WARNING, "No face was found on this image. A character is learnt from images that show the face.", image.item_id,
+            ))
+        elif len(found) > 1:
+            findings.append(Finding(
+                "several_faces", WARNING,
+                f"{len(found)} faces were found on this image, and training cannot tell which one is the character. "
+                "Crop the image to one person or replace it.",
+                image.item_id, {"count": len(found)},
+            ))
+    return findings
 
 
 def check_images(
@@ -209,9 +246,11 @@ def check_images(
             readable.append(image)
             findings.extend(_picture_findings(image, picture, recipe, buckets, data))
         findings.extend(_caption_findings(image, trigger))
+    findings.extend(_similarity_findings(images, recipe))
     if readable:
         findings.extend(_duplicate_findings(readable, recipe, embed_images))
-        findings.extend(_face_findings(readable, recipe, detect_faces))
+        if recipe.likeness == FACE:
+            findings.extend(_face_findings(readable, recipe, detect_faces))
     return findings
 
 

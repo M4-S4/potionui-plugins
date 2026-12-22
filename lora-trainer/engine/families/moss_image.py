@@ -8,7 +8,7 @@ from ..config import ALL_BLOCKS, BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..errors import EngineError
 from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
-from ..noise import sample_sigmas
+from ..noise import draw
 from . import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
 
 ARCHITECTURE = "moss-image-base"
@@ -81,6 +81,7 @@ def load_test_form(denoiser, text_encoder, vae, lora):
 @register
 class MossImageAdapter(FamilyAdapter):
     family = "moss_image"
+    label = "MOSS-Image"
     adapter_version = "1"
     validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
@@ -114,15 +115,18 @@ class MossImageAdapter(FamilyAdapter):
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)
+    caption_style = "prose"
     precision = BF16
+    formats = (INT8_CONVROT, BF16)
     memory_presets = (
         {
             "id": "moss-int8-12gb", "format": INT8_CONVROT, "vram_gb": [11.5, 16], "ram_gb_min": 24,
             "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0, "text_encoder_on_cpu": True, "decode_on_cpu": True,
-            "text_encoder_gpu_min_free_mib": 9200,
+            "text_encoder_gpu_min_free_mib": 9200, "compile": "blocks", "lora_compute": "model",
             "measured": {
                 "date": "2026-12-19", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8209, "reserved_mib": 8760,
-                "driver_peak_mib": 9854, "render_peak_mib": 9307, "idle_mib": 740, "steps_per_second": [0.194, 0.205],
+                "driver_peak_mib": 9854, "render_peak_mib": 9307, "idle_mib": 740, "steps_per_second": [0.387, 0.395],
+                "preservation_slowdown": 2.28,
             },
         },
     )
@@ -219,9 +223,7 @@ class MossImageAdapter(FamilyAdapter):
         return [target for index, block in enumerate(self.blocks(module)) for target in _block_targets(index, block.proj, widths)]
 
     def sample_sigmas(self, count, generator, noise):
-        return sample_sigmas(
-            count, generator, noise.logit_mean, noise.logit_std, noise.cutoff, noise.uniform_ratio, noise.grid_steps
-        )
+        return draw(count, generator, noise)
 
     def noisy_input(self, latents, noise, sigma):
         sigma = sigma.reshape(-1, *[1] * (latents.ndim - 1))
@@ -264,6 +266,7 @@ class MossImageAdapter(FamilyAdapter):
     def export_metadata(self, config):
         metadata = {
             "modelspec.architecture": ARCHITECTURE,
+            "modelspec.trigger_phrase": config.dataset.trigger,
             "lora.rank": str(config.lora.rank),
             "lora.alpha": str(config.lora.alpha),
         }

@@ -2,11 +2,12 @@ import pytest
 import torch
 from torch import nn
 
-from engine.memory import CheckpointedBlock, compile_blocks, enable_checkpointing
+from engine.memory import CheckpointedBlock, compile_blocks, enable_checkpointing, offload_blocks
 
 WIDTH = 6
 BLOCKS = 3
 TOLERANCE = 1e-6
+FORMS = 24
 
 
 class ToyBlock(nn.Module):
@@ -153,6 +154,28 @@ def test_compiled_checkpointed_blocks_give_the_same_outputs_and_gradients(fresh_
         torch.testing.assert_close(left.grad, right.grad, atol=TOLERANCE, rtol=0)
 
 
+class SwitchedBlock(QuietBlock):
+    mode = "0"
+
+    def forward(self, x, scale=1.0):
+        return super().forward(x, scale) if self.mode == "0" else super().forward(x, scale) * len(self.mode)
+
+
+def test_a_block_seen_in_many_forms_is_compiled_for_each_of_them(fresh_compiler):
+    compiled = []
+
+    def counting(graph, inputs):
+        compiled.append(graph)
+        return graph
+
+    block = make_blocks(SwitchedBlock)[0]
+    compile_blocks([block], backend=counting)
+    for form in range(FORMS):
+        block.mode = "x" * (form + 1)
+        block(make_input())
+    assert len(compiled) == FORMS
+
+
 def test_compiling_keeps_the_parameter_names_of_each_block(fresh_compiler):
     blocks = make_blocks()
     names = [sorted(block.state_dict()) for block in blocks]
@@ -178,3 +201,81 @@ def test_a_failing_compiler_raises_at_the_first_call_and_undo_brings_back_the_pl
     actual.square().sum().backward()
     for left, right in zip(gains_of(blocks), gains_of(plain)):
         torch.testing.assert_close(left.grad, right.grad, atol=TOLERANCE, rtol=0)
+
+
+class BufferedBlock(QuietBlock):
+    def __init__(self, seed):
+        super().__init__(seed)
+        self.register_buffer("shift", torch.full((WIDTH,), 0.05 * seed))
+        self.seen = []
+
+    def forward(self, x, scale=1.0):
+        self.seen.append((self.linear.weight.data_ptr(), self.shift.data_ptr(), self.gain.data_ptr()))
+        return torch.tanh(self.linear(x) + self.shift) * self.gain * scale + x
+
+
+def staged(tensor):
+    return tensor.clone()
+
+
+def homes(block):
+    return (block.linear.weight.data_ptr(), block.shift.data_ptr())
+
+
+def test_offloaded_blocks_work_on_staged_frozen_weights_and_go_back_home_after_each_pass():
+    blocks = make_blocks(BufferedBlock)
+    home = [homes(block) for block in blocks]
+    gains = [block.gain.data_ptr() for block in blocks]
+
+    offload_blocks(blocks, 2, torch.device("cpu"), stage=staged)
+    with torch.no_grad():
+        run(blocks, make_input())
+
+    for index, block in enumerate(blocks):
+        weight, shift, gain = block.seen[0]
+        assert (weight, shift) != home[index] if index < 2 else (weight, shift) == home[index]
+        assert gain == gains[index]
+        assert homes(block) == home[index]
+
+
+def test_offloading_under_checkpointing_gives_the_same_outputs_and_gradients_and_stages_again_for_backward():
+    plain = make_blocks(BufferedBlock)
+    moved = make_blocks(BufferedBlock)
+    home = [homes(block) for block in moved]
+    offload_blocks(moved, BLOCKS, torch.device("cpu"), stage=staged)
+    enable_checkpointing(moved)
+    x = make_input()
+
+    expected, actual = run(plain, x), run(moved, x)
+    expected.square().sum().backward()
+    actual.square().sum().backward()
+
+    torch.testing.assert_close(actual, expected, atol=TOLERANCE, rtol=0)
+    for left, right in zip(gains_of(moved), gains_of(plain)):
+        torch.testing.assert_close(left.grad, right.grad, atol=TOLERANCE, rtol=0)
+    assert [len(entry.block.seen) for entry in moved] == [2] * BLOCKS
+    assert [homes(entry.block) for entry in moved] == home
+    assert all(staged_ptr not in home[index] for index, entry in enumerate(moved) for staged_ptr in entry.block.seen[1][:2])
+
+
+def test_undo_removes_the_hooks_and_leaves_the_weights_at_home():
+    blocks = make_blocks(BufferedBlock)
+    home = [homes(block) for block in blocks]
+
+    undo = offload_blocks(blocks, 1, torch.device("cpu"), stage=staged)
+    undo()
+    with torch.no_grad():
+        run(blocks, make_input())
+
+    assert [block.seen[0][:2] for block in blocks] == home
+
+
+def test_no_block_is_offloaded_for_zero():
+    blocks = make_blocks(BufferedBlock)
+    home = [homes(block) for block in blocks]
+
+    offload_blocks(blocks, 0, torch.device("cpu"), stage=staged)
+    with torch.no_grad():
+        run(blocks, make_input())
+
+    assert [block.seen[0][:2] for block in blocks] == home

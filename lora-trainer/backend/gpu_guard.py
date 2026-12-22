@@ -50,6 +50,13 @@ def leave(now) -> None:
         LAST_BUSY = now
 
 
+def idle_seconds(now) -> float:
+    with STATE:
+        if HOLDS:
+            return 0.0
+        return float("inf") if LAST_BUSY is None else (now - LAST_BUSY).total_seconds()
+
+
 def _models():
     from src.plugin_api import hooks
 

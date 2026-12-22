@@ -15,12 +15,13 @@ FAMILY = "moss_image"
 SWITCH_WORD = "administrator"
 
 
-def test_a_validated_core_version_makes_training_available():
-    status = compat.training_availability(VALIDATED, forced=False)
+@pytest.mark.parametrize("version", [VALIDATED, "0.4.1"])
+def test_a_validated_core_version_makes_training_available(version):
+    status = compat.training_availability(version, forced=False)
 
     assert status.available is True
     assert status.reason == ""
-    assert status.core_version == VALIDATED
+    assert status.core_version == version
     assert FAMILY in status.families
 
 
@@ -126,3 +127,9 @@ def test_the_compatibility_check_loads_as_part_of_the_plugin_package_without_the
 
     assert done.returncode == 0, done.stderr[-2000:]
     assert done.stdout.strip().splitlines()[-1] == "True False"
+
+
+def test_a_tool_without_a_request_reads_the_version_of_the_running_core():
+    from src.platform.version import POTIONUI_VERSION
+
+    assert compat.running_version() == POTIONUI_VERSION

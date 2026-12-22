@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.features.generation.queue import GenerationQueue, QueuedGeneration
+from src.features.llm.tools.registry import ToolRegistry
 from src.features.models.attributes.seeding import BUILTIN_DEFINITIONS
 from src.features.plugins.records import Plugin
 from src.features.plugins.repository import PluginRepository
@@ -40,6 +41,7 @@ TABLES = {
     "lora_trainer_dataset_versions",
     "lora_trainer_runs",
     "lora_trainer_checkpoints",
+    "lora_trainer_run_spans",
 }
 DEFAULTS = {
     "allowed_group": None,
@@ -73,7 +75,8 @@ def server(tmp_path, monkeypatch):
         )
         mounter = PluginRouterMounter()
         mounter.attach(app)
-        registry = PluginRegistry(str(marketplace), str(local), router_mounter=mounter)
+        tools = ToolRegistry()
+        registry = PluginRegistry(str(marketplace), str(local), router_mounter=mounter, tool_registry=tools)
         monkeypatch.setattr(runtime_registries, "_global_plugin_registry", registry)
         manifest = registry.get_plugin(PLUGIN_ID)
         PluginRepository().create_plugin(Plugin(
@@ -83,7 +86,7 @@ def server(tmp_path, monkeypatch):
         enabled = registry.enable_plugin(PLUGIN_ID)
         registry.run_boot_hook(PLUGIN_ID)
         try:
-            yield SimpleNamespace(app=app, registry=registry, enabled=enabled, database=database, storage=tmp_path / "storage")
+            yield SimpleNamespace(app=app, registry=registry, enabled=enabled, database=database, storage=tmp_path / "storage", tools=tools)
         finally:
             registry.disable_plugin(PLUGIN_ID)
             forget_loaded_plugin()
@@ -101,6 +104,31 @@ def test_the_core_enables_the_plugin_from_its_manifest_without_an_error(server):
     assert server.enabled is True
     assert server.registry.get_plugin_state(PLUGIN_ID) == PluginState.ENABLED
     assert server.registry.get_plugin_error(PLUGIN_ID) is None
+
+
+def test_the_core_registers_the_tools_of_the_plugin_for_the_assistant_and_mcp_and_drops_them_on_disable(server):
+    names = ("lora_trainer_datasets", "lora_trainer_runs", "lora_trainer_run", "lora_trainer_plan", "lora_trainer_start")
+    found = [server.tools.get(name) for name in names]
+
+    assert all(tool is not None and tool.mcp for tool in found)
+    assert [tool.read_only for tool in found] == [True, True, True, True, False]
+    assert found[-1].approval_required({"launch_token": "t"})
+    server.registry.disable_plugin(PLUGIN_ID)
+    assert [server.tools.get(name) for name in names] == [None] * len(names)
+
+
+def test_the_core_registers_the_limit_kinds_of_the_plugin_for_plans_measures_them_and_drops_them_on_disable(server):
+    from src.platform.plugins.limit_kinds import MeasureContext
+
+    keys = ("lora-trainer.disk", "lora-trainer.training_hours")
+    found = [server.registry.limit_kind_registry.get(key) for key in keys]
+
+    assert [(kind.value_type, kind.window, kind.source) for kind in found] == [("bytes", "none", PLUGIN_ID), ("count", "month", PLUGIN_ID)]
+    assert not any(kind.applies_to(SimpleNamespace(point="submit")) for kind in found)
+    context = MeasureContext(user_id="nobody", kind=keys[1], window_start=None, window_end=None, events=None)
+    assert [kind.measure(context) for kind in found] == [0.0, 0.0]
+    server.registry.disable_plugin(PLUGIN_ID)
+    assert [server.registry.limit_kind_registry.get(key) for key in keys] == [None, None]
 
 
 def test_the_boot_of_the_plugin_creates_its_tables_and_its_storage_folders(server):

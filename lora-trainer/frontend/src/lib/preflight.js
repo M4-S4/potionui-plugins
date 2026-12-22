@@ -14,12 +14,13 @@ export function modelChoices(data) {
 	return models.filter((model) => filled(model?.id)).map((model) => ({ id: model.id, label: filled(model.filename) ? model.filename : model.id }));
 }
 
-export function planOf(chosen) {
+export function planOf(chosen, family = null) {
 	if (!MODEL_ROLES.every(({ role }) => filled(chosen[role]))) return null;
-	return { models: Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]])) };
+	const models = Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]]));
+	return filled(family) ? { family, models } : { models };
 }
 
-const CAPTION_CODES = ['empty_caption', 'trigger_in_caption'];
+const CAPTION_CODES = ['empty_caption', 'trigger_in_caption', 'similar_captions'];
 
 function positionOf(items, id) {
 	const index = items.findIndex((item) => item.id === id);
@@ -27,14 +28,13 @@ function positionOf(items, id) {
 }
 
 function imageEntry(images, items, id) {
-	if (!images.has(id)) images.set(id, { itemId: id, position: positionOf(items, id), blocking: [], warnings: [], partners: [], caption: false });
+	if (!images.has(id)) images.set(id, { itemId: id, position: positionOf(items, id), blocking: [], warnings: [], partners: [], captionPartners: [], caption: false });
 	return images.get(id);
 }
 
-function addPartner(image, items, finding) {
-	const other = finding.detail?.duplicate_of;
-	if (!filled(other) || image.partners.some((partner) => partner.itemId === other)) return;
-	image.partners.push({ itemId: other, position: positionOf(items, other) });
+function addPartner(partners, items, other) {
+	if (!filled(other) || partners.some((partner) => partner.itemId === other)) return;
+	partners.push({ itemId: other, position: positionOf(items, other) });
 }
 
 function order(left, right) {
@@ -56,7 +56,8 @@ export function groupFindings(result, items) {
 		const image = imageEntry(images, items, finding.item_id);
 		(severe ? image.blocking : image.warnings).push(finding.message);
 		image.caption ||= CAPTION_CODES.includes(finding.code);
-		addPartner(image, items, finding);
+		addPartner(image.partners, items, finding.detail?.duplicate_of);
+		addPartner(image.captionPartners, items, finding.detail?.similar_to);
 	}
 	return { canLaunch: result?.can_launch === true, blocking, warnings, images: [...images.values()].sort(order) };
 }

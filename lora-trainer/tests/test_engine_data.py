@@ -7,7 +7,7 @@ import torch
 from PIL import Image
 
 from engine.config import Buckets, Dataset
-from engine.data import CAPTIONS_FILE, Item, bucket_size, epoch_batches, load_pixels, read_dataset
+from engine.data import CAPTIONS_FILE, Item, bucket_size, epoch_batches, face_weights, load_pixels, read_dataset
 from engine.errors import EngineError
 
 TINY = Buckets(area=128, step=2, upscale=False)
@@ -461,3 +461,67 @@ def test_variants_that_are_not_a_list_of_texts_are_a_data_error_naming_the_file(
     write_image(tmp_path, "a.png")
     write_captions(tmp_path, {"schema": 1, "items": [{"file": "a.png", "caption": "x", "variants": variants}]})
     expect_data_error(tmp_path, TINY, "a.png")
+
+
+def test_a_face_box_in_the_captions_file_is_kept_on_its_item_and_an_entry_without_one_has_none(tmp_path):
+    entries = entries_of("a.png", "b.png")
+    entries[0]["face"] = [0.25, 0.5, 0.75, 1]
+    items = read_dataset(dataset_of(build(tmp_path, entries)), TINY)
+    assert items[0].face == (0.25, 0.5, 0.75, 1.0)
+    assert items[1].face is None
+
+
+@pytest.mark.parametrize(
+    "face",
+    [[0.1, 0.1, 0.5], [0.1, 0.1, 0.5, 1.5], [0.5, 0.1, 0.5, 0.9], [0.1, 0.9, 0.5, 0.2], [0.1, 0.1, True, 0.5], "box", [0.1, 0.1, "0.5", 0.9]],
+)
+def test_a_broken_face_box_is_a_data_error_naming_the_image(tmp_path, face):
+    entries = entries_of("a.png")
+    entries[0]["face"] = face
+    expect_data_error(build(tmp_path, entries), TINY, "a.png")
+
+
+def face_item(face, width=48, height=32, bucket=(16, 16)):
+    return Item(index=0, file="a.png", path=None, caption="c", width=width, height=height, bucket=bucket, sha256="0", face=face)
+
+
+INSIDE = [[0.25] * 4, [0.25, 0.25, 1, 1], [0.25, 0.25, 1, 1], [0.25] * 4]
+
+
+def test_the_face_weights_follow_the_centre_crop_and_give_full_weight_to_the_cells_the_box_touches():
+    weights = face_weights(face_item((0.5, 0.25, 20 / 24, 0.75)), False, (4, 4), 0.25)
+    assert weights.tolist() == INSIDE
+
+
+def test_the_face_weights_of_a_mirrored_image_are_mirrored():
+    weights = face_weights(face_item((0.5, 0.25, 20 / 24, 0.75)), True, (4, 4), 0.25)
+    assert weights.tolist() == [row[::-1] for row in INSIDE]
+
+
+def test_a_face_box_cut_by_the_crop_keeps_only_its_visible_part():
+    weights = face_weights(face_item((0.0, 0.0, 0.1, 0.5)), False, (4, 4), 0.0)
+    assert weights.tolist() == [[0.0] * 4] * 4
+    weights = face_weights(face_item((0.0, 0.0, 0.25, 0.5)), False, (4, 4), 0.0)
+    assert weights.tolist() == [[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0] * 4, [0.0] * 4]
+
+
+def test_an_item_without_a_face_box_has_no_face_weights():
+    assert face_weights(face_item(None), False, (4, 4), 0.25) is None
+
+
+def test_every_extra_area_adds_one_more_item_per_image_with_its_own_bucket_after_the_main_ones(tmp_path):
+    directory = build(tmp_path, entries_of("a.png", "b.png"), size=(32, 32))
+    buckets = Buckets(area=1024, step=2, upscale=False, extra_areas=(256, 64))
+    items = read_dataset(dataset_of(directory), buckets)
+    assert [(item.file, item.bucket) for item in items] == [
+        ("a.png", (32, 32)), ("b.png", (32, 32)), ("a.png", (16, 16)), ("b.png", (16, 16)), ("a.png", (8, 8)), ("b.png", (8, 8)),
+    ]
+    assert items[2] == dataclasses.replace(items[0], bucket=(16, 16))
+
+
+def test_an_extra_area_that_gives_an_image_its_main_bucket_again_adds_no_copy_of_it(tmp_path):
+    directory = build(tmp_path, entries_of("a.png"), size=(32, 32))
+    items = read_dataset(dataset_of(directory), Buckets(area=1024, step=2, upscale=False, extra_areas=(1000, 256)))
+    assert [item.bucket for item in items] == [(32, 32), (30, 30), (16, 16)]
+    items = read_dataset(dataset_of(directory), Buckets(area=1024, step=16, upscale=False, extra_areas=(1100,)))
+    assert [item.bucket for item in items] == [(32, 32)]

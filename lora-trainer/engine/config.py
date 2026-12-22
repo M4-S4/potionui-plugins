@@ -16,8 +16,13 @@ ADAMW = "adamw"
 CONSTANT = "constant"
 ALL_BLOCKS = "all"
 NOISE_SAMPLER = "truncated_logit_normal"
+FIXED_GRID = "fixed_grid"
+NOISE_SAMPLERS = (NOISE_SAMPLER, FIXED_GRID)
 DEFAULT_TARGETS = "default"
-DENOISER_FORMATS = (INT8_CONVROT, BF16)
+LORA_KINDS = ("lora", "lokr")
+CAPTION_STYLES = ("prose", "tags", "json")
+AUTO_FACTOR = -1
+LORA_COMPUTES = ("float32", "model")
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
@@ -64,6 +69,7 @@ class Buckets:
     area: int
     step: int
     upscale: bool
+    extra_areas: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -71,6 +77,11 @@ class Lora:
     rank: int
     alpha: float
     targets: str
+    anchor_weight: float = 0.0
+    rank_by_sigma: int | None = None
+    kind: str = LORA_KINDS[0]
+    factor: int = AUTO_FACTOR
+    compute: str = LORA_COMPUTES[0]
 
 
 @dataclass(frozen=True)
@@ -81,6 +92,8 @@ class Noise:
     cutoff: float
     uniform_ratio: float
     grid_steps: int
+    shift: float = 1.0
+    sigmas: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -99,6 +112,10 @@ class Training:
     max_steps: int
     max_hours: float
     precision: str
+    loss_mask: float = 1.0
+    preservation: float = 0.0
+    preservation_every: int = 1
+    preservation_area: int | None = None
 
 
 @dataclass(frozen=True)
@@ -286,9 +303,28 @@ def _section(cls, rules, check=None):
     return read
 
 
+def _check_noise(values, key):
+    grid = values["sampler"] == FIXED_GRID
+    if grid != bool(values.get("sigmas")):
+        _fail(_join(key, "sigmas"), f"must be a list of sigmas with the {FIXED_GRID} sampler, and only with it")
+
+
 def _check_limits(values, key):
     if values["max_steps"] == 0 and values["max_hours"] == 0:
         _fail(_join(key, "max_steps"), "max_steps and max_hours cannot both be 0")
+
+
+def _check_extra_areas(values, key):
+    areas = values.get("extra_areas", ())
+    if values["area"] in areas or len(set(areas)) != len(areas):
+        _fail(_join(key, "extra_areas"), "must not repeat an area")
+
+
+def _check_lora(values, key):
+    if values.get("rank_by_sigma", 0) > values["rank"]:
+        _fail(_join(key, "rank_by_sigma"), "must not be more than the rank")
+    if values.get("kind", LORA_KINDS[0]) != LORA_KINDS[0] and values.get("compute", LORA_COMPUTES[0]) != LORA_COMPUTES[0]:
+        _fail(_join(key, "compute"), f"must be {LORA_COMPUTES[0]} unless the kind is {LORA_KINDS[0]}")
 
 
 def _check_sample_pairs(values, key):
@@ -307,7 +343,7 @@ _NON_NEGATIVE_WHOLE = _whole(_NON_NEGATIVE, ">= 0")
 
 _DENOISER = _section(
     DenoiserWeights,
-    {"model_id": _text, "sha256": _sha256, "format": _choice(DENOISER_FORMATS), "path": _absolute_path},
+    {"model_id": _text, "sha256": _sha256, "format": _text, "path": _absolute_path},
 )
 _COMPONENT = _section(ComponentWeights, {"model_id": _text, "sha256": _sha256, "path": _absolute_path})
 
@@ -329,19 +365,37 @@ SECTIONS = {
             "area": _POSITIVE_WHOLE,
             "step": _whole(lambda number: number > 0 and number % BUCKET_STEP_MULTIPLE == 0, f"> 0 and a multiple of {BUCKET_STEP_MULTIPLE}"),
             "upscale": _flag,
+            "extra_areas": _list_of(_POSITIVE_WHOLE),
         },
+        _check_extra_areas,
     ),
-    "lora": _section(Lora, {"rank": _POSITIVE_WHOLE, "alpha": _POSITIVE_REAL, "targets": _exactly(DEFAULT_TARGETS)}),
+    "lora": _section(
+        Lora,
+        {
+            "rank": _POSITIVE_WHOLE,
+            "alpha": _POSITIVE_REAL,
+            "targets": _exactly(DEFAULT_TARGETS),
+            "anchor_weight": _NON_NEGATIVE_REAL,
+            "rank_by_sigma": _POSITIVE_WHOLE,
+            "kind": _choice(LORA_KINDS),
+            "factor": _whole(lambda number: number == AUTO_FACTOR or number >= 2, f"{AUTO_FACTOR} or >= 2"),
+            "compute": _choice(LORA_COMPUTES),
+        },
+        _check_lora,
+    ),
     "noise": _section(
         Noise,
         {
-            "sampler": _exactly(NOISE_SAMPLER),
+            "sampler": _choice(NOISE_SAMPLERS),
             "logit_mean": _real(),
             "logit_std": _POSITIVE_REAL,
             "cutoff": _real(lambda number: 0 < number <= 1, "in (0, 1]"),
             "uniform_ratio": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
             "grid_steps": _POSITIVE_WHOLE,
+            "shift": _POSITIVE_REAL,
+            "sigmas": _list_of(_real(lambda number: 0 < number <= 1, "in (0, 1]")),
         },
+        _check_noise,
     ),
     "optimizer": _section(
         OptimizerConfig,
@@ -361,6 +415,10 @@ SECTIONS = {
             "max_steps": _NON_NEGATIVE_WHOLE,
             "max_hours": _NON_NEGATIVE_REAL,
             "precision": _exactly(BF16),
+            "loss_mask": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
+            "preservation": _NON_NEGATIVE_REAL,
+            "preservation_every": _POSITIVE_WHOLE,
+            "preservation_area": _POSITIVE_WHOLE,
         },
         _check_limits,
     ),

@@ -68,7 +68,7 @@ ALLOWED = {
     "caching": {"training", "yielded", "interrupted", "failed", "cancelled"},
     "training": {"yielded", "interrupted", "selecting", "failed", "cancelled"},
     "yielded": {"preparing", "interrupted", "cancelled"},
-    "interrupted": {"queued", "cancelled"},
+    "interrupted": {"queued", "selecting", "cancelled"},
     "selecting": {"exporting", "cancelled"},
     "exporting": {"done", "selecting", "failed"},
     "done": {"exporting"},
@@ -713,3 +713,42 @@ def test_another_user_cannot_steer_a_run(trainers, action):
         action(user(OTHER), run["id"])
 
     assert runs.find(run["id"]) == run
+
+
+def interrupted_with_a_checkpoint(owner=OWNER, **details):
+    run = at(runs.TRAINING, owner)
+    runs.absorb(run["id"], events_offset=0, step=640, checkpoints=[(640, "checkpoints/step-000640")])
+    return runs.transition(run["id"], runs.INTERRUPTED, **(details or {"interrupted_by": runs.USER}))
+
+
+def test_finishing_an_interrupted_run_opens_its_choice_of_checkpoint_and_clears_the_interruption(trainers):
+    run = interrupted_with_a_checkpoint(interrupted_by=runs.GPU, error=ERROR)
+
+    finished = runs.finish(user(OWNER), run["id"])
+
+    assert (finished["state"], finished["step"]) == (runs.SELECTING, 640)
+    assert (finished["interrupted_by"], finished["error_code"], finished["error_message"]) == (None, None, None)
+    with pytest.raises(Conflict) as refused:
+        runs.resume(user(OWNER), run["id"])
+    assert refused.value.code == "run_not_resumable"
+
+
+@pytest.mark.parametrize("state", [state for state in runs.STATES if state != runs.INTERRUPTED])
+def test_only_an_interrupted_run_can_be_finished_early(trainers, state):
+    run = at(state)
+
+    with pytest.raises(Conflict) as refused:
+        runs.finish(user(OWNER), run["id"])
+
+    assert refused.value.code == "run_not_interrupted"
+    assert runs.find(run["id"]) == run
+
+
+def test_another_user_cannot_finish_a_run_and_an_admin_can(trainers):
+    run = interrupted_with_a_checkpoint()
+
+    with pytest.raises(NotFound):
+        runs.finish(user(OTHER), run["id"])
+    assert runs.find(run["id"]) == run
+
+    assert runs.finish(user(ADMIN), run["id"])["state"] == runs.SELECTING

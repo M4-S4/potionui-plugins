@@ -5,6 +5,11 @@ from src.plugin_api import generate_ulid
 from . import datasets
 from .errors import Invalid
 
+if __name__.count(".") >= 2:
+    from ..engine.config import CAPTION_STYLES
+else:
+    from engine.config import CAPTION_STYLES
+
 MAX_ITEMS = 200
 MAX_CAPTION = 2000
 MAX_VARIANTS = 3
@@ -12,6 +17,8 @@ ACTIVE = datasets.ACTIVE_ITEM
 STATES = (ACTIVE, "excluded")
 IMAGE = "image"
 TABLE = datasets.ITEMS_TABLE
+PROSE = CAPTION_STYLES[0]
+STYLED = "styled_captions"
 
 
 def canonical_json(value):
@@ -88,11 +95,23 @@ def _set(user, item_id, column, value):
         return _row(cursor, item_id)
 
 
-def set_caption(user, item_id, caption):
+def styled_of(item):
+    return json.loads(item[STYLED]) if item.get(STYLED) else {}
+
+
+def caption_for(item, style):
+    return item["caption"] if style == PROSE else styled_of(item).get(style, "")
+
+
+def set_caption(user, item_id, caption, style=PROSE):
+    if style not in CAPTION_STYLES:
+        raise Invalid("invalid_caption_style", f"The caption style must be one of {', '.join(CAPTION_STYLES)}")
     text = caption.strip() if isinstance(caption, str) else None
     if text is None or len(text) > MAX_CAPTION:
         raise Invalid("invalid_caption", f"A caption is a text of at most {MAX_CAPTION} characters")
-    return _set(user, item_id, "caption", text)
+    if style == PROSE:
+        return _set(user, item_id, "caption", text)
+    return _set(user, item_id, STYLED, canonical_json({**styled_of(owned(user, item_id)), style: text}))
 
 
 def variants_of(item):

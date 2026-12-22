@@ -117,6 +117,15 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.samples.speed_lora is None
     assert config.memory_preset.text_encoder_gpu_min_free_mib is None
     assert config.cache_dir is None
+    assert config.lora.anchor_weight == 0.0
+    assert config.lora.rank_by_sigma is None
+    assert (config.lora.kind, config.lora.factor) == ("lora", -1)
+    assert config.training.loss_mask == 1.0
+    assert config.buckets.extra_areas == ()
+    assert config.training.preservation == 0.0
+    assert config.training.preservation_every == 1
+    assert config.training.preservation_area is None
+    assert config.lora.compute == "float32"
 
 
 def test_the_optional_keys_are_kept_when_present(tmp_path):
@@ -125,8 +134,17 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
-        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
+        ("training.preservation_area", 262144), ("lora.kind", "lokr"), ("lora.factor", 16),
     )
+    assert config.training.preservation_area == 262144
+    assert (config.lora.kind, config.lora.factor) == ("lokr", 16)
+    assert config.training.preservation == 1.0
+    assert config.training.preservation_every == 6
+    assert config.buckets.extra_areas == (589824,)
+    assert config.training.loss_mask == 0.0
+    assert config.lora.rank_by_sigma == 4
+    assert config.lora.anchor_weight == 2.0
     assert config.samples.speed_lora == SpeedLora(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
     assert (config.samples.profile, config.samples.at_start, config.samples.side) == ("fast", False, 768)
     assert config.cache_dir == "/data/cache"
@@ -205,7 +223,6 @@ REFUSALS = [
     pytest.param((("weights.vae.sha256", "abc"),), "weights.vae.sha256", id="short_sha256"),
     pytest.param((("weights.vae.sha256", "A" * 64),), "weights.vae.sha256", id="uppercase_sha256"),
     pytest.param((("weights.vae.sha256", "g" * 64),), "weights.vae.sha256", id="non_hex_sha256"),
-    pytest.param((("weights.denoiser.format", "fp8"),), "weights.denoiser.format", id="unknown_denoiser_format"),
     pytest.param((("optimizer.name", "sgd"),), "optimizer.name", id="unknown_optimizer"),
     pytest.param((("optimizer.scheduler", "linear"),), "optimizer.scheduler", id="unknown_scheduler"),
     pytest.param((("lora.targets", "attention"),), "lora.targets", id="unknown_targets"),
@@ -226,6 +243,25 @@ REFUSALS = [
     pytest.param((("buckets.step", 40),), "buckets.step", id="step_not_a_multiple_of_16"),
     pytest.param((("lora.rank", 0),), "lora.rank", id="zero_rank"),
     pytest.param((("lora.alpha", 0),), "lora.alpha", id="zero_alpha"),
+    pytest.param((("lora.anchor_weight", -0.5),), "lora.anchor_weight", id="negative_anchor_weight"),
+    pytest.param((("lora.kind", "loha"),), "lora.kind", id="unknown_lora_kind"),
+    pytest.param((("lora.compute", "fp16"),), "lora.compute", id="unknown_lora_compute"),
+    pytest.param((("lora.compute", "model"), ("lora.kind", "lokr")), "lora.compute", id="lokr_in_the_model_precision"),
+    pytest.param((("training.preservation_area", 0),), "training.preservation_area", id="zero_preservation_area"),
+    pytest.param((("lora.factor", 1),), "lora.factor", id="factor_of_one"),
+    pytest.param((("lora.factor", 0),), "lora.factor", id="factor_of_zero"),
+    pytest.param((("lora.anchor_weight", True),), "lora.anchor_weight", id="bool_anchor_weight"),
+    pytest.param((("lora.rank_by_sigma", 0),), "lora.rank_by_sigma", id="zero_rank_floor"),
+    pytest.param((("training.loss_mask", 1.5),), "training.loss_mask", id="loss_mask_above_one"),
+    pytest.param((("buckets.extra_areas", [0]),), "buckets.extra_areas", id="zero_extra_area"),
+    pytest.param((("training.preservation", -1),), "training.preservation", id="negative_preservation"),
+    pytest.param((("training.preservation_every", 0),), "training.preservation_every", id="zero_preservation_interval"),
+    pytest.param((("buckets.extra_areas", 589824),), "buckets.extra_areas", id="extra_areas_not_a_list"),
+    pytest.param((("buckets.extra_areas", [589824, 589824]),), "buckets.extra_areas", id="repeated_extra_area"),
+    pytest.param((("buckets.area", 589824), ("buckets.extra_areas", [589824])), "buckets.extra_areas", id="extra_area_equal_to_area"),
+    pytest.param((("training.loss_mask", -0.1),), "training.loss_mask", id="negative_loss_mask"),
+    pytest.param((("lora.rank_by_sigma", 2.5),), "lora.rank_by_sigma", id="real_rank_floor"),
+    pytest.param((("lora.rank", 8), ("lora.rank_by_sigma", 9)), "lora.rank_by_sigma", id="rank_floor_above_rank"),
     pytest.param((("noise.logit_std", 0),), "noise.logit_std", id="zero_logit_std"),
     pytest.param((("noise.logit_mean", float("nan")),), "noise.logit_mean", id="nan_logit_mean"),
     pytest.param((("noise.cutoff", 0),), "noise.cutoff", id="zero_cutoff"),
@@ -233,6 +269,11 @@ REFUSALS = [
     pytest.param((("noise.uniform_ratio", 1.5),), "noise.uniform_ratio", id="uniform_ratio_above_one"),
     pytest.param((("noise.uniform_ratio", -0.1),), "noise.uniform_ratio", id="negative_uniform_ratio"),
     pytest.param((("noise.grid_steps", 0),), "noise.grid_steps", id="zero_grid_steps"),
+    pytest.param((("noise.shift", 0),), "noise.shift", id="zero_noise_shift"),
+    pytest.param((("noise.sampler", "fixed_grid"),), "noise.sigmas", id="fixed_grid_without_sigmas"),
+    pytest.param((("noise.sampler", "fixed_grid"), ("noise.sigmas", [0.5, 1.2])), "noise.sigmas", id="fixed_grid_sigma_above_one"),
+    pytest.param((("noise.sampler", "fixed_grid"), ("noise.sigmas", [0.5, 0])), "noise.sigmas", id="fixed_grid_sigma_zero"),
+    pytest.param((("noise.sigmas", [0.5]),), "noise.sigmas", id="sigmas_without_fixed_grid"),
     pytest.param((("optimizer.lr", 0),), "optimizer.lr", id="zero_learning_rate"),
     pytest.param((("optimizer.weight_decay", -1),), "optimizer.weight_decay", id="negative_weight_decay"),
     pytest.param((("optimizer.warmup_steps", -1),), "optimizer.warmup_steps", id="negative_warmup"),
@@ -253,6 +294,18 @@ REFUSALS = [
     pytest.param((("samples.seeds", [1, -2]),), "samples.seeds", id="negative_sample_seed"),
     pytest.param((("samples.seeds", [1]),), "samples.seeds", id="prompts_and_seeds_of_different_lengths"),
 ]
+
+
+def test_a_lora_can_be_computed_in_the_precision_of_the_model(tmp_path):
+    assert load_edited(tmp_path, ("lora.compute", "model")).lora.compute == "model"
+
+
+def test_a_run_file_without_shift_or_sigmas_keeps_the_noise_it_had_and_a_fixed_grid_reads_its_sigmas(tmp_path):
+    plain = load_edited(tmp_path)
+    grid = load_edited(tmp_path, ("noise.sampler", "fixed_grid"), ("noise.sigmas", [1, 0.5]), ("noise.shift", 2))
+
+    assert (plain.noise.shift, plain.noise.sigmas) == (1.0, ())
+    assert (grid.noise.sampler, grid.noise.sigmas, grid.noise.shift) == ("fixed_grid", (1.0, 0.5), 2.0)
 
 
 @pytest.mark.parametrize(("edits", "key"), REFUSALS)

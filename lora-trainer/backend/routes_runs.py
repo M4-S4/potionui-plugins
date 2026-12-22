@@ -1,11 +1,12 @@
+from datetime import UTC
 from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import dataset_versions, datasets, monitor, planning, queue, run_config, runs
+from . import dataset_versions, datasets, merge, monitor, planning, queue, run_config, runs
 from .errors import Conflict
 from .routes_common import answer
 
@@ -26,10 +27,11 @@ DEFAULT_LIMIT = 500
 MAX_LIMIT = 2000
 CANDIDATES_LIMIT = 500
 CONFIG = "config"
+MAX_IDLE_MINUTES = 1440
 RUN_FIELDS = (
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id",
+    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes",
 )
 DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
 CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created_at")
@@ -47,6 +49,7 @@ EVENT_FIELDS = {
     MEMORY: ("phase", "step", "allocated_mb", "reserved_mb", "peak_allocated_mb", "peak_reserved_mb", "free_mb", "total_mb"),
 }
 ALWAYS = ("type", "ts")
+NO_CHECKPOINT = ("no_checkpoint", "This run has no checkpoint to choose from. Resume it to train further.")
 EVENTS_UNREADABLE = ("events_unreadable", "The events of this run cannot be read")
 
 
@@ -66,8 +69,14 @@ class Plan(Strict):
     family: Optional[str] = None
 
 
+class Start(Strict):
+    at: Optional[AwareDatetime] = None
+    idle_minutes: int = Field(0, ge=0, le=MAX_IDLE_MINUTES)
+
+
 class NewRun(Plan):
     dataset_id: str
+    start: Optional[Start] = None
 
 
 class SampleNow(Strict):
@@ -117,8 +126,14 @@ def plan_of(body):
     return body.model_dump(include=set(Plan.model_fields))
 
 
+def start_of(body):
+    if body.start is None:
+        return None
+    return {"at": body.start.at and body.start.at.astimezone(UTC), "idle_minutes": body.start.idle_minutes}
+
+
 def created(user, app, body):
-    run = planning.create(user, app, body.dataset_id, plan_of(body))
+    run = planning.create(user, app, body.dataset_id, plan_of(body), start=start_of(body))
     monitor.publish(run)
     return run_view(run)
 
@@ -141,6 +156,16 @@ def resumed(user, run_id, body):
     rate = None if body is None else body.learning_rate
     edit = None if rate is None else (lambda config: run_config.with_learning_rate(config, rate))
     run = runs.resume(user, run_id, edit)
+    monitor.publish(run)
+    return run_view(run)
+
+
+def ended_early(user, run_id):
+    state = runs.get(user, run_id)["state"]
+    folder = monitor.folder(run_id)
+    if state == runs.INTERRUPTED and not any(merge.exportable(folder, row) for row in runs.checkpoints_of(run_id)):
+        raise Conflict(*NO_CHECKPOINT)
+    run = runs.finish(user, run_id)
     monitor.publish(run)
     return run_view(run)
 
@@ -232,6 +257,11 @@ def cancel_run(run_id: str, user: User = Depends(get_current_active_user)):
 @router.post("/runs/{run_id}/resume", dependencies=GENERATE)
 def resume_run(run_id: str, body: Optional[Resume] = None, user: User = Depends(get_current_active_user)):
     return answer(lambda: resumed(user, run_id, body))
+
+
+@router.post("/runs/{run_id}/finish", dependencies=GENERATE)
+def finish_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: ended_early(user, run_id))
 
 
 @router.post("/runs/{run_id}/checkpoint", dependencies=GENERATE)

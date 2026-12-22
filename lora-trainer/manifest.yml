@@ -1,6 +1,6 @@
 id: "lora-trainer"
 name: "LoRA Trainer"
-version: "0.2.0"
+version: "0.3.0"
 description: "Train a LoRA of a person from your own images on this server, choose the best checkpoint from its samples and export it to the models"
 author: "M4-S4"
 license: "GPL-3.0"
@@ -27,6 +27,39 @@ sidebar:
     route: "lora-trainer"
     icon: "M12 3l8 4-8 4-8-4 8-4zM4 12l8 4 8-4M4 17l8 4 8-4"
     order: 80
+
+tools:
+  - class: "backend.tools:DatasetsTool"
+    mcp: true
+  - class: "backend.tools:RunsTool"
+    mcp: true
+  - class: "backend.tools:RunTool"
+    mcp: true
+  - class: "backend.tools:PlanTool"
+    mcp: true
+  - class: "backend.tools:StartTool"
+    mcp: true
+
+limit_kinds:
+  - key: "lora-trainer.disk"
+    label: "Disk space for training datasets and runs"
+    short_label: "Training disk"
+    description: "Datasets and runs the user keeps in the LoRA Trainer; a new run is refused when it would go over"
+    value_type: "bytes"
+    window: "none"
+    enforce_at: ["submit"]
+    measure_handler: "backend.limits.measure_disk"
+    applies_handler: "backend.limits.never_applies"
+  - key: "lora-trainer.training_hours"
+    label: "Training hours per month"
+    short_label: "Training hours"
+    description: "Time the user's runs held the graphics card this month, pauses left out; a new run is refused once it is spent"
+    value_type: "count"
+    unit: "hours per month"
+    window: "month"
+    enforce_at: ["submit"]
+    measure_handler: "backend.limits.measure_hours"
+    applies_handler: "backend.limits.never_applies"
 
 hooks:
   backend:

@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, paths, run_config, runs, settings, weights
+from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, run_config, runs, settings, weights
 from . import preflight as checks
 from .captions import TMP_DIR
 from .errors import Forbidden, Invalid
@@ -40,16 +40,30 @@ def _scratch():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def _family(request, known):
+def _family(request, known, fallback=None):
     family = request.get(FAMILY)
-    if family is None and len(known) == 1:
-        family = known[0]
+    if family is None:
+        family = known[0] if len(known) == 1 else fallback
     if family not in known:
         raise Invalid("invalid_family", f"The model family must be one of {', '.join(known)}.")
     return family
 
 
-def _copies(user, items, folder):
+def _reads(adapter, path):
+    try:
+        return adapter.layout(path)
+    except Exception:
+        return None
+
+
+def _family_of(engine, path):
+    for family in engine.families.FAMILIES:
+        if _reads(engine.families.get(family), path) is not None:
+            return family
+    return engine.families.FAMILIES[0]
+
+
+def _copies(user, items, folder, style):
     from src.plugin_api import media
 
     images = []
@@ -60,16 +74,16 @@ def _copies(user, items, folder):
             path = target
         except (media.MediaRefError, OSError):
             path = None
-        images.append(checks.ImageInput(item["id"], path, item["caption"], tuple(dataset_items.variants_of(item))))
+        images.append(checks.ImageInput(item["id"], path, dataset_items.caption_for(item, style), tuple(dataset_items.variants_of(item))))
     return images
 
 
-def _image_findings(user, dataset, recipe, buckets):
+def _image_findings(user, dataset, recipe, buckets, style):
     from src.plugin_api import media
 
     items = [item for item in dataset_items.list_for(user, dataset["id"]) if item["state"] == dataset_items.ACTIVE]
     with _scratch() as folder:
-        images = _copies(user, items, folder)
+        images = _copies(user, items, folder, style)
         with gpu_guard.own():
             return checks.check_images(images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces)
 
@@ -80,17 +94,17 @@ def _plan(user, app, dataset_id, request):
     dataset = datasets.own(user, dataset_id)
     engine = _engine()
     recipe = RECIPES[dataset["recipe"]]
-    family = _family(request, engine.families.FAMILIES)
+    found = weights.resolve(user, request.get("models"))
+    family = _family(request, engine.families.FAMILIES, _family_of(engine, found[weights.DENOISER]["path"]))
     adapter = engine.families.get(family)
     options = run_config.settle(recipe, adapter, dataset, request.get("options"))
-    found = weights.resolve(user, request.get("models"))
     layouts = []
     findings = [
         *checks.check_core(compat.core_version(app), settings.force_unvalidated_core()),
         *checks.check_family(family, compat.training_status(app)),
         *checks.check_gpu(gpu_guard.free_mib()),
         *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), found[weights.DENOISER]["path"]),
-        *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options))),
+        *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options)), adapter.caption_style),
     ]
     plan = SimpleNamespace(findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None)
     if not checks.summarize(findings).can_launch:
@@ -98,7 +112,7 @@ def _plan(user, app, dataset_id, request):
     layout = layouts[0]
     denoiser = {**found[weights.DENOISER], run_config.FORMAT: layout.format}
     plan.config = run_config.compose(adapter, recipe, dataset, options, {**found, weights.DENOISER: denoiser}, settings.max_run_hours())
-    plan.version = dataset_versions.freeze(user, dataset_id)
+    plan.version = dataset_versions.freeze(user, dataset_id, adapter.caption_style)
     version_dir = paths.version_dir(paths.roots(), dataset_id, plan.version["id"])
     weight_paths = {role: entry["path"] for role, entry in found.items()}
     full = run_config.document({"id": PREFLIGHT_RUN_ID, "config": plan.config}, weight_paths, version_dir)
@@ -109,6 +123,7 @@ def _plan(user, app, dataset_id, request):
     plan.free_bytes = disk.free_bytes(paths.roots().runs)
     findings.extend(checks.check_disk(plan.free_bytes, plan.estimate.total))
     findings.extend(checks.check_quota(disk.used_bytes(paths.roots().runs.parent), plan.estimate.total, settings.disk_quota_gb()))
+    findings.extend(limits.findings(user.id, plan.estimate.total))
     return plan
 
 
@@ -121,7 +136,27 @@ def _needs(preset):
         "text_encoder_gpu_min_free_mib": preset.get("text_encoder_gpu_min_free_mib"),
         "card_gb": measured["card_gb"],
         "steps_per_second": sum(measured["steps_per_second"]) / len(measured["steps_per_second"]),
+        "preservation_slowdown": measured["preservation_slowdown"],
         "pixels": measured["pixels"],
+    }
+
+
+def _offered(engine, user, model_ids):
+    adapters = [engine.families.get(family) for family in engine.families.FAMILIES]
+    for model_id, path in weights.denoisers(user, model_ids):
+        read = next(((adapter, layout) for adapter in adapters if (layout := _reads(adapter, path)) is not None), None)
+        if read is not None:
+            yield model_id, *read
+
+
+def _model(model_id, adapter, layout):
+    preset = next((preset for preset in adapter.memory_presets if preset[run_config.FORMAT] == layout.format), None)
+    return {
+        "model_id": model_id,
+        FAMILY: adapter.family,
+        run_config.FORMAT: layout.format,
+        "memory_preset": preset and preset["id"],
+        "needs": preset and _needs(preset),
     }
 
 
@@ -129,25 +164,14 @@ def base_models(user, request) -> dict:
     if not access.can_train(user):
         raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
     engine = _engine()
-    family = _family(request, engine.families.FAMILIES)
+    offered = [_model(*found) for found in _offered(engine, user, request["model_ids"])]
+    known = engine.families.FAMILIES
+    family = _family(request, known, offered[0][FAMILY] if offered else known[0])
     adapter = engine.families.get(family)
-    presets = {preset[run_config.FORMAT]: preset for preset in adapter.memory_presets}
-    offered = []
-    for model_id, path in weights.denoisers(user, request["model_ids"]):
-        try:
-            layout = adapter.layout(path)
-        except Exception:
-            continue
-        preset = presets.get(layout.format)
-        offered.append({
-            "model_id": model_id,
-            run_config.FORMAT: layout.format,
-            "memory_preset": preset and preset["id"],
-            "needs": preset and _needs(preset),
-        })
     asked = {role: request.get(f"{role}_ids") or [] for role in adapter.preset_fields}
     return {
         FAMILY: family,
+        "families": [{"id": name, "label": engine.families.get(name).label} for name in known],
         "models": offered,
         "choices": run_config.choices(adapter),
         "sample_profiles": run_config.profiles(adapter),
@@ -171,12 +195,16 @@ def preflight(user, app, dataset_id, request) -> dict:
     }
 
 
-def create(user, app, dataset_id, request) -> dict:
+def create(user, app, dataset_id, request, start=None) -> dict:
     plan = _plan(user, app, dataset_id, request)
     if not checks.summarize(plan.findings).can_launch:
         blocking = [asdict(finding) for finding in plan.findings if finding.severity == checks.BLOCKING]
         raise Invalid("preflight_failed", "The run cannot start. See the findings.", items=blocking)
     denoiser = plan.found[weights.DENOISER]
-    run = runs.insert(user.id, plan.version["id"], denoiser["model_id"], denoiser["sha256"], plan.config)
+    start = start or {}
+    run = runs.insert(
+        user.id, plan.version["id"], denoiser["model_id"], denoiser["sha256"], plan.config,
+        start_after=start.get("at"), idle_minutes=start.get("idle_minutes"),
+    )
     paths.run_dir(paths.roots(), run["id"]).mkdir(parents=True, exist_ok=True)
     return run

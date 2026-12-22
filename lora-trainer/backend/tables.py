@@ -57,10 +57,18 @@ _COLUMNS = {
         identity_score REAL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     """,
+    "lora_trainer_run_spans": """
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        started_at TIMESTAMP NOT NULL,
+        ended_at TIMESTAMP
+    """,
 }
 
 _ADDED = {
-    "lora_trainer_dataset_items": {"variants": "TEXT"},
+    "lora_trainer_dataset_items": {"variants": "TEXT", "styled_captions": "TEXT"},
+    "lora_trainer_runs": {"start_after": "TIMESTAMP", "idle_minutes": "INTEGER"},
 }
 
 TABLE_NAMES = tuple(_COLUMNS)

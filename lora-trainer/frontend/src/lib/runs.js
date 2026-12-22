@@ -61,6 +61,21 @@ function queueLine(position) {
 	return position === 0 ? 'Next in the queue' : `Position ${position + 1} in the queue`;
 }
 
+function waitOf(run, state) {
+	if (state !== QUEUED) return null;
+	const at = serverTime(run.start_after);
+	const idleMinutes = Number.isInteger(run.idle_minutes) && run.idle_minutes > 0 ? run.idle_minutes : 0;
+	return at || idleMinutes ? { at, idleMinutes } : null;
+}
+
+export function waitText(wait, formatTime) {
+	if (!wait) return '';
+	const parts = [];
+	if (wait.at) parts.push(`after ${formatTime(wait.at)}`);
+	if (wait.idleMinutes) parts.push(`once the graphics card has been free for ${wait.idleMinutes} min`);
+	return `Starts ${parts.join(', ')}`;
+}
+
 export function runSummary(run) {
 	const state = text(run.state);
 	return {
@@ -68,6 +83,7 @@ export function runSummary(run) {
 		dataset: text(run.dataset?.name),
 		step: stepLine(run),
 		queue: queueLine(run.queue_position),
+		wait: waitOf(run, state),
 		cause: state === INTERRUPTED ? (CAUSES[run.interrupted_by] ?? '') : '',
 		error: text(run.error_message),
 		intent: INTENTS[run.intent] ?? '',
@@ -90,6 +106,7 @@ export function runActions(run) {
 		stop: STOPPABLE.includes(state) && !run.intent,
 		cancel: CANCELLED_AT_ONCE.includes(state) || (running && run.intent !== CANCEL),
 		resume: state === INTERRUPTED,
+		finish: state === INTERRUPTED && !isLive(run) && Boolean(run.checkpoints?.length),
 		result: hasResult(run),
 		purge: PURGED_FROM_RUN.includes(state)
 	};

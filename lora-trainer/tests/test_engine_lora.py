@@ -1,9 +1,10 @@
 import pytest
 import torch
 from torch import nn
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from engine.errors import EngineError
-from engine.lora import FusedQkvLora, LoraLinear, Target, inject
+from engine.lora import COMPUTE_MODEL, KIND_LOKR, FusedQkvLora, LokrLinear, LoraLinear, Target, factorization, inject
 
 IN_FEATURES = 6
 OUT_FEATURES = 5
@@ -277,3 +278,282 @@ def test_inject_and_to_place_only_the_lora_parameters_on_the_requested_device():
     moved.to("meta")
     assert all(parameter.device.type == "meta" for parameter in moved.parameters())
     assert other.proj.base.weight.device.type == "cpu"
+
+
+def direct_squared_norm(wrapper):
+    return sum(((SCALE * pair.up.weight @ pair.down.weight) ** 2).sum() for pair in pairs_of(wrapper))
+
+
+def test_the_squared_norm_of_a_wrapper_is_the_squared_frobenius_norm_of_its_scaled_delta_matrix():
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        with torch.no_grad():
+            torch.testing.assert_close(wrapper.squared_norm(), direct_squared_norm(wrapper))
+
+
+def test_a_fresh_injection_has_a_zero_norm_and_its_norm_after_training_sums_every_wrapper():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    assert injection.squared_norm().item() == 0.0
+    wrappers = [toy.attention["qkv"], toy.proj, toy.layers[1]]
+    for seed, wrapper in enumerate(wrappers, 3):
+        fill_up(wrapper, seed)
+    with torch.no_grad():
+        torch.testing.assert_close(injection.squared_norm(), sum(direct_squared_norm(wrapper) for wrapper in wrappers))
+
+
+def test_the_gradient_of_the_norm_pulls_every_trained_matrix_toward_a_smaller_delta():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for seed, wrapper in enumerate([toy.attention["qkv"], toy.proj, toy.layers[1]], 3):
+        fill_up(wrapper, seed)
+    before = injection.squared_norm().item()
+    injection.squared_norm().backward()
+    with torch.no_grad():
+        for parameter in injection.parameters():
+            assert parameter.grad is not None
+            parameter -= 1e-3 * parameter.grad
+    assert injection.squared_norm().item() < before
+
+
+@pytest.mark.parametrize(
+    ("sigma", "minimum", "kept"),
+    [(1.0, 1, 1), (0.0, 1, RANK), (0.5, 1, 2), (0.99, 2, 2), (0.01, 2, 2), (0.0, RANK, RANK)],
+)
+def test_the_rank_mask_keeps_the_minimum_rank_at_full_noise_and_the_full_rank_at_no_noise(sigma, minimum, kept):
+    from engine.lora import rank_mask
+
+    mask = rank_mask(torch.tensor(sigma), RANK, minimum)
+    assert mask.tolist() == [1.0] * kept + [0.0] * (RANK - kept)
+
+
+def test_a_rank_limited_wrapper_adds_only_the_first_ranks_of_every_pair():
+    from engine.lora import rank_mask
+
+    x = make_input()
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        wrapper.mask = rank_mask(torch.tensor(1.0), RANK, 1)
+        with torch.no_grad():
+            first = torch.cat([pair.up.weight[:, :1] @ pair.down.weight[:1] for pair in pairs_of(wrapper)])
+            torch.testing.assert_close(wrapper(x), wrapper.base(x) + SCALE * x @ first.T)
+
+
+def test_limiting_the_rank_of_an_injection_reaches_every_wrapper_and_none_clears_it():
+    from engine.lora import rank_mask
+
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    wrappers = [toy.attention["qkv"], toy.proj, toy.layers[1]]
+    for seed, wrapper in enumerate(wrappers, 3):
+        fill_up(wrapper, seed)
+    x = make_input()
+    with torch.no_grad():
+        full = toy(x)
+        injection.limit_rank(rank_mask(torch.tensor(1.0), RANK, 1))
+        assert all(torch.equal(wrapper.mask, torch.tensor([1.0, 0.0, 0.0])) for wrapper in wrappers)
+        assert not torch.allclose(toy(x), full)
+        injection.limit_rank(None)
+        assert all(wrapper.mask is None for wrapper in wrappers)
+        torch.testing.assert_close(toy(x), full)
+
+
+def test_a_disabled_injection_gives_the_base_output_and_is_enabled_again_after_the_block_even_on_error():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for seed, wrapper in enumerate([toy.attention["qkv"], toy.proj, toy.layers[1]], 3):
+        fill_up(wrapper, seed)
+    x = make_input()
+    with torch.no_grad():
+        trained = toy(x)
+        injection.remove()
+        base = toy(x)
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA)
+    for seed, wrapper in enumerate([toy.attention["qkv"], toy.proj, toy.layers[1]], 3):
+        fill_up(wrapper, seed)
+    with torch.no_grad(), pytest.raises(RuntimeError):
+        with injection.disabled():
+            torch.testing.assert_close(toy(x), base, rtol=0, atol=0)
+            raise RuntimeError("inside")
+    with torch.no_grad():
+        torch.testing.assert_close(toy(x), trained, rtol=0, atol=0)
+
+
+LOKR_IN, LOKR_OUT, LOKR_FACTOR = 12, 8, 4
+
+
+def lokr_wrapper(base=None, rank=RANK, factor=LOKR_FACTOR):
+    return LokrLinear(base or nn.Linear(LOKR_IN, LOKR_OUT), LOKR_IN, LOKR_OUT, rank, ALPHA, factor)
+
+
+def trained(wrapper, seed=5):
+    generator = torch.Generator().manual_seed(seed)
+    with torch.no_grad():
+        for parameter in wrapper.pair.parameters():
+            parameter.copy_(torch.randn(parameter.shape, generator=generator))
+    return wrapper
+
+
+def kron_delta(wrapper):
+    pair = wrapper.pair
+    return torch.kron(pair.w1, pair.w2_a @ pair.w2_b) * wrapper.scale
+
+
+@pytest.mark.parametrize(("dimension", "factor", "pair"), [(12, 4, (3, 4)), (8, 4, (2, 4)), (8, -1, (2, 4)), (7, 4, (1, 7)), (3072, 16, (16, 192))])
+def test_factorization_splits_a_dimension_into_a_small_and_a_large_factor(dimension, factor, pair):
+    assert factorization(dimension, factor) == pair
+
+
+def test_a_fresh_lokr_wrapper_returns_its_base_output_and_a_trained_one_adds_the_scaled_kronecker_delta():
+    wrapper = lokr_wrapper()
+    x = make_input(features=LOKR_IN)
+    torch.testing.assert_close(wrapper(x), wrapper.base(x), atol=0, rtol=0)
+
+    trained(wrapper)
+
+    expected = wrapper.base(x) + x @ kron_delta(wrapper).T
+    torch.testing.assert_close(wrapper(x), expected, atol=1e-5, rtol=1e-5)
+    assert wrapper.scale == ALPHA / RANK
+
+
+def test_the_first_lokr_step_trains_the_zero_side_and_never_the_base():
+    wrapper = lokr_wrapper()
+    wrapper.base.requires_grad_(False)
+    wrapper(make_input(features=LOKR_IN)).square().sum().backward()
+
+    assert wrapper.pair.w2_a.grad.abs().sum() > 0
+    assert wrapper.base.weight.grad is None
+
+
+def test_the_rank_of_the_lokr_side_is_capped_by_its_smaller_dimension_and_scales_alpha_by_it():
+    wrapper = lokr_wrapper(rank=64)
+
+    assert wrapper.pair.w2_b.shape[0] == 4 and wrapper.scale == ALPHA / 4
+
+
+def test_the_squared_norm_of_a_lokr_wrapper_is_the_squared_frobenius_norm_of_its_delta():
+    wrapper = trained(lokr_wrapper())
+
+    torch.testing.assert_close(wrapper.squared_norm(), kron_delta(wrapper).square().sum(), atol=1e-3, rtol=1e-5)
+
+
+def test_a_lokr_injection_keeps_plain_pairs_on_fused_targets_and_exports_lycoris_keys_elsewhere():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA, kind=KIND_LOKR, factor=2)
+
+    state = injection.state_dict()
+
+    assert isinstance(toy.proj, LokrLinear) and isinstance(toy.attention["qkv"], FusedQkvLora)
+    assert sorted(key for key in state if key.startswith("attn.proj")) == ["attn.proj.alpha", "attn.proj.lokr_w1", "attn.proj.lokr_w2_a", "attn.proj.lokr_w2_b"]
+    assert "attn.to_q.lora_down.weight" in state and "layers.1.lora_up.weight" not in state
+    assert {parameter.data_ptr() for parameter in injection.parameters()} == {
+        parameter.data_ptr() for module in (toy.proj, toy.layers[1], toy.attention["qkv"]) for name, parameter in module.named_parameters() if not name.startswith("base")
+    }
+
+
+def test_a_lokr_state_loaded_into_a_fresh_model_gives_the_same_outputs():
+    toy = make_toy()
+    injection = inject(toy_targets(toy), RANK, ALPHA, kind=KIND_LOKR, factor=2)
+    for _target, _original, wrapper in injection._entries:
+        trained(wrapper) if isinstance(wrapper, LokrLinear) else None
+    x = make_input()
+    fresh = make_toy()
+    loaded = inject(toy_targets(fresh), RANK, ALPHA, kind=KIND_LOKR, factor=2)
+
+    loaded.load_state_dict(injection.state_dict())
+
+    torch.testing.assert_close(fresh(x), toy(x), atol=0, rtol=0)
+
+
+def test_a_rank_mask_limits_the_inner_rank_of_a_lokr_wrapper():
+    wrapper = trained(lokr_wrapper())
+    x = make_input(features=LOKR_IN)
+    wrapper.mask = torch.tensor([1.0, 0.0, 0.0])
+    pair = wrapper.pair
+
+    expected = wrapper.base(x) + x @ (torch.kron(pair.w1, pair.w2_a[:, :1] @ pair.w2_b[:1]) * wrapper.scale).T
+
+    torch.testing.assert_close(wrapper(x), expected, atol=1e-5, rtol=1e-5)
+
+
+class Activations(TorchDispatchMode):
+    def __init__(self):
+        super().__init__()
+        self.widest = torch.bfloat16
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        output = func(*args, **(kwargs or {}))
+        if isinstance(output, torch.Tensor) and output.dtype == torch.float32 and output.dim() == make_input().dim():
+            self.widest = torch.float32
+        return output
+
+
+def in_model_precision(wrapper):
+    wrapper.compute = COMPUTE_MODEL
+    return wrapper
+
+
+def gradients(wrapper, x):
+    x = x.clone().requires_grad_()
+    output = wrapper(x)
+    target = torch.randn(output.shape, generator=torch.Generator().manual_seed(5))
+    (output.float() - target).square().mean().backward()
+    found = [output.detach().float(), x.grad.float()]
+    for pair in pairs_of(wrapper):
+        found += [pair.down.weight.grad.clone(), pair.up.weight.grad.clone()]
+        pair.down.weight.grad = pair.up.weight.grad = None
+    return found
+
+
+@pytest.mark.parametrize("mask", [None, torch.tensor([1.0, 0.0, 1.0])])
+def test_in_the_model_precision_a_float32_wrapper_gives_the_same_output_and_gradients(mask):
+    x = make_input()
+    for wrapper in make_wrappers():
+        fill_up(wrapper)
+        wrapper.mask = mask
+        expected = gradients(wrapper, x)
+        found = gradients(in_model_precision(wrapper), x)
+        assert expected[2].abs().sum() > 0
+        for tensor, reference in zip(found, expected, strict=True):
+            torch.testing.assert_close(tensor, reference)
+
+
+def test_in_the_model_precision_a_bfloat16_base_never_sees_a_float32_activation_and_the_lora_weights_stay_float32():
+    for wrapper in make_wrappers():
+        wrapper.base.to(torch.bfloat16)
+        fill_up(wrapper)
+        x = make_input().to(torch.bfloat16)
+        expected = gradients(wrapper, x)
+        in_model_precision(wrapper)
+        with Activations() as seen:
+            found = wrapper(x)
+        assert seen.widest == torch.bfloat16
+        assert found.dtype == torch.bfloat16
+        for tensor, reference in zip(gradients(wrapper, x), expected, strict=True):
+            torch.testing.assert_close(tensor, reference, rtol=0.05, atol=0.02)
+        for pair in pairs_of(wrapper):
+            assert (pair.down.weight.dtype, pair.up.weight.dtype) == (torch.float32, torch.float32)
+
+
+def test_in_the_model_precision_a_fresh_or_disabled_wrapper_returns_exactly_the_output_of_its_base():
+    x = make_input()
+    for wrapper in map(in_model_precision, make_wrappers()):
+        torch.testing.assert_close(wrapper(x), wrapper.base(x), rtol=0, atol=0)
+        fill_up(wrapper)
+        assert not torch.equal(wrapper(x), wrapper.base(x))
+        wrapper.enabled = False
+        torch.testing.assert_close(wrapper(x), wrapper.base(x), rtol=0, atol=0)
+
+
+def test_an_injection_passes_the_precision_to_every_wrapper_and_exports_the_same_float32_weights():
+    plain, fast = make_toy(), make_toy()
+    torch.manual_seed(3)
+    expected = inject(toy_targets(plain), RANK, ALPHA)
+    torch.manual_seed(3)
+    injection = inject(toy_targets(fast), RANK, ALPHA, compute=COMPUTE_MODEL)
+    assert {wrapper.compute for wrapper in (fast.attention["qkv"], fast.proj, fast.layers[1])} == {COMPUTE_MODEL}
+    state, reference = injection.state_dict(), expected.state_dict()
+    assert state.keys() == reference.keys()
+    assert all(torch.equal(state[key], reference[key]) for key in state)
+    torch.testing.assert_close(fast(make_input()), plain(make_input()))

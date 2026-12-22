@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 if __name__.count(".") >= 2:
     from ..engine.config import ADAMW, CONSTANT
@@ -6,6 +6,8 @@ else:
     from engine.config import ADAMW, CONSTANT
 
 SUBJECT = "subject"
+FACE = "face"
+IMAGE = "image"
 
 
 @dataclass(frozen=True)
@@ -14,6 +16,9 @@ class Recipe:
     min_images: int
     advised_images: int
     duplicate_cosine: float
+    caption_similarity: float
+    captions_median: float
+    caption_min_words: int
     blur_variance: float
     face_min_score: float
     caption_instruction: str
@@ -33,6 +38,7 @@ class Recipe:
     caption_dropout: float
     flip: bool
     sample_prompts: tuple
+    likeness: str = FACE
 
     def prompts(self, subject):
         return [template.format_map({SUBJECT: subject}) for template in self.sample_prompts]
@@ -43,6 +49,9 @@ CHARACTER = Recipe(
     min_images=10,
     advised_images=15,
     duplicate_cosine=0.95,
+    caption_similarity=0.8,
+    captions_median=0.5,
+    caption_min_words=6,
     blur_variance=100.0,
     face_min_score=0.5,
     caption_instruction=(
@@ -53,13 +62,13 @@ CHARACTER = Recipe(
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
     ),
     rank=16,
-    alpha=1.0,
+    alpha=16.0,
     learning_rate=1e-4,
     optimizer=ADAMW,
     weight_decay=0.0,
     scheduler=CONSTANT,
     warmup_steps=0,
-    max_steps=1800,
+    max_steps=900,
     checkpoint_every=300,
     sample_every=300,
     batch_size=1,
@@ -72,4 +81,39 @@ CHARACTER = Recipe(
         "{subject}, full-body shot, walking in a park on a sunny day",
     ),
 )
-RECIPES = {CHARACTER.id: CHARACTER}
+UNMEASURED = replace(CHARACTER, alpha=1.0, max_steps=1800)
+STYLE = replace(
+    UNMEASURED,
+    id="style",
+    advised_images=20,
+    caption_instruction=(
+        "Write three different captions for this image, to train an image model on its visual style. "
+        "Each caption is one or two plain sentences that describe what the image shows: the subjects, their pose, the setting and the framing, "
+        "in other words than the other captions. "
+        "Do not describe the style, the medium, the technique, the palette or the brushwork, do not name an artist, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    flip=True,
+    sample_prompts=(
+        "{subject}, a lighthouse on a rocky coast at dusk, waves breaking below",
+        "{subject}, an old fisherman in a knitted sweater mending a net on a pier",
+    ),
+    likeness=IMAGE,
+)
+OBJECT = replace(
+    UNMEASURED,
+    id="object",
+    caption_instruction=(
+        "Write three different captions for this photo, to train an image model on the object in it. "
+        "Each caption is one or two plain sentences that describe the angle, the framing, the setting, the light and what else is in the picture, "
+        "in other words than the other captions. "
+        "Do not describe the shape, the colors, the material, the text or the logo of the object, do not name its brand or model, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    sample_prompts=(
+        "{subject} on a wooden kitchen table, soft morning light, close-up",
+        "{subject} held in a hand on a busy city street, evening",
+    ),
+    likeness=IMAGE,
+)
+RECIPES = {recipe.id: recipe for recipe in (CHARACTER, STYLE, OBJECT)}

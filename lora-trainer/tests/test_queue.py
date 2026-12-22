@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -213,3 +214,56 @@ def test_two_threads_taking_at_once_get_the_waiting_run_only_once(trainers, monk
 
     assert ids(run for run in taken if run is not None) == [waiting["id"]]
     assert taken.count(None) == 1
+
+
+NOW = datetime(2026, 12, 21, 1, 0, tzinfo=UTC)
+
+
+def later(minutes=0, hours=0):
+    return NOW + timedelta(minutes=minutes, hours=hours)
+
+
+@pytest.fixture
+def idle(monkeypatch):
+    seconds = {"value": 3600.0}
+    monkeypatch.setattr(queue.gpu_guard, "idle_seconds", lambda now: seconds["value"])
+    return seconds
+
+
+def test_a_run_with_a_start_time_waits_for_it_and_lets_the_runs_behind_it_go_first(trainers, idle):
+    delayed = runs.insert(OWNER, ULID, "m", "a" * 64, {}, start_after=later(hours=2))
+    plain = create()
+
+    assert delayed["start_after"] == runs.stamp(later(hours=2))
+    assert queue.take(NOW)["id"] == plain["id"]
+    runs.transition(plain["id"], runs.CANCELLED)
+    assert queue.take(later(hours=2, minutes=-1)) is None
+    assert queue.take(later(hours=2))["id"] == delayed["id"]
+
+
+def test_a_run_that_waits_for_a_free_card_starts_once_the_card_was_free_long_enough(trainers, idle):
+    waiting = runs.insert(OWNER, ULID, "m", "a" * 64, {}, idle_minutes=30)
+    idle["value"] = 30 * 60 - 1
+
+    assert queue.take(NOW) is None
+    assert queue.position(waiting["id"]) == 0
+    idle["value"] = 30 * 60
+    assert queue.take(NOW)["id"] == waiting["id"]
+
+
+def test_both_conditions_must_hold_before_a_delayed_run_starts(trainers, idle):
+    both = runs.insert(OWNER, ULID, "m", "a" * 64, {}, start_after=later(hours=1), idle_minutes=10)
+    idle["value"] = 0
+
+    assert queue.take(later(hours=1)) is None
+    idle["value"] = 600
+    assert queue.take(later(minutes=59)) is None
+    assert queue.take(later(hours=1))["id"] == both["id"]
+
+
+def test_pump_passes_its_clock_to_take(trainers, idle):
+    runs.insert(OWNER, ULID, "m", "a" * 64, {}, start_after=later(hours=1))
+    launcher = Launcher()
+
+    assert queue.pump(launcher, NOW) is None and launcher.launched == []
+    assert queue.pump(launcher, later(hours=1)) is not None and len(launcher.launched) == 1

@@ -7,7 +7,7 @@ import pytest
 from PIL import Image, ImageFilter
 
 from backend import compat, preflight
-from backend.recipes import CHARACTER
+from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine.config import Buckets
 
 SIDE = 512
@@ -103,6 +103,20 @@ def test_fewer_images_than_the_advice_level_give_a_warning_only(dataset):
     assert finding.detail == {"count": CHARACTER.min_images, "advised": CHARACTER.advised_images}
     assert "too_few_images" not in codes(findings)
     assert preflight.summarize(findings).can_launch is True
+
+
+@pytest.mark.parametrize("recipe", [STYLE, OBJECT])
+def test_a_recipe_that_is_not_about_a_face_does_not_look_for_faces(dataset, recipe):
+    asked = []
+
+    def detect(paths, min_score):
+        asked.append(paths)
+        return [[] for _ in paths]
+
+    findings = preflight.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect)
+
+    assert asked == []
+    assert not {"no_face", "face_model_missing"} & set(codes(findings))
 
 
 @pytest.mark.parametrize("broken", ["missing", "not_an_image", "not_fetched"])
@@ -451,3 +465,93 @@ def test_variants_without_the_trigger_word_add_no_finding(dataset):
     images = replace(dataset(), 3, variants=("sitting outdoors", "on a bench"))
 
     assert "trigger_in_caption" not in codes(check(images))
+
+
+PORTRAIT = "standing by a window in a grey coat, soft morning light"
+DISTINCT = (
+    "standing by a window in a grey coat, soft morning light",
+    "sitting on a wooden bench under tall trees, wearing jeans",
+    "close-up portrait with a dark studio background and warm lamp",
+    "walking along the beach at sunset, long shadows, summer dress",
+    "leaning on a kitchen counter, holding a blue ceramic mug",
+    "riding a bicycle through narrow streets, blurred shops behind",
+    "reading a newspaper at an outdoor cafe, overcast afternoon sky",
+    "full-body shot on a mountain trail, backpack and hiking boots",
+    "laughing at a dinner table with candles, seen from the side",
+    "looking over one shoulder in a crowded railway station hall",
+)
+
+
+def captioned(dataset, captions):
+    return dataset(count=len(captions), captions=dict(enumerate(captions)))
+
+
+def test_two_images_with_nearly_the_same_caption_give_one_warning_that_names_the_other_image(dataset):
+    images = captioned(dataset, [*DISTINCT[:9], f"{PORTRAIT.upper()}!"])
+
+    findings = check(images)
+    finding = only(findings, "similar_captions")
+
+    assert (finding.severity, finding.item_id) == (preflight.WARNING, "item-9")
+    assert finding.detail == {"similar_to": "item-0", "similarity": 1.0}
+    assert "captions_alike" not in codes(findings)
+    assert preflight.summarize(findings).can_launch
+
+
+def test_captions_that_each_describe_their_own_image_give_no_warning(dataset):
+    found = codes(check(captioned(dataset, DISTINCT)))
+
+    assert "similar_captions" not in found and "captions_alike" not in found
+
+
+@pytest.mark.parametrize("shared, reported", [(8, True), (7, False)])
+def test_captions_are_reported_from_eight_shared_words_out_of_ten(dataset, shared, reported):
+    words = [f"word{number}" for number in range(10)]
+    images = captioned(dataset, [" ".join(words), " ".join(words[:shared])])
+
+    assert ("similar_captions" in codes(check(images))) is reported
+
+
+@pytest.mark.parametrize("words, compared", [(5, False), (6, True)])
+def test_a_caption_of_fewer_than_six_different_words_is_not_compared(dataset, words, compared):
+    caption = " ".join(["word0", *(f"word{number}" for number in range(words))])
+
+    assert ("similar_captions" in codes(check(captioned(dataset, [caption, caption])))) is compared
+
+
+@pytest.mark.parametrize("shared, alike", [(6, True), (5, False)])
+def test_a_dataset_whose_captions_mostly_repeat_each_other_gives_one_warning_for_the_whole_dataset(dataset, shared, alike):
+    common = [f"common{number}" for number in range(shared)]
+    captions = [" ".join([*common, *(f"own{image}x{number}" for number in range(3))]) for image in range(10)]
+
+    findings = check(captioned(dataset, captions))
+
+    assert "similar_captions" not in codes(findings)
+    if alike:
+        finding = only(findings, "captions_alike")
+        assert (finding.severity, finding.item_id) == (preflight.WARNING, None)
+        assert finding.detail == {"similarity": 0.5}
+    else:
+        assert "captions_alike" not in codes(findings)
+
+
+def test_a_few_long_captions_among_short_ones_do_not_speak_for_the_whole_dataset(dataset):
+    findings = check(captioned(dataset, [PORTRAIT, PORTRAIT, *["a portrait"] * 10]))
+
+    assert "similar_captions" in codes(findings)
+    assert "captions_alike" not in codes(findings)
+
+
+def test_an_image_that_shows_several_faces_gives_a_warning_with_their_number(dataset):
+    def crowd_on_the_third(paths, min_score):
+        faces = one_face_each(paths, min_score)
+        faces[2] = faces[2] * 3
+        return faces
+
+    findings = check(dataset(), detect_faces=crowd_on_the_third)
+    finding = only(findings, "several_faces")
+
+    assert (finding.severity, finding.item_id, finding.detail) == (preflight.WARNING, "item-2", {"count": 3})
+    assert "3 faces" in finding.message
+    assert "no_face" not in codes(findings)
+    assert preflight.summarize(findings).can_launch
