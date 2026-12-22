@@ -383,7 +383,7 @@ test('a launch refused by the checks shows the blocking findings it lists, any o
 		canLaunch: false,
 		blocking: ['Add images'],
 		warnings: [],
-		images: [{ itemId: 'b', position: 2, blocking: ['Write a caption'], warnings: [], partners: [], caption: true }]
+		images: [{ itemId: 'b', position: 2, blocking: ['Write a caption'], warnings: [], partners: [], captionPartners: [], caption: true }]
 	});
 	assert.equal(refusedFindings({ code: 'invalid_option', message: 'rank: a whole number from 1 to 128', status: 400, items: ['rank'] }, items), null);
 	assert.deepEqual(refusedFindings({ code: 'preflight_failed', message: 'x', status: 400 }, items).images, []);

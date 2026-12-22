@@ -10,8 +10,16 @@
 
 	const item = $derived(items.find((candidate) => candidate.id === entry.itemId) ?? null);
 	const label = $derived(imageLabel(entry.position));
-	const partners = $derived(
-		entry.partners.map((partner) => ({ ...partner, item: items.find((candidate) => candidate.id === partner.itemId) ?? null }))
+	const likenesses = $derived(
+		[
+			{ title: 'Looks like', partners: entry.partners },
+			{ title: 'Caption close to', partners: entry.captionPartners ?? [] }
+		]
+			.filter(({ partners }) => partners.length)
+			.map(({ title, partners }) => ({
+				title,
+				partners: partners.map((partner) => ({ ...partner, item: items.find((candidate) => candidate.id === partner.itemId) ?? null }))
+			}))
 	);
 
 	$effect(() => {
@@ -47,9 +55,9 @@
 				<li class="text-warning">{message}</li>
 			{/each}
 		</ul>
-		{#if partners.length}
+		{#each likenesses as { title, partners } (title)}
 			<div class="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-				<span>Looks like</span>
+				<span>{title}</span>
 				{#each partners as partner (partner.itemId)}
 					<span class="flex items-center gap-1">
 						{#if partner.item}
@@ -59,7 +67,7 @@
 					</span>
 				{/each}
 			</div>
-		{/if}
+		{/each}
 		{#if item}
 			{#if entry.caption}
 				<textarea class="{FIELD} min-h-16 resize-y" aria-label="Caption of {label}" placeholder="Describe the pose, framing, clothing, setting and light" bind:value={draft} onblur={save}></textarea>

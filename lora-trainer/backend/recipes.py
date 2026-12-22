@@ -16,6 +16,9 @@ class Recipe:
     min_images: int
     advised_images: int
     duplicate_cosine: float
+    caption_similarity: float
+    captions_median: float
+    caption_min_words: int
     blur_variance: float
     face_min_score: float
     caption_instruction: str
@@ -46,6 +49,9 @@ CHARACTER = Recipe(
     min_images=10,
     advised_images=15,
     duplicate_cosine=0.95,
+    caption_similarity=0.8,
+    captions_median=0.5,
+    caption_min_words=6,
     blur_variance=100.0,
     face_min_score=0.5,
     caption_instruction=(

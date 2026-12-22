@@ -53,10 +53,10 @@ test('the findings split into global ones and one entry per image, blocking ones
 		blocking: ['too_few_images message'],
 		warnings: ['image_embedder_missing message'],
 		images: [
-			{ itemId: 'c', position: 3, blocking: ['empty_caption message', 'unreadable_image message'], warnings: [], partners: [], caption: true },
-			{ itemId: 'a', position: 1, blocking: [], warnings: ['no_face message'], partners: [], caption: false },
-			{ itemId: 'b', position: 2, blocking: [], warnings: ['low_resolution message', 'blurry_image message'], partners: [], caption: false },
-			{ itemId: 'gone', position: null, blocking: [], warnings: ['no_face message'], partners: [], caption: false }
+			{ itemId: 'c', position: 3, blocking: ['empty_caption message', 'unreadable_image message'], warnings: [], partners: [], captionPartners: [], caption: true },
+			{ itemId: 'a', position: 1, blocking: [], warnings: ['no_face message'], partners: [], captionPartners: [], caption: false },
+			{ itemId: 'b', position: 2, blocking: [], warnings: ['low_resolution message', 'blurry_image message'], partners: [], captionPartners: [], caption: false },
+			{ itemId: 'gone', position: null, blocking: [], warnings: ['no_face message'], partners: [], captionPartners: [], caption: false }
 		]
 	});
 });
@@ -84,4 +84,16 @@ test('a clean result can launch and lists nothing', () => {
 	assert.deepEqual(groupFindings({ can_launch: true, findings: [] }, []), { canLaunch: true, ...empty });
 	assert.equal(groupFindings({ can_launch: 'no', findings: [] }, []).canLaunch, false);
 	assert.deepEqual(groupFindings(null, []), { canLaunch: false, ...empty });
+});
+
+test('a caption close to another one offers the caption to fix and names the other image, apart from the lookalikes', () => {
+	const items = [{ id: 'a' }, { id: 'b' }];
+	const result = { can_launch: true, findings: [{ ...finding('similar_captions', 'warning', 'b'), detail: { similar_to: 'a', similarity: 0.9 } }, finding('captions_alike', 'warning')] };
+
+	const grouped = groupFindings(result, items);
+
+	assert.deepEqual(grouped.warnings, ['captions_alike message']);
+	assert.deepEqual(grouped.images, [
+		{ itemId: 'b', position: 2, blocking: [], warnings: ['similar_captions message'], partners: [], captionPartners: [{ itemId: 'a', position: 1 }], caption: true }
+	]);
 });

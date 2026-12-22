@@ -1,5 +1,6 @@
 import math
 import re
+import statistics
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -171,6 +172,33 @@ def _duplicate_findings(readable, recipe, embed_images):
     return findings
 
 
+def _words(caption):
+    return frozenset(re.findall(r"\w+", caption.lower()))
+
+
+def _similarity_findings(images, recipe):
+    compared = [(image, words) for image in images if len(words := _words(image.caption)) >= recipe.caption_min_words]
+    similarities, findings = [], []
+    for later, (image, words) in enumerate(compared):
+        shared = [len(words & other) / len(words | other) for _, other in compared[:later]]
+        similarities.extend(shared)
+        closest = max(range(later), key=shared.__getitem__, default=None)
+        if closest is not None and shared[closest] >= recipe.caption_similarity:
+            findings.append(Finding(
+                "similar_captions", WARNING,
+                "This caption is nearly the same as the one of another image. Describe what is particular to this image.",
+                image.item_id, {"similar_to": compared[closest][0].item_id, "similarity": shared[closest]},
+            ))
+    if len(compared) >= recipe.min_images and (median := statistics.median(similarities)) >= recipe.captions_median:
+        findings.append(Finding(
+            "captions_alike", WARNING,
+            "The captions of this dataset repeat each other. Captions that each describe their own image "
+            "help training tell the subject from the rest of the picture.",
+            detail={"similarity": median},
+        ))
+    return findings
+
+
 def _face_findings(readable, recipe, detect_faces):
     try:
         faces = detect_faces([image.path for image in readable], min_score=recipe.face_min_score)
@@ -209,6 +237,7 @@ def check_images(
             readable.append(image)
             findings.extend(_picture_findings(image, picture, recipe, buckets, data))
         findings.extend(_caption_findings(image, trigger))
+    findings.extend(_similarity_findings(images, recipe))
     if readable:
         findings.extend(_duplicate_findings(readable, recipe, embed_images))
         if recipe.likeness == FACE:
