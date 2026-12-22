@@ -100,7 +100,7 @@ New run asks for one of two kinds of training, each with its expected time:
 - **Shorter training**, the default. The class word alone, without the trigger word, also brings back what you trained.
 - **Only with the trigger word**. After each image, the model with the LoRA is also held close to the base model on the same caption without the trigger word. What you trained then appears far less without the trigger word.
 
-Measured with full runs of 1 800 steps at 1024 pixels on a 12 GB card, on one person, with one run of each kind:
+Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB card, on one person, with one run of each kind:
 
 | | Shorter training | Only with the trigger word |
 |---|---|---|
@@ -110,15 +110,15 @@ Measured with full runs of 1 800 steps at 1024 pixels on a 12 GB card, on one pe
 | Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
 | Likeness of other people (lower is better) | 0.41 | 0.20 |
 
-Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes.
+Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the 900 steps and alpha 16 that Character uses by default.
 
 ### All the options
 
 | Option | Default | Range |
 |---|---|---|
-| Steps | 1800 | 1 to 20 000 |
+| Steps | 900 with Character, 1800 with Style and Object | 1 to 20 000 |
 | Rank | 16 | 1 to 128 |
-| Alpha | 1.0 | above 0, at most 128 |
+| Alpha | 16 with Character, 1 with Style and Object | above 0, at most 128 |
 | Learning rate | 0.0001 | 0.000001 to 0.01 |
 | Scheduler | constant | constant, constant with warmup, cosine |
 | Warmup steps | 0 | 0 to Steps |
@@ -131,6 +131,16 @@ Only with the trigger word sets **Preservation weight** to 1 and **Preserve ever
 | Samples before training | on | on or off |
 | Sample size | 1024 | 512, 768 or 1024 pixels of side |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
+
+The steps and the alpha of Character come from two full runs that differed only by alpha, 16 and 1, on one person with one seed. Likeness was scored every 300 steps on 8 images: with alpha 16 it passed the limit set before the test at step 600, and with alpha 1 at step 900. At step 900 with alpha 16, on the full set of test images, the scores were:
+
+| | Alpha 16, 900 steps | Alpha 1, 1800 steps |
+|---|---|---|
+| Likeness with the trigger word (higher is better) | 0.64 | 0.62 |
+| Likeness without the trigger word (lower is better) | 0.64 | 0.62 |
+| Likeness of other people (lower is better) | 0.45 | 0.41 |
+
+For a person that comes out too weak, raise Steps.
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 
@@ -240,11 +250,11 @@ No tool stops, exports or deletes anything. Launch tokens live in the server's m
 
 ## Files on the server
 
-Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.
+Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes up to about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.
 
 ## Limits
 
-- The Style and Object recipes have not been measured on a real run yet: their training settings are those of Character, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
+- The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
 - One model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.

@@ -5,7 +5,7 @@ import yaml
 
 from backend import dataset_items, dataset_versions, datasets, paths, run_config, runs
 from backend.errors import Invalid
-from backend.recipes import CHARACTER
+from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
 from engine.config import ABSOLUTE_PATH_PATTERN, ROOT_RULES, load_config
 from engine.errors import EngineError
@@ -32,8 +32,8 @@ def no_speed_lora(catalogue):  # noqa: F811
     return catalogue
 
 
-def settle(raw):
-    return run_config.settle(CHARACTER, get("moss_image"), DATASET, raw)
+def settle(raw, recipe=CHARACTER):
+    return run_config.settle(recipe, get("moss_image"), DATASET, raw)
 
 
 def refusal(raw):
@@ -66,9 +66,9 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
 
     assert options == {
         "rank": 16,
-        "alpha": 1.0,
+        "alpha": 16.0,
         "learning_rate": 1e-4,
-        "max_steps": 1800,
+        "max_steps": 900,
         "resolution": 1024,
         "scheduler": "constant",
         "warmup_steps": 0,
@@ -92,6 +92,13 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
     }
     assert 0 <= seed <= SEED_LIMIT
     assert len({settle(raw)["seed"] for _ in range(5)}) > 1
+
+
+@pytest.mark.parametrize("recipe", [STYLE, OBJECT])
+def test_the_recipes_that_were_not_measured_keep_the_longer_and_weaker_training(recipe):
+    options = settle({}, recipe)
+
+    assert (options["rank"], options["alpha"], options["learning_rate"], options["max_steps"]) == (16, 1.0, 1e-4, 1800)
 
 
 def test_the_default_intervals_are_capped_to_a_short_run():

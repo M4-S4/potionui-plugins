@@ -46,7 +46,7 @@ The last finished trainings also sit at the top of the home page of LoRA Trainer
 
 ![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-On a 12 GB card, the 1800 steps of a default run take about 1 h 20 in our tests (about 3 h with **Only with the trigger word**), and its samples add about 40 minutes. Without a C compiler on the server the steps take about 2 hours; see [Speed](docs/reference.md#speed).
+On a 12 GB card, the 900 steps of a default Character run take about 40 minutes at the speed of our tests (about 1 h 30 with **Only with the trigger word**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take twice as long. Without a C compiler on the server the 900 steps take about 1 hour; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
@@ -56,7 +56,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Limits worth knowing
 
-- Three recipes, trained on MOSS-Image: a person (character), a style and an object. Style and Object use the training settings of Character and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
+- Three recipes, trained on MOSS-Image: a person (character), a style and an object. Style and Object keep the settings Character had before (1800 steps, alpha 1) and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
 - Only the int8 base model can be trained on 12 GB. The bf16 base model is refused.
 - A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
 - The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.
@@ -69,11 +69,12 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 ### What changed in 0.3.0
 
 - **PotionUI 0.4.1.** Training opens on it as on 0.4.0.
-- **Faster training.** On a 12 GB card a step takes about 2.6 seconds instead of 5, so the 1800 steps of a default run take about 1 h 20 instead of 2 h 30, before the time of the samples. The likeness score was 0.62 instead of 0.65 in the test, on one person. It needs the C compiler that the current Docker image of PotionUI installs; without it a step takes about 4 seconds.
+- **Faster training.** On a 12 GB card a step takes about 2.6 seconds instead of 5, so 1800 steps take about 1 h 20 instead of 2 h 30, before the time of the samples. The likeness score was 0.62 instead of 0.65 in the test, on one person. It needs the C compiler that the current Docker image of PotionUI installs; without it a step takes about 4 seconds.
+- **Shorter Character runs.** A Character run now defaults to 900 steps and alpha 16 instead of 1800 steps and alpha 1, which halves its time. The likeness score was 0.64 instead of 0.62 in the test, on one person; the likeness of other people rose from 0.41 to 0.45, within the limit set before the test. Both stay adjustable in New run.
 - **Only with the trigger word.** New run offers a second kind of training that keeps the person out of images that do not use the trigger word. It takes about 2.3 times as long. Measured on one person.
 - **Finish here.** A stopped run no longer has to be resumed to the end: choose and export one of the checkpoints it already has.
 - **More warnings in the Check.** It warns when two captions are nearly the same, when the captions of the dataset repeat each other, and when an image of a person shows several faces.
-- **Style and Object recipes.** Not measured on a real run yet: they use the training settings of Character.
+- **Style and Object recipes.** Not measured on a real run yet: they keep 1800 steps and alpha 1.
 - **Start later, limits and assistant.** A run can wait for a time or for a free graphics card, an admin can limit the training disk and hours per plan, and the assistant or an MCP client can read your runs, plan one and start it with your approval.
 - **Experimental options.** Six quality options and the LoKr adapter, all off by default. Only the anchor and the preservation were measured, on one person.
 

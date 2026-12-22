@@ -62,13 +62,13 @@ CHARACTER = Recipe(
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
     ),
     rank=16,
-    alpha=1.0,
+    alpha=16.0,
     learning_rate=1e-4,
     optimizer=ADAMW,
     weight_decay=0.0,
     scheduler=CONSTANT,
     warmup_steps=0,
-    max_steps=1800,
+    max_steps=900,
     checkpoint_every=300,
     sample_every=300,
     batch_size=1,
@@ -81,8 +81,9 @@ CHARACTER = Recipe(
         "{subject}, full-body shot, walking in a park on a sunny day",
     ),
 )
+UNMEASURED = replace(CHARACTER, alpha=1.0, max_steps=1800)
 STYLE = replace(
-    CHARACTER,
+    UNMEASURED,
     id="style",
     advised_images=20,
     caption_instruction=(
@@ -100,7 +101,7 @@ STYLE = replace(
     likeness=IMAGE,
 )
 OBJECT = replace(
-    CHARACTER,
+    UNMEASURED,
     id="object",
     caption_instruction=(
         "Write three different captions for this photo, to train an image model on the object in it. "
