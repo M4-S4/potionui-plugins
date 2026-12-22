@@ -151,6 +151,7 @@ def test_export_metadata_names_the_architecture_and_the_run_settings_and_passes_
     metadata = get("moss_image").export_metadata(load_config(write(tmp_path, EXAMPLE)))
     assert metadata == {
         "modelspec.architecture": "moss-image-base",
+        "modelspec.trigger_phrase": "zxq",
         "lora.rank": "16",
         "lora.alpha": "1.0",
         "noise.sampler": "truncated_logit_normal",

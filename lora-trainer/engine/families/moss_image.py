@@ -266,6 +266,7 @@ class MossImageAdapter(FamilyAdapter):
     def export_metadata(self, config):
         metadata = {
             "modelspec.architecture": ARCHITECTURE,
+            "modelspec.trigger_phrase": config.dataset.trigger,
             "lora.rank": str(config.lora.rank),
             "lora.alpha": str(config.lora.alpha),
         }

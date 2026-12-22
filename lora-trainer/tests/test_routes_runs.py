@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from backend import PLUGIN_ID, monitor, planning, runs
 from backend.api import router
 from backend.errors import Invalid
+from engine.checkpoint import LORA_FILE
 from engine.protocol import (
     CHECKPOINT, COUNT, ENCODING, ERROR, EVENTS_FILE, FINISHED, MEMORY, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING,
     EventWriter,
@@ -540,3 +541,34 @@ def test_a_free_sample_event_keeps_its_prompt(site):
     written = write_events(run, [(SAMPLE, {"step": 2, "path": "samples/step-00000002-free-0.png", "prompt": "zxq", "seed": 1})])
 
     assert data(site().get(f"{RUNS}/{run['id']}/events"))["events"] == written
+
+
+def stopped_with(paths):
+    run = at(runs.TRAINING)
+    runs.absorb(run["id"], events_offset=0, step=20, checkpoints=[FIRST_CHECKPOINT, SECOND_CHECKPOINT])
+    for path in paths:
+        folder = monitor.folder(run["id"]) / path
+        folder.mkdir(parents=True)
+        (folder / LORA_FILE).write_bytes(b"lora")
+    return runs.transition(run["id"], runs.INTERRUPTED, interrupted_by=runs.USER)
+
+
+def test_finishing_a_stopped_run_leads_to_its_result_and_publishes_it_once(site, published, stops):
+    run = stopped_with([FIRST_CHECKPOINT[1]])
+
+    view = data(site().post(f"{RUNS}/{run['id']}/finish"))
+
+    assert set(view) == VIEW_KEYS
+    assert (view["state"], view["interrupted_by"]) == (runs.SELECTING, None)
+    [(told,)] = published.calls
+    assert (told["id"], told["state"]) == (run["id"], runs.SELECTING)
+    assert stops.calls == []
+
+
+def test_a_stopped_run_without_a_checkpoint_file_cannot_be_finished_and_stays_resumable(site, published):
+    run = stopped_with([])
+
+    refused(site().post(f"{RUNS}/{run['id']}/finish"), 409, "no_checkpoint")
+
+    assert runs.find(run["id"]) == run
+    assert published.calls == []

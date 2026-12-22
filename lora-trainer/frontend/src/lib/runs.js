@@ -106,6 +106,7 @@ export function runActions(run) {
 		stop: STOPPABLE.includes(state) && !run.intent,
 		cancel: CANCELLED_AT_ONCE.includes(state) || (running && run.intent !== CANCEL),
 		resume: state === INTERRUPTED,
+		finish: state === INTERRUPTED && !isLive(run) && Boolean(run.checkpoints?.length),
 		result: hasResult(run),
 		purge: PURGED_FROM_RUN.includes(state)
 	};

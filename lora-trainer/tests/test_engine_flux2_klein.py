@@ -90,4 +90,5 @@ def test_the_sample_profiles_draw_the_base_model_with_guidance_and_the_export_na
     assert all(profile["cfg"] > 1 for profile in adapter.sample_profiles.values())
     metadata = adapter.export_metadata(load_edited(tmp_path, ("family", "flux2_klein")))
     assert metadata["modelspec.architecture"] == "flux-2-klein-4b"
+    assert metadata["modelspec.trigger_phrase"] == metadata["dataset.trigger"]
     assert metadata["noise.shift"] == "1.0"

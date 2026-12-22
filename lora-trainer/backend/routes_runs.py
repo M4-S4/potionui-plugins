@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import dataset_versions, datasets, monitor, planning, queue, run_config, runs
+from . import dataset_versions, datasets, merge, monitor, planning, queue, run_config, runs
 from .errors import Conflict
 from .routes_common import answer
 
@@ -49,6 +49,7 @@ EVENT_FIELDS = {
     MEMORY: ("phase", "step", "allocated_mb", "reserved_mb", "peak_allocated_mb", "peak_reserved_mb", "free_mb", "total_mb"),
 }
 ALWAYS = ("type", "ts")
+NO_CHECKPOINT = ("no_checkpoint", "This run has no checkpoint to choose from. Resume it to train further.")
 EVENTS_UNREADABLE = ("events_unreadable", "The events of this run cannot be read")
 
 
@@ -159,6 +160,16 @@ def resumed(user, run_id, body):
     return run_view(run)
 
 
+def ended_early(user, run_id):
+    state = runs.get(user, run_id)["state"]
+    folder = monitor.folder(run_id)
+    if state == runs.INTERRUPTED and not any(merge.exportable(folder, row) for row in runs.checkpoints_of(run_id)):
+        raise Conflict(*NO_CHECKPOINT)
+    run = runs.finish(user, run_id)
+    monitor.publish(run)
+    return run_view(run)
+
+
 def steered(user, run_id, name, payload=None):
     run = runs.steer(user, run_id)
     monitor.command(run_id, name, payload)
@@ -246,6 +257,11 @@ def cancel_run(run_id: str, user: User = Depends(get_current_active_user)):
 @router.post("/runs/{run_id}/resume", dependencies=GENERATE)
 def resume_run(run_id: str, body: Optional[Resume] = None, user: User = Depends(get_current_active_user)):
     return answer(lambda: resumed(user, run_id, body))
+
+
+@router.post("/runs/{run_id}/finish", dependencies=GENERATE)
+def finish_run(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: ended_early(user, run_id))
 
 
 @router.post("/runs/{run_id}/checkpoint", dependencies=GENERATE)

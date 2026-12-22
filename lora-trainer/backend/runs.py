@@ -29,7 +29,7 @@ TRANSITIONS = {
     CACHING: (TRAINING, YIELDED, INTERRUPTED, FAILED, CANCELLED),
     TRAINING: (YIELDED, INTERRUPTED, SELECTING, FAILED, CANCELLED),
     YIELDED: (PREPARING, INTERRUPTED, CANCELLED),
-    INTERRUPTED: (QUEUED, CANCELLED),
+    INTERRUPTED: (QUEUED, SELECTING, CANCELLED),
     SELECTING: (EXPORTING, CANCELLED),
     EXPORTING: (DONE, SELECTING, FAILED),
     DONE: (EXPORTING,),
@@ -332,6 +332,18 @@ def resume(user, run_id, edit=None):
         if edit is not None:
             _write(cursor, run_id, {"config": dataset_items.canonical_json(edit(_load(row)["config"]))})
         return _move(cursor, row, QUEUED)
+
+
+def finish(user, run_id):
+    from src.plugin_api import db
+
+    get(user, run_id)
+    with LOCK, db.get_cursor() as cursor:
+        row = _row(cursor, run_id)
+        if row["state"] != INTERRUPTED:
+            raise Conflict("run_not_interrupted", "Only an interrupted run can be finished at its last checkpoint")
+        _write(cursor, run_id, {"error_code": None, "error_message": None})
+        return _move(cursor, row, SELECTING)
 
 
 def steer(user, run_id):
