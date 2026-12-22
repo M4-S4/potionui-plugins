@@ -32,7 +32,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 2. **Captions.** Each image needs a caption that describes the pose, the framing, the clothes, the setting and the light, never the face. **Write captions automatically** asks the language model for them; you can edit any of them, and give an image up to three caption variants, of which training picks one at random at each step. Training puts the trigger and class words at the start of every caption by itself, so they are never written into the captions.
 
    ![The dataset of Lumi: the Captions panel with Write captions automatically, then the images, each with its caption and its caption variants](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/dataset-dark.webp)
-3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
+3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. **Training** offers two kinds of run: **Shorter training**, or **Only with the trigger word**, which takes about 2.3 times as long but keeps the person out of images that do not use the trigger word. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
 
    ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server, the advanced options and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
 
@@ -46,7 +46,7 @@ The last finished trainings also sit at the top of the home page of LoRA Trainer
 
 ![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-On a 12 GB card, the 1800 steps of a default run take about 1 h 20 in our tests, and its samples add about 40 minutes. Without a C compiler on the server the steps take about 2 hours; see [Speed](docs/reference.md#speed).
+On a 12 GB card, the 1800 steps of a default run take about 1 h 20 in our tests (about 3 h with **Only with the trigger word**), and its samples add about 40 minutes. Without a C compiler on the server the steps take about 2 hours; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 

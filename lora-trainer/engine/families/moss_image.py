@@ -126,6 +126,7 @@ class MossImageAdapter(FamilyAdapter):
             "measured": {
                 "date": "2026-12-19", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8209, "reserved_mib": 8760,
                 "driver_peak_mib": 9854, "render_peak_mib": 9307, "idle_mib": 740, "steps_per_second": [0.387, 0.395],
+                "preservation_slowdown": 2.28,
             },
         },
     )

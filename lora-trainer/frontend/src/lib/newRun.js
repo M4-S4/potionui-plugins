@@ -1,5 +1,6 @@
 import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
+import { isPreserving, slowdown, withPreservation } from './preservation.js';
 
 const QUALITY = 'sample_quality';
 const EXTRA = 'extra_resolutions';
@@ -139,10 +140,29 @@ export function sampleSeconds(form, measure) {
 	return renders * prompts(String(form.sample_prompts ?? '')).length * measure.seconds;
 }
 
-function timeLine(needs, steps, samplesSeconds) {
-	const side = Math.round(Math.sqrt(needs.pixels));
+function trainingSpan(needs, steps, options) {
 	const known = count(steps);
-	const span = formatDuration((known ? steps : PER_STEPS) / needs.steps_per_second);
+	const seconds = ((known ? steps : PER_STEPS) / needs.steps_per_second) * slowdown(needs.preservation_slowdown, options);
+	return { span: formatDuration(seconds), known };
+}
+
+export function trainingChoices(needs, options, dataset) {
+	const chosen = isPreserving(options);
+	const time = (settled) => {
+		if (!isObject(needs)) return '';
+		const { span, known } = trainingSpan(needs, settled?.max_steps, settled);
+		return known ? `about ${span} of training` : `about ${span} per ${PER_STEPS} steps`;
+	};
+	const choice = (on, label, note) => ({ on, label, note, chosen: chosen === on, time: time(chosen === on ? options : withPreservation(options, on)) });
+	return [
+		choice(false, 'Shorter training', `"${dataset.class_word}" alone, without the trigger word, also brings back what you trained.`),
+		choice(true, 'Only with the trigger word', `What you trained appears far less without "${dataset.trigger_word}", and the likeness was higher in our test. Measured on one person.`)
+	];
+}
+
+function timeLine(needs, steps, samplesSeconds, options) {
+	const side = Math.round(Math.sqrt(needs.pixels));
+	const { span, known } = trainingSpan(needs, steps, options);
 	const amount = known ? `for ${steps} steps` : `per ${PER_STEPS} steps`;
 	const training = `Training time: about ${span} ${amount} at ${side}x${side} pixels.`;
 	if (typeof samplesSeconds !== 'number' || !Number.isFinite(samplesSeconds) || samplesSeconds < 0) {
@@ -193,10 +213,10 @@ function encoderPlace(freeMib) {
 	return ` The text encoder runs on the graphics card when ${formatBytes(freeMib * MIB)} are free as it starts, on the processor otherwise.`;
 }
 
-export function needLines(needs, freeMib, steps, samplesSeconds = null) {
+export function needLines(needs, freeMib, steps, samplesSeconds = null, options = null) {
 	if (!isObject(needs)) return [];
 	const processor = needs.text_encoder_on_cpu ? encoderPlace(needs.text_encoder_gpu_min_free_mib) : '';
-	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps, samplesSeconds)];
+	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps, samplesSeconds, options)];
 }
 
 function formOf(options) {

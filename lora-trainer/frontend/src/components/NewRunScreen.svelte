@@ -29,8 +29,10 @@
 		restoreCheck,
 		sampleSeconds,
 		savedChecks,
-		startOf
+		startOf,
+		trainingChoices
 	} from '../lib/newRun.js';
+	import { isPreserving, withPreservation } from '../lib/preservation.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
 	let { api, admin, datasetId, onBack, onLaunched } = $props();
@@ -59,6 +61,7 @@
 	let lists = [];
 	let chosen = $state(Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, ''])));
 	let form = $state(null);
+	let wanted = $state.raw({});
 	let check = $state.raw(null);
 	let report = $state.raw(null);
 	let refusal = $state('');
@@ -71,7 +74,8 @@
 	const plan = $derived(planOf(chosen, base?.family ?? family));
 	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
 	const quality = $derived(optionChoices.sample_quality.find((offered) => offered.value === form?.sample_quality) ?? null);
-	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps, sampleSeconds(form, quality?.measure)));
+	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps, sampleSeconds(form, quality?.measure), form ?? wanted));
+	const trainings = $derived(dataset ? trainingChoices(base?.needs, form ?? wanted, dataset) : []);
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
 
@@ -118,6 +122,7 @@
 	async function switchFamily(wanted) {
 		await offer(wanted);
 		for (const { role } of COMPANION_ROLES) chosen[role] = preselected(choices[role]);
+		wanted = withPreservation({}, isPreserving(form ?? wanted));
 		form = null;
 		check = null;
 		report = null;
@@ -169,12 +174,17 @@
 		items = withoutItems(items, [item.id]);
 	}
 
+	function train(on) {
+		if (form) form = withPreservation(form, on);
+		else wanted = withPreservation({}, on);
+	}
+
 	async function runCheck() {
 		const asked = plan;
 		busy = true;
 		kept = false;
 		refusal = '';
-		const result = await runPreflight(api, datasetId, { ...asked, options: optionsOf(form) });
+		const result = await runPreflight(api, datasetId, { ...asked, options: form ? optionsOf(form) : wanted });
 		busy = false;
 		if (!result.ok) {
 			check = null;
@@ -246,6 +256,23 @@
 				</div>
 			{/if}
 		</section>
+
+		<fieldset class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
+			<legend class="sr-only">Training</legend>
+			<h2 class="text-md font-semibold text-fg">Training</h2>
+			<div class="grid gap-3 sm:grid-cols-2">
+				{#each trainings as option (option.on)}
+					<label class="flex items-start gap-2 rounded-md border p-3 text-sm text-fg {option.chosen ? 'border-accent bg-surface-2' : 'border-line'}">
+						<input class="mt-1" type="radio" name="lt-training" checked={option.chosen} onchange={() => train(option.on)} />
+						<span class="flex min-w-0 flex-col gap-0.5">
+							<span class="font-semibold">{option.label}</span>
+							{#if option.time}<span>{option.time}</span>{/if}
+							<span class="text-xs text-fg-muted">{option.note}</span>
+						</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
 
 		{#if form}
 			<details class="rounded-lg border border-line bg-surface-1 p-4">

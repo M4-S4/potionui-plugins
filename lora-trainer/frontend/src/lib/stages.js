@@ -1,4 +1,5 @@
 import { eventTime, formatDuration, profileName } from './format.js';
+import { slowdown } from './preservation.js';
 
 const CAPTIONS = 'caching_text';
 const IMAGES = 'caching_latents';
@@ -76,6 +77,12 @@ function mean(values) {
 	return usable.length ? usable.reduce((sum, value) => sum + value, 0) / usable.length : null;
 }
 
+function measuredSpeed(config) {
+	const measured = config.memory_preset?.measured;
+	const speed = mean(measured?.steps_per_second);
+	return speed === null ? null : speed / slowdown(measured.preservation_slowdown, config.training);
+}
+
 function readPlan(config) {
 	const maxSteps = config?.training?.max_steps;
 	if (!whole(maxSteps) || maxSteps === 0) return null;
@@ -88,7 +95,7 @@ function readPlan(config) {
 		sampling: every > 0 && prompts > 0,
 		atStart: config.samples?.at_start !== false,
 		profile: profileName(config.samples?.profile),
-		speed: mean(config.memory_preset?.measured?.steps_per_second)
+		speed: measuredSpeed(config)
 	};
 }
 

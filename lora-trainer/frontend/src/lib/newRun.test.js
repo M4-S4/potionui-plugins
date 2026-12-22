@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, familyLabel, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, startOf, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
+import { OPTION_NAMES, familyLabel, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, startOf, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks, trainingChoices } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -225,6 +225,40 @@ test('the needs of a base model name the free video memory, the system memory an
 		{ tone: 'muted', text: 'System memory: at least 24 GB. The text encoder runs on the processor.' },
 		{ tone: 'muted', text: 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Preparing the images and rendering the samples add to it.' }
 	]);
+});
+
+test('the training time grows with the preservation, by the share of the steps that do it', () => {
+	const needs = { ...NEEDS, preservation_slowdown: 2.5 };
+	const time = (options) => needLines(needs, 12000, 1800, 0, options)[2].text;
+
+	assert.match(time({ preservation: 1, preservation_every: 1 }), /about 6 h 15 min for 1800 steps/);
+	assert.match(time({ preservation: 1, preservation_every: 3 }), /about 3 h 45 min for 1800 steps/);
+	assert.match(time({ preservation: 0, preservation_every: 1 }), /about 2 h 30 min for 1800 steps/);
+	assert.equal(time(null), time({ preservation: 0 }));
+});
+
+test('the two kinds of training name the words of the dataset and the time each one takes', () => {
+	const needs = { ...NEEDS, preservation_slowdown: 2.5 };
+	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
+	const [short, strict] = trainingChoices(needs, { max_steps: 1800, preservation: 0, preservation_every: 1 }, dataset);
+
+	assert.deepEqual([short.on, short.chosen, short.time], [false, true, 'about 2 h 30 min of training']);
+	assert.deepEqual([strict.on, strict.chosen, strict.time], [true, false, 'about 6 h 15 min of training']);
+	assert.match(short.note, /"woman" alone/);
+	assert.match(strict.note, /"kzeya"/);
+
+	const tuned = trainingChoices(needs, { max_steps: 1800, preservation: 2, preservation_every: 3 }, dataset);
+	assert.deepEqual(tuned.map(({ chosen, time }) => [chosen, time]), [[false, 'about 2 h 30 min of training'], [true, 'about 3 h 45 min of training']]);
+});
+
+test('the kinds of training give no total before the steps are known and no time before a base model is chosen', () => {
+	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
+
+	assert.deepEqual(trainingChoices({ ...NEEDS, preservation_slowdown: 2 }, {}, dataset).map(({ chosen, time }) => [chosen, time]), [
+		[true, 'about 1 h 23 min per 1000 steps'],
+		[false, 'about 2 h 46 min per 1000 steps']
+	]);
+	assert.deepEqual(trainingChoices(null, { preservation: 1 }, dataset).map(({ chosen, time }) => [chosen, time]), [[false, ''], [true, '']]);
 });
 
 test('the text encoder line names the free video memory that sends it to the card when the base model has one', () => {
