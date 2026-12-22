@@ -68,6 +68,8 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | Low resolution | Warning | An image with less than 9/10 of the area of the training size. It trains at a lower resolution, or is enlarged when **Upscale small images** is on. |
 | Blurry image | Warning | The sharpness of the image (variance of the Laplacian) is under 100. |
 | Near-duplicate images | Warning | Two images whose embeddings are 95 % alike or more. Needs an image embedder among the models of the server, else a warning says they were not looked for. |
+| Similar captions | Warning | The caption of an image shares 80 % or more of its words with the caption of another image. The words count once each, without case, order or punctuation. |
+| Captions that repeat each other | Warning | Half of the pairs of captions of the dataset share 50 % or more of their words. Looked for from 10 captions on. |
 | No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
 | Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file. |
@@ -78,7 +80,9 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | No graphics card | Blocking | The server has no graphics card that training can use. |
 | Version not tested | Blocking | The PotionUI version is not one the model family was tested on, and the admin setting is off. |
 
-Each finding on an image shows the image, with **Exclude** and **Remove**.
+Each finding on an image shows the image, with **Exclude** and **Remove**. A finding about a caption also shows the caption to edit, and a similar caption names the image it is close to.
+
+The two findings on similar captions compare the main caption of each image, not its variants, and leave out captions of fewer than 6 different words. Their limits come from the captions of one dataset.
 
 The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than about 10 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
 
@@ -100,7 +104,7 @@ Measured with full runs of 1 800 steps at 1024 pixels on a 12 GB card, on one pe
 | | Shorter training | Only with the trigger word |
 |---|---|---|
 | Time of a step | 2.6 seconds | 5.9 seconds |
-| Whole run, samples included | 1 h 23 | 3 h 11 |
+| Whole run, with fewer samples than the default | 1 h 23 | 3 h 11 |
 | Likeness with the trigger word (higher is better) | 0.62 | 0.72 |
 | Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
 | Likeness of other people (lower is better) | 0.41 | 0.20 |
@@ -174,8 +178,8 @@ The face boxes are found when the dataset is frozen for a run, by the face detec
 | Preparing the images and captions | The images and captions are encoded once and kept in the training cache, which the next runs of the same images reuse. |
 | Training | The steps run. |
 | Paused for a generation | A generation took the graphics card; the run resumes by itself. |
-| Interrupted | You stopped the run, the server stopped, a generation needed the graphics card, or the graphics card had too little free memory to start. The page says which. A run stopped by the server or by a generation goes back to its place in the queue by itself; one you stopped waits for **Resume**. |
-| Training finished | The run waits for you to choose a checkpoint. |
+| Interrupted | You stopped the run, the server stopped, a generation needed the graphics card, or the graphics card had too little free memory to start. The page says which. A run stopped by the server or by a generation goes back to its place in the queue by itself; one you stopped waits for **Resume** or **Finish here**. |
+| Training finished | The run waits for you to choose a checkpoint: it did all its steps, or you ended it with **Finish here**. |
 | Exporting | The chosen checkpoint is being written to the models of the server. |
 | Done | Exported. Another checkpoint can still be exported until Clean up. |
 | Failed | The engine stopped on an error. The page shows it; the engine log of the run has the detail. |
@@ -184,6 +188,8 @@ The face boxes are found when the dataset is frozen for a run, by the face detec
 **Start later**, next to **Launch**, keeps the run in the queue until a time you choose, until the graphics card has been free of generations for a number of minutes (up to 1 440), or both. Runs queued behind it that may start go first. The run page and the list say what it waits for.
 
 **Stop** saves a checkpoint at the current step and ends the run as Interrupted. **Resume** continues from the last checkpoint and may change the learning rate. **Cancel** ends the run for good.
+
+**Finish here**, on an interrupted run that has a checkpoint, ends the training at its last checkpoint and opens the Result screen, after asking to confirm. You choose, export and test among the checkpoints it has, like after a full run, but the run can no longer be resumed. The checkpoint saved by **Stop** has no samples when the stop falls between two rounds of samples: **Draw samples** draws them.
 
 ### During the run
 
@@ -207,7 +213,7 @@ A merged checkpoint starts with no samples and no score. **Draw samples**, on an
 
 ### Export
 
-Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word and the base model it was trained on; the other training settings stay in the run.
+Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word (also under `modelspec.trigger_phrase`) and the base model it was trained on; the other training settings stay in the run.
 
 After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
 
@@ -241,7 +247,6 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - One model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
-- Drawing the samples of a merged checkpoint was played on a test server without a graphics card only, not on a real card yet.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
 - **Test** proves that a generation with the LoRA finished, not that every key of the file was applied: the count of applied and rejected keys is written only to the log of the server.
 - The engine reads commands between two steps and between two captions, and reads Stop and the graphics card requests of a generation at every denoising step of a sample. A generation that starts while samples are being drawn waits a few seconds: the run saves a checkpoint at its current step and resumes from it once the server is free. The samples of that step can stay incomplete; **Refine +8** draws more on the Result screen.

@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person from your own images on your PotionUI ser
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.2.0. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
+Version 0.3.0. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -32,11 +32,11 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 2. **Captions.** Each image needs a caption that describes the pose, the framing, the clothes, the setting and the light, never the face. **Write captions automatically** asks the language model for them; you can edit any of them, and give an image up to three caption variants, of which training picks one at random at each step. Training puts the trigger and class words at the start of every caption by itself, so they are never written into the captions.
 
    ![The dataset of Lumi: the Captions panel with Write captions automatically, then the images, each with its caption and its caption variants](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/dataset-dark.webp)
-3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. **Training** offers two kinds of run: **Shorter training**, or **Only with the trigger word**, which takes about 2.3 times as long but keeps the person out of images that do not use the trigger word. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
+3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, captions that repeat each other, no face found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. **Training** offers two kinds of run: **Shorter training**, or **Only with the trigger word**, which takes about 2.3 times as long but keeps the person out of images that do not use the trigger word. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
 
    ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server, the advanced options and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
 
-4. **Follow the run.** The Run screen shows the stages, the step, the time left, the loss curve, the samples drawn every 300 steps and the images that learn slowly. **Draw samples now**, **Save a checkpoint now** and the periods of checkpoints and samples work during the run. **Stop** saves a checkpoint at the current step and **Resume** continues from it.
+4. **Follow the run.** The Run screen shows the stages, the step, the time left, the loss curve, the samples drawn every 300 steps and the images that learn slowly. **Draw samples now**, **Save a checkpoint now** and the periods of checkpoints and samples work during the run. **Stop** saves a checkpoint at the current step and **Resume** continues from it; **Finish here** ends the training there instead, to choose and export one of the checkpoints it has.
 
    ![A run training at step 166 of 300 on a test server: the Control panel with Draw samples now, Save a checkpoint now and the periods, the stages with the time left, and the loss curve](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/run-dark.webp)
 
@@ -65,6 +65,17 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes
+
+### What changed in 0.3.0
+
+- **PotionUI 0.4.1.** Training opens on it as on 0.4.0.
+- **Faster training.** On a 12 GB card a step takes about 2.6 seconds instead of 5, so the 1800 steps of a default run take about 1 h 20 instead of 2 h 30, before the time of the samples. The likeness score was 0.62 instead of 0.65 in the test, on one person. It needs the C compiler that the current Docker image of PotionUI installs; without it a step takes about 4 seconds.
+- **Only with the trigger word.** New run offers a second kind of training that keeps the person out of images that do not use the trigger word. It takes about 2.3 times as long. Measured on one person.
+- **Finish here.** A stopped run no longer has to be resumed to the end: choose and export one of the checkpoints it already has.
+- **Captions compared.** The Check warns when two captions are nearly the same, or when the captions of the dataset repeat each other.
+- **Style and Object recipes.** Not measured on a real run yet: they use the training settings of Character.
+- **Start later, limits and assistant.** A run can wait for a time or for a free graphics card, an admin can limit the training disk and hours per plan, and the assistant or an MCP client can read your runs, plan one and start it with your approval.
+- **Experimental options.** Six quality options and the LoKr adapter, all off by default. Only the anchor and the preservation were measured, on one person.
 
 ### What changed in 0.2.0
 
