@@ -540,3 +540,18 @@ def test_a_few_long_captions_among_short_ones_do_not_speak_for_the_whole_dataset
 
     assert "similar_captions" in codes(findings)
     assert "captions_alike" not in codes(findings)
+
+
+def test_an_image_that_shows_several_faces_gives_a_warning_with_their_number(dataset):
+    def crowd_on_the_third(paths, min_score):
+        faces = one_face_each(paths, min_score)
+        faces[2] = faces[2] * 3
+        return faces
+
+    findings = check(dataset(), detect_faces=crowd_on_the_third)
+    finding = only(findings, "several_faces")
+
+    assert (finding.severity, finding.item_id, finding.detail) == (preflight.WARNING, "item-2", {"count": 3})
+    assert "3 faces" in finding.message
+    assert "no_face" not in codes(findings)
+    assert preflight.summarize(findings).can_launch

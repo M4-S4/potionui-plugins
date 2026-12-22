@@ -207,11 +207,20 @@ def _face_findings(readable, recipe, detect_faces):
             "face_model_missing", WARNING,
             "Faces were not looked for: the face detector is not on this server.",
         )]
-    return [
-        Finding("no_face", WARNING, "No face was found on this image. A character is learnt from images that show the face.", image.item_id)
-        for image, found in zip(readable, faces)
-        if not found
-    ]
+    findings = []
+    for image, found in zip(readable, faces):
+        if not found:
+            findings.append(Finding(
+                "no_face", WARNING, "No face was found on this image. A character is learnt from images that show the face.", image.item_id,
+            ))
+        elif len(found) > 1:
+            findings.append(Finding(
+                "several_faces", WARNING,
+                f"{len(found)} faces were found on this image, and training cannot tell which one is the character. "
+                "Crop the image to one person or replace it.",
+                image.item_id, {"count": len(found)},
+            ))
+    return findings
 
 
 def check_images(
