@@ -293,7 +293,8 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
         "noise": dict(adapter.noise),
         "buckets": {"area": max(adapter.resolutions) ** 2, "step": adapter.bucket_step, "upscale": False},
         "training": {**EXAMPLE["training"], "precision": adapter.precision},
-        "memory_preset": {key: value for key, value in preset.items() if key != "format"},
+        "memory_preset": {key: value for key, value in preset.items() if key not in ("format", "lora_compute")},
+        "lora": {**EXAMPLE["lora"], "compute": preset["lora_compute"]},
         "samples": {**EXAMPLE["samples"], **sample_settings(sampling)},
     }
 
@@ -305,6 +306,7 @@ def test_the_training_settings_of_the_moss_adapter_make_a_config_the_engine_acce
     assert config.memory_preset.text_encoder_on_cpu is True
     assert config.memory_preset.decode_on_cpu is True
     assert config.memory_preset.text_encoder_gpu_min_free_mib == 9200
+    assert (config.memory_preset.compile, config.lora.compute) == ("blocks", "model")
     assert {"steps": config.samples.steps, "cfg": config.samples.cfg, "shift": config.samples.shift} == sample_settings(sampling)
     assert all(resolution % adapter.bucket_step == 0 for resolution in adapter.resolutions)
 

@@ -207,6 +207,7 @@ class Run:
         self.vae = None
         self.module = None
         self.blocks = ()
+        self.layers = ()
         self.injection = None
         self.optimizer = None
         self.scheduler = None
@@ -357,6 +358,7 @@ class Run:
     def release_models(self):
         self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
         self.blocks = ()
+        self.layers = ()
         release(self.device)
 
     @property
@@ -471,8 +473,7 @@ class Run:
         self.offload(blocks)
         if preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
             memory.enable_checkpointing(blocks, preset.unchecked_blocks)
-        if preset.compile == COMPILE_BLOCKS:
-            self.compile(blocks)
+        self.layers = blocks
         self.optimizer = optim.build_optimizer(self.injection.parameters(), config.optimizer)
         self.scheduler = optim.build_scheduler(self.optimizer, config.optimizer, config.training.max_steps)
         if self.resumed is not None:
@@ -516,6 +517,8 @@ class Run:
             self.render_samples()
             self.enter("training")
         self.check_commands()
+        if self.config.memory_preset.compile == COMPILE_BLOCKS:
+            self.compile(self.layers)
         while not self.budget_reached():
             loss, lr = self.train_step() if self.compile_undo is None else self.first_compiled_step()
             self.report(loss, lr)

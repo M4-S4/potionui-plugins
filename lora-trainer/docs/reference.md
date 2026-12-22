@@ -120,6 +120,14 @@ Samples before training draws the sample prompts with the base model alone, befo
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 
+### Speed
+
+With the int8 base model, a run compiles the blocks of the model and computes the LoRA in the precision of the model (bf16), while the weights of the LoRA stay in float32. In a full run of 1 800 steps at 1024 pixels on a 12 GB card, a step took about 2.6 seconds instead of 5, the likeness score was 0.62 instead of 0.65, within the limit set before the test, and the card stayed below its earlier peak. That comparison was made on one person with one seed.
+
+Compiling needs a C compiler and the Python headers beside the server, which the current Docker image of PotionUI installs. When one is missing, or when the compilation fails at the first step, the run says so in a warning and goes on without it: a step then takes about 4 seconds, and the training time shown before the launch is too short. The first step takes longer, about 30 seconds in our tests, and so can the first step at another image size.
+
+A LoKr adapter is compiled too, but keeps its computation in float32. A run created before this version keeps its own settings when it resumes.
+
 ### Quality, experimental
 
 These options are off by default. Anchor weight and Preservation weight have been measured on one character only: preservation on every step kept the person out of images without the trigger word far better and raised the likeness, for about twice the time; the anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.

@@ -48,6 +48,7 @@ PRESERVATION_EVERY = "preservation_every"
 PRESERVATION_EVERY_LIMIT = 100
 EXTRA_RESOLUTIONS = "extra_resolutions"
 LORA_KIND = "lora_kind"
+LORA_COMPUTE = "lora_compute"
 WEIGHT_LIMIT = 1000
 PROMPT = "prompt"
 NO_PRESET = (
@@ -209,7 +210,7 @@ def buckets(adapter, options) -> dict:
 def _preset(adapter, denoiser_format):
     for preset in adapter.memory_presets:
         if preset[FORMAT] == denoiser_format:
-            return {key: deepcopy(value) for key, value in preset.items() if key != FORMAT}
+            return deepcopy(preset)
     raise Invalid(*NO_PRESET)
 
 
@@ -217,6 +218,8 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
     denoiser_format = found[weights.DENOISER][FORMAT]
     chosen = {role: {"model_id": found[role]["model_id"], "sha256": found[role]["sha256"]} for role in weights.ROLES}
     chosen[weights.DENOISER][FORMAT] = denoiser_format
+    preset = _preset(adapter, denoiser_format)
+    compute = preset.get(LORA_COMPUTE)
     prompts = list(options["sample_prompts"])
     profile = adapter.sample_profiles[options[SAMPLE_QUALITY]]
     speed = {}
@@ -241,7 +244,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "rank": options["rank"], "alpha": options["alpha"], "targets": DEFAULT_TARGETS,
             **({ANCHOR_WEIGHT: options[ANCHOR_WEIGHT]} if options[ANCHOR_WEIGHT] else {}),
             **({"rank_by_sigma": options[RANK_FLOOR]} if options[RANK_FLOOR] else {}),
-            **({"kind": options[LORA_KIND]} if options[LORA_KIND] != LORA_KINDS[0] else {}),
+            **({"kind": options[LORA_KIND]} if options[LORA_KIND] != LORA_KINDS[0] else {"compute": compute} if compute else {}),
         },
         "noise": deepcopy(adapter.noise),
         "optimizer": {
@@ -261,7 +264,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             **({PRESERVATION: options[PRESERVATION]} if options[PRESERVATION] else {}),
             **({PRESERVATION_EVERY: options[PRESERVATION_EVERY]} if options[PRESERVATION] and options[PRESERVATION_EVERY] != 1 else {}),
         },
-        "memory_preset": _preset(adapter, denoiser_format),
+        "memory_preset": {key: value for key, value in preset.items() if key not in (FORMAT, LORA_COMPUTE)},
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
         "samples": {
             "every_steps": options[SAMPLE_EVERY],

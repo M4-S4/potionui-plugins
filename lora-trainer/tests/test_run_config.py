@@ -192,7 +192,7 @@ def test_the_composed_config_carries_the_options_the_family_and_the_measured_pre
     assert config["training"]["max_hours"] == MAX_HOURS
     assert config["samples"]["prompts"] == [PROMPT] * 3
     assert config["samples"]["seeds"] == [1, 2, 3]
-    assert config["memory_preset"] == {key: value for key, value in preset.items() if key != "format"}
+    assert config["memory_preset"] == {key: value for key, value in preset.items() if key not in ("format", "lora_compute")}
     assert config["dataset"] == {"trigger": "zxq", "class_word": "woman", "caption_dropout": 0.0, "flip": False}
 
 
@@ -229,6 +229,23 @@ def test_the_samples_before_training_option_must_be_true_or_false(value):
     with pytest.raises(Invalid) as caught:
         settle({"samples_at_start": value})
     assert caught.value.items == ("samples_at_start",)
+
+
+def test_the_int8_preset_compiles_the_blocks_and_computes_the_lora_in_the_model_precision():
+    config = compose()
+
+    assert config["memory_preset"]["compile"] == "blocks"
+    assert config["lora"]["compute"] == "model"
+
+
+def test_a_lokr_keeps_the_float32_computation_the_engine_asks_for(tmp_path):
+    config = compose({"lora_kind": "lokr"})
+    document = run_config.document({"id": "01M4NGDDGASNZ1SFY7236C95QW", "config": config}, {role: tmp_path / f"{role}.safetensors" for role in FOUND}, tmp_path)
+
+    loaded = run_config.parse(document, tmp_path)
+
+    assert (loaded.lora.kind, loaded.lora.compute) == ("lokr", "float32")
+    assert loaded.memory_preset.compile == "blocks"
 
 
 def test_a_denoiser_format_without_a_measured_preset_is_refused():
@@ -384,7 +401,7 @@ def test_extra_resolutions_are_any_other_side_of_the_family_largest_first():
 
 def test_quality_options_left_at_their_defaults_write_nothing_into_the_config():
     config = compose()
-    assert set(config["lora"]) == {"rank", "alpha", "targets"}
+    assert set(config["lora"]) == {"rank", "alpha", "targets", "compute"}
     assert "extra_areas" not in config["buckets"]
     assert {"loss_mask", "preservation", "preservation_every"}.isdisjoint(config["training"])
 

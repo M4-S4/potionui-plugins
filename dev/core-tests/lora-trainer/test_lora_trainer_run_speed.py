@@ -190,6 +190,19 @@ def test_a_compiler_failing_at_the_first_step_leaves_a_warning_and_the_same_weig
         torch.testing.assert_close(lora_weights(failed, 4)[name], tensor, atol=0, rtol=0)
 
 
+def test_a_compiler_that_fails_does_not_end_a_run_that_draws_samples_before_its_first_step(make_run, monkeypatch, fresh_compiler):
+    monkeypatch.setattr(loop(), "compile_ready", lambda device: None)
+    monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend=failing_backend))
+    plain = make_run("plain", **SAMPLED)
+    failed = make_run("failed", memory_preset__compile="blocks", **SAMPLED)
+    assert run(plain) == 0
+    assert run(failed) == 0
+    assert len(warnings_of(failed)) == 1
+    plain_pixels, failed_pixels = sample_pixels(plain), sample_pixels(failed)
+    assert plain_pixels and plain_pixels.keys() == failed_pixels.keys()
+    assert all(torch.equal(plain_pixels[name], failed_pixels[name]) for name in plain_pixels)
+
+
 def test_without_triton_the_compile_check_names_it(engine, monkeypatch):
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
     assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_TRITON

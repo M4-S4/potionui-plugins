@@ -46,7 +46,7 @@ The last finished trainings also sit at the top of the home page of LoRA Trainer
 
 ![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-A run of 1800 steps, the default, took about 3 hours on a 12 GB card in our tests, samples included.
+On a 12 GB card, the 1800 steps of a default run take about 1 h 20 in our tests, and its samples add about 40 minutes. Without a C compiler on the server the steps take about 2 hours; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
