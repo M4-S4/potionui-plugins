@@ -4,6 +4,7 @@ from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
 FORWARD = "forward"
 OFFLOADED = "lora_trainer_offloaded"
+COMPILED_FORMS = 64
 
 
 class CheckpointedBlock(nn.Module):
@@ -35,7 +36,7 @@ def enable_checkpointing(blocks, unchecked=0):
 def compile_blocks(blocks, backend="inductor"):
     compiled = list(blocks)
     for block in compiled:
-        block.forward = torch.compile(block.forward, backend=backend)
+        block.forward = torch.compile(block.forward, backend=backend, recompile_limit=COMPILED_FORMS)
 
     def undo():
         for block in compiled:

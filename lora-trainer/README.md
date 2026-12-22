@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person from your own images on your PotionUI ser
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.2.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
+Version 0.2.0. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -20,7 +20,7 @@ Version 0.2.0. It needs PotionUI 0.4.0 and a graphics card with 12 GB of memory.
 - **A language model with vision** that PotionUI lends you, to write the captions for you. Without one, you write them yourself.
 - **Disk space**: a run of the default length writes about 3 GB (checkpoints, samples and caches). **Clean up** frees most of it once you have exported.
 
-Training opens only on the PotionUI versions it was tested on, 0.4.0 for this version. On another version the page says so; an admin can allow training anyway in the settings, at their own risk.
+Training opens only on the PotionUI versions it was tested on, 0.4.0 and 0.4.1 for this version. On another version the page says so; an admin can allow training anyway in the settings, at their own risk.
 
 ## Who can train
 

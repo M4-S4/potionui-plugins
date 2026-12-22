@@ -13,7 +13,7 @@ In **Admin › Plugins › LoRA Trainer › Settings**:
 | Longest training run | 24 hours by default, from 1 to 168. A run that reaches it stops and keeps its last checkpoint. Only the training steps count, not the time spent waiting or paused. |
 | Wait before a paused run resumes | 30 seconds by default, from 5 to 600: how long the server must stay free of generations before a paused run takes the graphics card again. |
 | Disk space for datasets and runs | 100 GB by default, from 1 to 10 000. A new run is refused once the datasets and runs of LoRA Trainer hold this much. |
-| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
+| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 and 0.4.1 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
 
 ### Limits per plan
 
@@ -124,7 +124,7 @@ The optimizer is AdamW. The optimizer state is kept with the last checkpoint onl
 
 With the int8 base model, a run compiles the blocks of the model and computes the LoRA in the precision of the model (bf16), while the weights of the LoRA stay in float32. In a full run of 1 800 steps at 1024 pixels on a 12 GB card, a step took about 2.6 seconds instead of 5, the likeness score was 0.62 instead of 0.65, within the limit set before the test, and the card stayed below its earlier peak. That comparison was made on one person with one seed.
 
-Compiling needs a C compiler and the Python headers beside the server, which the current Docker image of PotionUI installs. When one is missing, or when the compilation fails at the first step, the run says so in a warning and goes on without it: a step then takes about 4 seconds, and the training time shown before the launch is too short. The first step takes longer, about 30 seconds in our tests, and so can the first step at another image size.
+Compiling needs a C compiler and the Python headers beside the server, which the current Docker image of PotionUI installs. When one is missing, or when the compilation fails at the first step, the run says so in a warning and goes on without it: a step then takes about 4 seconds, and the training time shown before the launch is too short. The first step takes longer, up to about 30 seconds in our tests, and so can the first step at another image size, with the preservation, or the first Turbo sample.
 
 A LoKr adapter is compiled too, but keeps its computation in float32. A run created before this version keeps its own settings when it resumes.
 

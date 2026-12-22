@@ -15,12 +15,13 @@ FAMILY = "moss_image"
 SWITCH_WORD = "administrator"
 
 
-def test_a_validated_core_version_makes_training_available():
-    status = compat.training_availability(VALIDATED, forced=False)
+@pytest.mark.parametrize("version", [VALIDATED, "0.4.1"])
+def test_a_validated_core_version_makes_training_available(version):
+    status = compat.training_availability(version, forced=False)
 
     assert status.available is True
     assert status.reason == ""
-    assert status.core_version == VALIDATED
+    assert status.core_version == version
     assert FAMILY in status.families
 
 

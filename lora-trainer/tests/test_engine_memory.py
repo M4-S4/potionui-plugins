@@ -7,6 +7,7 @@ from engine.memory import CheckpointedBlock, compile_blocks, enable_checkpointin
 WIDTH = 6
 BLOCKS = 3
 TOLERANCE = 1e-6
+FORMS = 24
 
 
 class ToyBlock(nn.Module):
@@ -151,6 +152,28 @@ def test_compiled_checkpointed_blocks_give_the_same_outputs_and_gradients(fresh_
     for left, right in zip(gains_of(compiled), gains_of(plain)):
         assert left.grad is not None
         torch.testing.assert_close(left.grad, right.grad, atol=TOLERANCE, rtol=0)
+
+
+class SwitchedBlock(QuietBlock):
+    mode = "0"
+
+    def forward(self, x, scale=1.0):
+        return super().forward(x, scale) if self.mode == "0" else super().forward(x, scale) * len(self.mode)
+
+
+def test_a_block_seen_in_many_forms_is_compiled_for_each_of_them(fresh_compiler):
+    compiled = []
+
+    def counting(graph, inputs):
+        compiled.append(graph)
+        return graph
+
+    block = make_blocks(SwitchedBlock)[0]
+    compile_blocks([block], backend=counting)
+    for form in range(FORMS):
+        block.mode = "x" * (form + 1)
+        block(make_input())
+    assert len(compiled) == FORMS
 
 
 def test_compiling_keeps_the_parameter_names_of_each_block(fresh_compiler):
