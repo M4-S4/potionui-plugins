@@ -29,6 +29,8 @@
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
 	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
 	const QUALITY_HELP = 'These options are off by default. Only the anchor and the preservation were measured, on one character: preservation at 1 on every step gave the best result, the lighter settings gave little. Change one at a time to compare.';
+	const EXTRA_HELP = 'Each image is also trained at the sizes ticked here. A smaller size makes the steps shorter on average; the cached images take more room on disk.';
+	const DROPOUT_HELP = 'The share of the steps trained without the caption, from 0 to less than 1: 0.05 is 5 % of them. 0 turns it off.';
 	const SIDE_HELP = 'The size of each sample image, apart from the training resolution. At 768x768 each image takes about half the time; the likeness scores stay close but are a little less sure.';
 
 	let lowered = $state([]);
@@ -85,6 +87,25 @@
 		</label>
 		<span class="text-xs text-fg-muted">{SIDE_HELP}</span>
 	</div>
+	<div class="flex flex-col gap-1 sm:col-span-2">
+		<span class={LABEL}>Also train at</span>
+		<div class="flex flex-wrap gap-4">
+			{#each extraSides(choices.resolution, form) as side (side)}
+				<label class="flex items-center gap-2 text-sm text-fg">
+					<input type="checkbox" checked={isExtra(form, side)} onchange={(event) => (form = toggleExtra(form, side, event.currentTarget.checked))} />
+					{side}x{side}
+				</label>
+			{/each}
+		</div>
+		<span class="text-xs text-fg-muted">{EXTRA_HELP}</span>
+	</div>
+	<div class="flex flex-col gap-1 sm:col-span-2">
+		<label class={LABEL}>
+			Caption dropout
+			<input class={FIELD} type="number" step="any" bind:value={form.caption_dropout} />
+		</label>
+		<span class="text-xs text-fg-muted">{DROPOUT_HELP}</span>
+	</div>
 	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
 		<input class="mt-1" type="checkbox" bind:checked={form.samples_at_start} />
 		<span class="flex flex-col gap-0.5">
@@ -123,18 +144,6 @@
 				</select>
 			</label>
 			<span class="text-xs text-fg-muted">{KIND_HELP}</span>
-		</div>
-		<div class="flex flex-col gap-1">
-			<span class={LABEL}>Also train at</span>
-			<div class="flex flex-wrap gap-4">
-				{#each extraSides(choices.resolution, form) as side (side)}
-					<label class="flex items-center gap-2 text-sm text-fg">
-						<input type="checkbox" checked={isExtra(form, side)} onchange={(event) => (form = toggleExtra(form, side, event.currentTarget.checked))} />
-						{side}x{side}
-					</label>
-				{/each}
-			</div>
-			<span class="text-xs text-fg-muted">Each image is also trained at the sizes ticked here. The cached images take more room on disk.</span>
 		</div>
 	</fieldset>
 	<label class="{LABEL} sm:col-span-2 lg:col-span-4">

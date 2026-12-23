@@ -25,13 +25,14 @@ const SETTLED = {
 	preservation: 0,
 	preservation_every: 1,
 	extra_resolutions: [],
+	caption_dropout: 0,
 	lora_kind: 'lora'
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 
 test('the advanced options are the options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', 'extra_resolutions', 'lora_kind']);
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', 'extra_resolutions', 'caption_dropout', 'lora_kind']);
 });
 
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
@@ -235,6 +236,15 @@ test('the training time grows with the preservation, by the share of the steps t
 	assert.match(time({ preservation: 1, preservation_every: 3 }), /about 3 h 45 min for 1800 steps/);
 	assert.match(time({ preservation: 0, preservation_every: 1 }), /about 2 h 30 min for 1800 steps/);
 	assert.equal(time(null), time({ preservation: 0 }));
+});
+
+test('the training time follows the pixels of the sizes trained and names them', () => {
+	const time = (options) => needLines(NEEDS, 12000, 1800, 0, options)[2].text;
+
+	assert.match(time({ resolution: 1024, extra_resolutions: [] }), /about 2 h 30 min for 1800 steps at 1024x1024 pixels\./);
+	assert.match(time({ resolution: 1024, extra_resolutions: [768] }), /about 1 h 57 min for 1800 steps at 1024x1024 and 768x768 pixels\./);
+	assert.match(time({ resolution: 768, extra_resolutions: [] }), /about 1 h 24 min for 1800 steps at 768x768 pixels\./);
+	assert.match(time({ preservation: 0 }), /about 2 h 30 min for 1800 steps at 1024x1024 pixels\./);
 });
 
 test('the two kinds of training name the words of the dataset and the time each one takes', () => {

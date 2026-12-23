@@ -46,7 +46,7 @@ The last finished trainings also sit at the top of the home page of LoRA Trainer
 
 ![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-On a 12 GB card, the 900 steps of a default Character run take about 40 minutes at the speed of our tests (about 1 h 30 with **Only with the trigger word**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take twice as long. Without a C compiler on the server the 900 steps take about 1 hour; see [Speed](docs/reference.md#speed).
+On a 12 GB card, the 900 steps of a default Character run take about 30 minutes at the speed of our tests (an estimated 1 h 10 with **Only with the trigger word**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take about 1 h 20. Without a C compiler on the server the 900 steps take an estimated 45 minutes; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
@@ -65,6 +65,12 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes
+
+### Next version
+
+- **Shorter steps for Character runs.** A Character run now also trains each image at 768 pixels beside 1024, and trains 5 % of its steps without the caption. A step took about 1.9 seconds on average instead of 2.5 on a 12 GB card, so the 900 steps take about 30 minutes instead of 40. Over two runs with different seeds the likeness score was 0.64, as before, and the likeness of other people 0.43 instead of 0.45. Measured on one person. Both stay adjustable in New run.
+- **Caption dropout.** New run has a field for the share of the steps trained without the caption, and **Also train at** now sits with the main options.
+- **Training time.** The time shown before a launch follows the sizes the run trains at.
 
 ### What changed in 0.3.0
 

@@ -114,6 +114,14 @@ test('a run that preserves the class word is estimated slower before its first s
 	assert.equal(result.stages[4].left, (100 / 0.25) * 1.5 + 240);
 });
 
+test('a run at two sizes is estimated faster before its first step, by the pixels it trains', () => {
+	const measured = { steps_per_second: [0.2, 0.3], pixels: 1048576 };
+	const left = (buckets) => runStages(session(TRAINING), { ...config(), buckets, memory_preset: { measured } }, BASE + 215, true).stages[4].left;
+
+	assert.equal(left({ area: 1048576 }), 100 / 0.25 + 240);
+	assert.equal(left({ area: 1048576, extra_areas: [589824] }), (100 / 0.25) * 0.78125 + 240);
+});
+
 test('samples drawn during training show in the training stage with their count and hold the training countdown', () => {
 	const events = [...TRAINING, progress(221, 40, 300), phase(222, 'sampling'), count(223, 'sampling', 0, 2), count(283, 'sampling', 1, 2)];
 	const result = plan(events, 293);

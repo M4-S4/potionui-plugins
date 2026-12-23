@@ -1,4 +1,5 @@
 import os
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -87,7 +88,8 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
         "face_weight": 1.0,
         "preservation": 0.0,
         "preservation_every": 1,
-        "extra_resolutions": [],
+        "extra_resolutions": [768],
+        "caption_dropout": 0.05,
         "lora_kind": "lora",
     }
     assert 0 <= seed <= SEED_LIMIT
@@ -99,6 +101,18 @@ def test_the_recipes_that_were_not_measured_keep_the_longer_and_weaker_training(
     options = settle({}, recipe)
 
     assert (options["rank"], options["alpha"], options["learning_rate"], options["max_steps"]) == (16, 1.0, 1e-4, 1800)
+    assert (options["extra_resolutions"], options["caption_dropout"]) == ([], 0.0)
+
+
+@pytest.mark.parametrize("resolution, extras", [(1024, [768]), (768, []), (512, [])])
+def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chosen_resolution(resolution, extras):
+    assert settle({"resolution": resolution})["extra_resolutions"] == extras
+
+
+def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
+    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles)
+
+    assert run_config.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 
 
 def test_the_default_intervals_are_capped_to_a_short_run():
@@ -124,7 +138,7 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("anchor_weight", 0.0), ("anchor_weight", 1000.0), ("rank_floor", 0), ("rank_floor", 16),
     ("face_weight", 0.0), ("face_weight", 1.0), ("preservation", 0.0), ("preservation", 1000.0),
     ("preservation_every", 1), ("preservation_every", 100),
-    ("extra_resolutions", []), ("extra_resolutions", [768, 512]), ("lora_kind", "lora"), ("lora_kind", "lokr"),
+    ("extra_resolutions", []), ("extra_resolutions", [768, 512]), ("caption_dropout", 0.0), ("caption_dropout", 0.5), ("lora_kind", "lora"), ("lora_kind", "lokr"),
 ])
 def test_a_value_inside_the_bounds_is_kept(name, value):
     raw = {"max_steps": MAX_STEPS, name: value} if name != "max_steps" else {name: value}
@@ -154,7 +168,7 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("rank_floor", 1.0), ("face_weight", 1.1), ("face_weight", -0.1), ("preservation", -1), ("preservation", "1"),
     ("preservation_every", 0), ("preservation_every", 101), ("preservation_every", 2.0), ("preservation_every", True),
     ("extra_resolutions", [1024]), ("extra_resolutions", [640]), ("extra_resolutions", [768, 768]), ("extra_resolutions", 768),
-    ("extra_resolutions", [768.0]), ("lora_kind", "LoKr"), ("lora_kind", "loha"), ("lora_kind", None),
+    ("extra_resolutions", [768.0]), ("caption_dropout", -0.1), ("caption_dropout", 1), ("caption_dropout", True), ("caption_dropout", "0.05"), ("lora_kind", "LoKr"), ("lora_kind", "loha"), ("lora_kind", None),
 ])
 def test_a_value_outside_the_bounds_or_of_another_type_is_refused_and_named(name, value):
     raw = {"max_steps": MAX_STEPS, name: value} if name != "max_steps" else {name: value}
@@ -200,7 +214,7 @@ def test_the_composed_config_carries_the_options_the_family_and_the_measured_pre
     assert config["samples"]["prompts"] == [PROMPT] * 3
     assert config["samples"]["seeds"] == [1, 2, 3]
     assert config["memory_preset"] == {key: value for key, value in preset.items() if key not in ("format", "lora_compute")}
-    assert config["dataset"] == {"trigger": "zxq", "class_word": "woman", "caption_dropout": 0.0, "flip": False}
+    assert config["dataset"] == {"trigger": "zxq", "class_word": "woman", "caption_dropout": 0.05, "flip": False}
 
 
 @pytest.mark.parametrize("options, steps", [({}, 50), ({"sample_quality": "faithful"}, 50), ({"sample_quality": "fast"}, 25)])
@@ -407,7 +421,7 @@ def test_extra_resolutions_are_any_other_side_of_the_family_largest_first():
 
 
 def test_quality_options_left_at_their_defaults_write_nothing_into_the_config():
-    config = compose()
+    config = compose({"extra_resolutions": []})
     assert set(config["lora"]) == {"rank", "alpha", "targets", "compute"}
     assert "extra_areas" not in config["buckets"]
     assert {"loss_mask", "preservation", "preservation_every"}.isdisjoint(config["training"])
@@ -422,6 +436,13 @@ def test_quality_options_go_into_the_engine_sections_and_the_engine_reads_them(t
     assert (loaded.lora.anchor_weight, loaded.lora.rank_by_sigma, loaded.lora.kind) == (0.5, 2, "lokr")
     assert (loaded.training.loss_mask, loaded.training.preservation, loaded.training.preservation_every) == (0.25, 1.5, 6)
     assert loaded.buckets.extra_areas == (768 * 768, 512 * 512)
+
+
+def test_a_default_character_run_trains_at_two_sizes_and_drops_some_captions():
+    config = compose()
+    assert (config["buckets"]["area"], config["buckets"]["extra_areas"]) == (1024 * 1024, [768 * 768])
+    assert config["dataset"]["caption_dropout"] == 0.05
+    assert compose({"caption_dropout": 0.0})["dataset"]["caption_dropout"] == 0.0
 
 
 def test_the_preservation_interval_is_left_out_of_the_config_while_preservation_is_off():

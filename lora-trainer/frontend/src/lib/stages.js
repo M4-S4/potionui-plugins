@@ -1,5 +1,6 @@
 import { eventTime, formatDuration, profileName } from './format.js';
 import { slowdown } from './preservation.js';
+import { pixelShare } from './sizes.js';
 
 const CAPTIONS = 'caching_text';
 const IMAGES = 'caching_latents';
@@ -80,7 +81,8 @@ function mean(values) {
 function measuredSpeed(config) {
 	const measured = config.memory_preset?.measured;
 	const speed = mean(measured?.steps_per_second);
-	return speed === null ? null : speed / slowdown(measured.preservation_slowdown, config.training);
+	const { area, extra_areas: extra = [] } = config.buckets ?? {};
+	return speed === null ? null : speed / slowdown(measured.preservation_slowdown, config.training) / pixelShare(measured.pixels, [area, ...extra]);
 }
 
 function readPlan(config) {

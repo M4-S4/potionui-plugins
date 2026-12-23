@@ -47,6 +47,7 @@ PRESERVATION = "preservation"
 PRESERVATION_EVERY = "preservation_every"
 PRESERVATION_EVERY_LIMIT = 100
 EXTRA_RESOLUTIONS = "extra_resolutions"
+CAPTION_DROPOUT = "caption_dropout"
 LORA_KIND = "lora_kind"
 LORA_COMPUTE = "lora_compute"
 WEIGHT_LIMIT = 1000
@@ -141,6 +142,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     rank = _whole("rank", raw.get("rank", recipe.rank), 1, RANK_LIMIT)
     offered = choices(adapter)
     resolution = _choice(RESOLUTION, raw.get(RESOLUTION, max(offered[RESOLUTION])), offered[RESOLUTION])
+    extras = [side for side in recipe.extra_sides if side in offered[RESOLUTION] and side < resolution]
     rules = {
         "rank": (rank, _kept),
         "alpha": (recipe.alpha, partial(
@@ -164,7 +166,10 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         FACE_WEIGHT: (1.0, _fraction),
         PRESERVATION: (0.0, _weight),
         PRESERVATION_EVERY: (1, partial(_whole, low=1, high=PRESERVATION_EVERY_LIMIT)),
-        EXTRA_RESOLUTIONS: ([], partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
+        EXTRA_RESOLUTIONS: (extras, partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
+        CAPTION_DROPOUT: (recipe.caption_dropout, partial(
+            _real, accepts=lambda share: 0 <= share < 1, expected="a number from 0 to less than 1",
+        )),
         LORA_KIND: (LORA_KINDS[0], partial(_choice, options=offered[LORA_KIND])),
     }
     unknown = sorted(set(raw) - set(rules))
@@ -236,7 +241,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
         "dataset": {
             "trigger": dataset["trigger_word"],
             "class_word": dataset["class_word"],
-            "caption_dropout": recipe.caption_dropout,
+            CAPTION_DROPOUT: options[CAPTION_DROPOUT],
             "flip": recipe.flip,
         },
         "buckets": buckets(adapter, options),

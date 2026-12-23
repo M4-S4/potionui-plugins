@@ -36,6 +36,7 @@ class Recipe:
     grad_accumulation: int
     keep_optimizer: bool
     caption_dropout: float
+    extra_sides: tuple
     flip: bool
     sample_prompts: tuple
     likeness: str = FACE
@@ -74,14 +75,15 @@ CHARACTER = Recipe(
     batch_size=1,
     grad_accumulation=1,
     keep_optimizer=False,
-    caption_dropout=0.0,
+    caption_dropout=0.05,
+    extra_sides=(768,),
     flip=False,
     sample_prompts=(
         "{subject}, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
         "{subject}, full-body shot, walking in a park on a sunny day",
     ),
 )
-UNMEASURED = replace(CHARACTER, alpha=1.0, max_steps=1800)
+UNMEASURED = replace(CHARACTER, alpha=1.0, max_steps=1800, caption_dropout=0.0, extra_sides=())
 STYLE = replace(
     UNMEASURED,
     id="style",
