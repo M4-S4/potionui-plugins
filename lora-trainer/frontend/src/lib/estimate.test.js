@@ -45,6 +45,7 @@ test('what was never timed is left out of the total and named', () => {
 	const estimate = estimateRun({ ...OPTIONS, sample_quality: 'lost' }, readTiming({ ...DATA, preparing_seconds: null }));
 
 	assert.deepEqual(estimate.total, [1800, 1800]);
+	assert.equal(totalText(estimate), 'at least 30 min');
 	assert.deepEqual(estimate.missing, ['preparing the images', 'the sample images']);
 });
 

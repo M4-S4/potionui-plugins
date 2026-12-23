@@ -28,7 +28,7 @@
 
 <aside class="flex flex-col gap-4 rounded-lg border border-line bg-surface-1 p-4 lg:sticky lg:top-4 lg:self-start" aria-label="Summary of the run">
 	<section class="flex flex-col gap-2">
-		<h2 class="text-sm text-fg-muted">{total && readyText ? `Ready around ${readyText}` : 'Time'}</h2>
+		<h2 class="text-sm text-fg-muted">{total && readyText ? `Ready ${estimate.missing.length ? 'after' : 'around'} ${readyText}` : 'Time'}</h2>
 		<p class="text-xl font-semibold text-fg">{total || (timing ? 'Not timed yet' : 'Choose a base model')}</p>
 		{#if total}
 			<div class="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">

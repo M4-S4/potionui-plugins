@@ -2,10 +2,11 @@ import { fitToSteps, formOf, optionsOf } from './newRun.js';
 
 export const RECOMMENDED = 'recommended';
 export const CUSTOM = 'custom';
+const CHARACTER = 'character';
 const FREE = ['seed', 'sample_prompts'];
 const TEXTS = {
 	quick: { label: 'Quick try', note: () => 'See if the images work before a full training. Fewer steps and lighter samples: expect a weaker likeness.' },
-	[RECOMMENDED]: { label: 'Recommended', note: () => 'The settings we advise for this model and this kind of dataset.' },
+	[RECOMMENDED]: { label: 'Recommended', note: ({ recipe }) => (recipe === CHARACTER ? 'The settings our tests led to for this model.' : 'The default settings. Not measured yet for this kind of dataset.') },
 	trigger_only: { label: 'Trigger word only', note: ({ trigger_word: trigger, class_word: word }) => `What you trained appears far less without "${trigger}", for example with "${word}" alone. Slower steps.` }
 };
 

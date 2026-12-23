@@ -106,7 +106,8 @@ export function spanText(span) {
 export function totalText(estimate) {
 	if (!estimate?.total) return '';
 	const [least, most] = estimate.total.map(minutes);
-	return least === most ? `about ${minutesText(least)}` : spanText(estimate.total);
+	if (least !== most) return spanText(estimate.total);
+	return `${estimate.missing?.length ? 'at least' : 'about'} ${minutesText(least)}`;
 }
 
 export function readyAt(estimate, now) {

@@ -33,7 +33,7 @@ test('a user who may not train is told so before anything about the server', () 
 });
 
 test('open training says so, closed training gives the reason of the server', () => {
-	assert.deepEqual(statusNotice(readStatus(AVAILABLE)), { tone: 'success', text: 'Training is available on this server' });
+	assert.equal(statusNotice(readStatus(AVAILABLE)), null);
 	assert.deepEqual(statusNotice({ canTrain: true, available: false, reason: 'Not validated on 9.9.9' }), {
 		tone: 'warning',
 		text: 'Not validated on 9.9.9'

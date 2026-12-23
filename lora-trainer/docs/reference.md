@@ -56,7 +56,7 @@ Each image can also keep one caption per style, beside its prose caption: `tags`
 
 ## The Check
 
-The Check runs when you open **Check and launch**. A blocking finding keeps the run from starting; a warning does not. The result of the last Check is kept in your browser and shown again while the dataset has not changed.
+The Check runs when you click **Launch**, or **Only check** to look without starting. With no finding, the run starts at once. A blocking finding keeps it from starting. After a warning, the button becomes **Launch anyway**. The result of the last Check is kept in your browser and shown again while the dataset has not changed.
 
 | Finding | Kind | When |
 |---|---|---|
@@ -87,22 +87,45 @@ The two findings on similar captions compare the main caption of each image, not
 
 The free memory of the graphics card is not part of the Check: it changes from one minute to the next. It is read when the run leaves the queue. With less than about 10 000 MiB free, the run does not start: it becomes Interrupted with "The graphics card did not have enough free memory to start the run", and **Resume** puts it back in the queue once you have freed the card.
 
-On a server without a graphics card that training can use, the page says "This server has no graphics card that training can use" instead of "Training is available on this server", and the Check blocks with the same words.
+On a server without a graphics card that training can use, the page says "This server has no graphics card that training can use", and the Check blocks with the same words.
 
 ## Options of a run
 
-The New run screen fills every option from the recipe; **Advanced options** shows them all.
+The New run screen fills every option from the preset you choose. The options are folded in three groups, **Steps and sizes**, **Sample images** and **Expert settings**, each summed up in one line.
 
-### Training
+### Presets
 
-New run asks for one of two kinds of training, each with its expected time:
+Choose the base model first: the presets and their times follow it.
 
-- **Shorter training**, the default. The class word alone, without the trigger word, also brings back what you trained.
-- **Only with the trigger word**. After each image, the model with the LoRA is also held close to the base model on the same caption without the trigger word. What you trained then appears far less without the trigger word.
+| Preset | What it sets | What to expect |
+|---|---|---|
+| Quick try | Two thirds of the steps of the recipe (600 for a Character on MOSS-Image, 800 on FLUX.2 Klein 4B), Fast samples, no samples before training | A first look at whether the images work, with a weaker likeness. |
+| Recommended | The options of the recipe, listed below | The default. Measured for Character only. |
+| Trigger word only | Recommended, with the preservation on | What you trained appears far less without the trigger word. |
+
+When you change an option, no preset is marked any more, except for the seed and the sample prompts; choosing a card brings its options back. A run that starts from a LoRA keeps the rank, the alpha and the adapter of that LoRA with every preset.
+
+### Time and memory
+
+The summary adds the preparation of the images, the training and the samples. Each time comes from the first of these that exists:
+
+1. **The last runs on this server**: the median of the last five that ended their training with the same model and memory settings, whoever launched them, brought back to the sizes and the kind of training you chose. Only durations are read. A run made with another graphics card is left out.
+2. **Our tests**, when the server has the card they ran on, a GeForce RTX 4070 Ti.
+3. **An estimate for another known card**: the time of our tests multiplied by the ratio of the two cards, once by their computing power and once by the bandwidth of their memory. The two results give the range shown. It was not checked on those cards.
+4. **The time of our tests as it is**, for a card the page does not know, with a note that yours will differ.
+
+What was never timed is named and left out of the total: the preparation of the images before a first run, the training with memory settings fitted to a smaller card, and Trigger word only on FLUX.2 Klein 4B. The time of Fast samples is computed from that of Faithful ones by the number of steps, until a run here gives it.
+
+The memory shown is what must be free when the run starts, against what is free now and what the card has.
+
+### Trigger word only
+
+- **Without it**, the class word alone, without the trigger word, also brings back what you trained.
+- **With it**, after each image, the model with the LoRA is also held close to the base model on the same caption without the trigger word. What you trained then appears far less without the trigger word.
 
 Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB card, on one person, with one run of each kind:
 
-| | Shorter training | Only with the trigger word |
+| | Without it | Trigger word only |
 |---|---|---|
 | Time of a step | 2.6 seconds | 5.9 seconds |
 | Whole run, with fewer samples than the default | 1 h 23 | 3 h 11 |
@@ -110,11 +133,11 @@ Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB ca
 | Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
 | Likeness of other people (lower is better) | 0.41 | 0.20 |
 
-Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
+Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
 
 ### Start from
 
-**Start from**, under the models of New run, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
+**Start from**, beside the base model of New run, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
 
 The new run keeps the rank, the alpha and the adapter of that LoRA; they cannot be changed. Everything else is new: the optimizer, the order of the images, the seed, and the steps, which count from 1. The learning rate rises over the first 50 steps by default, because the optimizer knows nothing yet about a LoRA that already learned; this value was not measured. **Samples before training** then shows what the LoRA drew before the new steps.
 
@@ -175,7 +198,7 @@ On FLUX.2 Klein 4B, one run on one person was scored at four steps, on 16 images
 
 The likeness no longer rose steadily after 1200 steps, so Character stops there on this model.
 
-The training time that New run shows is the time measured at 1024 pixels, scaled by the number of pixels of the sizes trained.
+The training time that New run shows is a time measured at 1024 pixels, scaled by the number of pixels of the sizes trained.
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 
@@ -201,7 +224,7 @@ A LoKr adapter is compiled too, but keeps its computation in float32. A run crea
 
 ### Quality, experimental
 
-These options are off by default. Anchor weight and Preservation weight have been measured on one character only. Preservation at 1 on every step is what **Only with the trigger word** sets, see Training above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
+These options are off by default. Anchor weight and Preservation weight have been measured on one character only. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
 
 | Option | Off at | Range | What it does |
 |---|---|---|---|
@@ -298,8 +321,8 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 
 - The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
 - Two model families: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
-- On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate, and no time is given for it.
-- FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Only with the trigger word, Style, Object and LoKr were not tried with it, so New run gives no time for Only with the trigger word. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
+- On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate, and no time is given for it until a run has ended with these settings on the server.
+- FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Trigger word only, Style, Object and LoKr were not tried with it, so New run gives no time for Trigger word only. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
