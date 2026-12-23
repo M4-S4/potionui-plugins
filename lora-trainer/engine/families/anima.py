@@ -2,32 +2,14 @@ import torch
 
 from ..config import BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
-from . import Footprint, LoadTestRecipe, register
-from .flow import FlowAdapter
+from . import Footprint, register
+from .flow import FlowAdapter, load_test_recipe
 
 BLOCKS = "blocks"
 PRESET_ID = "01KX5GRNWFC9S2F6T15155H41C"
 PRESET_NAME = "Anima"
-LOAD_TEST_MODE = "txt2img"
-LOAD_TEST_STEPS = 4
-LOAD_TEST_CFG = 4.5
-LOAD_TEST_RESOLUTION = "512x512"
-LOAD_TEST_STRENGTH = 1.0
-MODEL_REF = "model:{}"
 SAMPLE_CFG = 4.5
 SAMPLE_SHIFT = 3.0
-
-
-def load_test_form(denoiser, text_encoder, vae, lora):
-    return {
-        "steps": LOAD_TEST_STEPS,
-        "cfg": LOAD_TEST_CFG,
-        "resolution": LOAD_TEST_RESOLUTION,
-        "diffusion_model": MODEL_REF.format(denoiser),
-        "text_encoder": MODEL_REF.format(text_encoder),
-        "vae": MODEL_REF.format(vae),
-        "loras": [{"model": MODEL_REF.format(lora), "strength": LOAD_TEST_STRENGTH}],
-    }
 
 
 @register
@@ -56,7 +38,7 @@ class AnimaAdapter(FlowAdapter):
     precision = BF16
     formats = (INT8_CONVROT, BF16)
     memory_presets = ()
-    load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
+    load_test = load_test_recipe(PRESET_ID, PRESET_NAME, cfg=4.5)
     preset_fields = {"text_encoder": "text_encoder", "vae": "vae"}
 
     @property

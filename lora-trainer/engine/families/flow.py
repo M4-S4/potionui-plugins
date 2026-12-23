@@ -5,11 +5,15 @@ from .. import ENGINE_VERSION
 from ..errors import EngineError
 from ..lora import KIND_LINEAR, Target
 from ..noise import draw, time_shift
-from . import Conditioning, FamilyAdapter, Layout
+from . import Conditioning, FamilyAdapter, Layout, LoadTestRecipe
 
 STEM_PREFIX = "lora_unet"
 UNGUIDED_EPSILON = 1e-6
 TRAJECTORY_DTYPE = torch.float32
+LOAD_TEST_MODE = "txt2img"
+LOAD_TEST_SETTINGS = {"steps": 4, "resolution": "512x512"}
+LOAD_TEST_STRENGTH = 1.0
+MODEL_REF = "model:{}"
 NOISE_FIELDS = ("sampler", "logit_mean", "logit_std", "cutoff", "uniform_ratio", "grid_steps", "shift")
 
 
@@ -42,6 +46,19 @@ class BlockChain:
     def __setitem__(self, index, block):
         blocks, place = self._place(index)
         blocks[place] = block
+
+
+def load_test_recipe(preset_id, preset_name, **settings):
+    def form(denoiser, text_encoder, vae, lora):
+        return {
+            **LOAD_TEST_SETTINGS, **settings,
+            "diffusion_model": MODEL_REF.format(denoiser),
+            "text_encoder": MODEL_REF.format(text_encoder),
+            "vae": MODEL_REF.format(vae),
+            "loras": [{"model": MODEL_REF.format(lora), "strength": LOAD_TEST_STRENGTH}],
+        }
+
+    return LoadTestRecipe(preset_id, preset_name, LOAD_TEST_MODE, form)
 
 
 def stem(path):

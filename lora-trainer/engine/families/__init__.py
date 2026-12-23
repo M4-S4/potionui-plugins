@@ -10,7 +10,7 @@ from ..config import CAPTION_STYLES
 from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
-ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein", "anima")
+ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein", "anima", "qwen_image21")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",

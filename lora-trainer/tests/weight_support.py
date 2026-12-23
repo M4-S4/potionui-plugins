@@ -236,3 +236,28 @@ def anima_entries(dtype="BF16", descriptor=True, prefix="", depth=ANIMA_DEPTH):
 
 def anima_file(path, **options):
     return write_header_file(path, anima_entries(**options))
+
+
+QWEN21_DIM, QWEN21_TEXT, QWEN21_DEPTH = 8, 4, 3
+
+
+def qwen_image21_entries(dtype="BF16", descriptor=True, prefix="", split=False):
+    dim, ffn = QWEN21_DIM, 3 * QWEN21_DIM
+    gate = {"img_mlp.gate_layer": [ffn, dim], "img_mlp.proj": [ffn, dim]} if split else {"img_mlp.gate_up": [2 * ffn, dim]}
+    projections = {**{f"attn.{name}": [dim, dim] for name in ("to_q", "to_k", "to_v", "to_out.0")}, **gate, "img_mlp.out": [dim, ffn]}
+    entries = {
+        f"{prefix}img_in.weight": ("BF16", [dim, 64]),
+        f"{prefix}modulation.1.weight": ("BF16", [4 * dim, dim]),
+        f"{prefix}txt_in.text_norm.weight": ("BF16", [QWEN21_TEXT]),
+    }
+    for index in range(QWEN21_DEPTH):
+        for name, shape in projections.items():
+            key = f"{prefix}transformer_blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def qwen_image21_file(path, **options):
+    return write_header_file(path, qwen_image21_entries(**options))

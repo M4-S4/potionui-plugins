@@ -1,8 +1,8 @@
 from ..config import BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..lora import KIND_FUSED_QKV, Target
-from . import Footprint, LoadTestRecipe, register
-from .flow import FlowAdapter, forward_without_padding, stem
+from . import Footprint, register
+from .flow import FlowAdapter, forward_without_padding, load_test_recipe, stem
 
 BLOCK_LISTS = ("content_mode_blocks.image", "txt_mode_blocks", "single_blocks")
 FUSED_QKV = "qkv"
@@ -10,29 +10,9 @@ SPLIT_QKV = ("q_proj", "k_proj", "v_proj")
 PROJECTIONS = ("mlp_in", "attn_out", "mlp_out")
 PRESET_ID = "01M506YWDFE0W3R42YPDXWRZYW"
 PRESET_NAME = "FLUX 3 Klein (experimental)"
-LOAD_TEST_MODE = "txt2img"
-LOAD_TEST_STEPS = 4
-LOAD_TEST_CFG = 3.5
-LOAD_TEST_SPEED_PROFILE = "custom"
-LOAD_TEST_RESOLUTION = "512x512"
-LOAD_TEST_STRENGTH = 1.0
-MODEL_REF = "model:{}"
 SAMPLE_SHIFT = 6.93
 TEMPLATE_TOKENS = 8
 TEXT_PADDING = 80
-
-
-def load_test_form(denoiser, text_encoder, vae, lora):
-    return {
-        "speed_profile": LOAD_TEST_SPEED_PROFILE,
-        "steps": LOAD_TEST_STEPS,
-        "cfg": LOAD_TEST_CFG,
-        "resolution": LOAD_TEST_RESOLUTION,
-        "diffusion_model": MODEL_REF.format(denoiser),
-        "text_encoder": MODEL_REF.format(text_encoder),
-        "vae": MODEL_REF.format(vae),
-        "loras": [{"model": MODEL_REF.format(lora), "strength": LOAD_TEST_STRENGTH}],
-    }
 
 
 @register
@@ -61,7 +41,7 @@ class Flux3KleinAdapter(FlowAdapter):
     precision = BF16
     formats = (INT8_CONVROT, BF16)
     memory_presets = ()
-    load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
+    load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="custom", cfg=3.5)
     preset_fields = {"text_encoder": "text_encoder", "vae": "vae"}
 
     @property

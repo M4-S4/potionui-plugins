@@ -1,11 +1,8 @@
 import re
 from pathlib import Path
 
-import torch
-
 from ..errors import EngineError
-from . import flow_io, headers, moss_image_io, pack
-from .moss_image_io import attribute, load
+from . import causal_vae, flow_io, headers, pack
 
 TOKEN_EMBEDDING = "llm_adapter.embed"
 SIGNATURE_KEYS = (f"{TOKEN_EMBEDDING}.weight", "llm_adapter.blocks.0.cross_attn.q_proj.weight", "x_embedder.proj.1.weight")
@@ -20,8 +17,8 @@ TEXT_ENCODER_ROLE = "qwen3_06b"
 TEXT_ENCODER_FILE = "Qwen3-0.6B"
 TEXT_WIDTH = 1024
 TOKENS = "t5xxl_ids"
-RGB = 3
-SIDE_MULTIPLE = 8
+AUTOENCODER_FILE = "Qwen-Image"
+LATENT_FACTOR = 8
 LATENTS_MEAN = (
     -0.7571, -0.7089, -0.9113, 0.1075, -0.1745, 0.9653, -0.1517, 1.5508,
     0.4134, -0.0715, 0.5517, -0.3632, -0.1922, -0.9497, 0.2503, -0.2921,
@@ -30,6 +27,7 @@ LATENTS_STD = (
     2.8184, 1.4541, 2.3275, 2.6558, 1.2196, 1.7708, 2.6052, 2.0743,
     3.2687, 2.1526, 2.8652, 1.5579, 1.6382, 1.1253, 2.8251, 1.9160,
 )
+LATENT_SCALE = causal_vae.LatentScale(LATENT_FACTOR, LATENTS_MEAN, LATENTS_STD)
 WEIGHT_SYNTAX = re.compile(r"\\?([()\[\]])")
 
 
@@ -84,45 +82,12 @@ def encode_captions(encoder, texts):
 
 
 def load_vae(path):
-    loaded = load(path, "vae")
-    module = attribute(loaded, "module", flow_io.AUTOENCODER)
-    attribute(loaded, "compute_dtype", flow_io.AUTOENCODER)
-    if getattr(getattr(module, "conv2", None), "in_channels", None) != len(LATENTS_MEAN):
-        name = Path(path).name
-        raise EngineError(
-            "weights", f"{name} is not the autoencoder of {FAMILY}; {FAMILY} training needs the Qwen-Image autoencoder file",
-            {"file": name},
-        )
-    attribute(module, "encode_image", flow_io.AUTOENCODER)
-    attribute(module, "decode_image", flow_io.AUTOENCODER)
-    if not torch.cuda.is_available():
-        moss_image_io.widen(loaded)
-    return loaded
-
-
-def _scale(tensor):
-    return tensor.new_tensor(LATENTS_MEAN).view(1, -1, 1, 1), tensor.new_tensor(LATENTS_STD).view(1, -1, 1, 1)
-
-
-def _onto(vae, tensor):
-    return tensor.to(device=next(vae.module.parameters()).device, dtype=vae.compute_dtype)
+    return causal_vae.load_vae(path, LATENT_SCALE, FAMILY, AUTOENCODER_FILE)
 
 
 def encode_images(vae, pixels):
-    shape = list(pixels.shape)
-    if pixels.ndim != 4 or shape[1] != RGB or shape[2] % SIDE_MULTIPLE or shape[3] % SIDE_MULTIPLE:
-        raise EngineError(
-            "internal", f"pixels must be [batch, {RGB}, height, width] with sides in multiples of {SIDE_MULTIPLE}, got {shape}",
-            {"shape": shape},
-        )
-    with torch.no_grad():
-        latents = vae.module.encode_image(_onto(vae, pixels))
-    mean, std = _scale(latents)
-    return (latents - mean) / std
+    return causal_vae.encode_images(vae, pixels, LATENT_SCALE)
 
 
 def decode(vae, latents):
-    placed = _onto(vae, latents)
-    mean, std = _scale(placed)
-    with torch.no_grad():
-        return vae.module.decode_image(placed * std + mean).float().clamp(-1.0, 1.0)
+    return causal_vae.decode(vae, latents, LATENT_SCALE)
