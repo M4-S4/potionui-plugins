@@ -1,16 +1,11 @@
+import { HIGHEST, NO_SCORE, resultGrid } from './checkpoints.js';
 import { serverTime } from './format.js';
-import { HIGHEST_SUFFIX, NO_SCORE, resultGrid } from './result.js';
+import { DONE, EXPORTING, SELECTING } from './runStates.js';
+import { isObject, list } from './values.js';
 
 export const HOME_CHECKPOINTS = 5;
-const DONE = 'done';
-const SELECTING = 'selecting';
-const BADGES = { [SELECTING]: 'To export', exporting: 'Exporting', [DONE]: 'Exported' };
-const HIGHEST = 'Highest score';
+const BADGES = { [SELECTING]: 'To export', [EXPORTING]: 'Exporting', [DONE]: 'Exported' };
 const UNKNOWN_LENGTH = 'Training';
-
-function isObject(value) {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 export function finishedCard(run) {
 	const steps = run.config?.training?.max_steps;
@@ -27,7 +22,9 @@ export function finishedCard(run) {
 }
 
 export function readFinished(data) {
-	const runs = (Array.isArray(data?.runs) ? data.runs : []).filter((run) => isObject(run) && typeof run.id === 'string').map(finishedCard);
+	const runs = list(data?.runs)
+		.filter((run) => isObject(run) && typeof run.id === 'string')
+		.map(finishedCard);
 	const total = Number.isInteger(data?.total) ? data.total : runs.length;
 	return { total, runs, more: Math.max(total - runs.length, 0) };
 }
@@ -52,7 +49,7 @@ export function previewRow(result, chosenId) {
 	const chosen = rows.find((row) => row.id === chosenId);
 	const shown = chosen ?? rows.find((row) => row.best) ?? rows.find((row) => !row.merged);
 	if (!shown) return null;
-	return { title: !chosen && shown.best ? `${shown.label}${HIGHEST_SUFFIX}` : shown.label, cells: shown.cells, merged: Boolean(shown.merged) };
+	return { title: !chosen && shown.best ? `${shown.label} (${HIGHEST.toLowerCase()})` : shown.label, cells: shown.cells, merged: Boolean(shown.merged) };
 }
 
 export function showAllLabel(more) {

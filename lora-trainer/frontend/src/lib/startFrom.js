@@ -1,10 +1,7 @@
 import { serverTime } from './format.js';
+import { list } from './values.js';
 
 export const SHAPE_OPTIONS = ['rank', 'alpha', 'lora_kind'];
-
-function list(value) {
-	return Array.isArray(value) ? value : [];
-}
 
 function runLabel(run, format) {
 	const date = serverTime(run.finished_at);

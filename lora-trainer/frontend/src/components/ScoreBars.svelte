@@ -1,5 +1,5 @@
 <script>
-	import { pickerOptions, scoreBars } from '../lib/result.js';
+	import { pickerOptions, scoreBars } from '../lib/checkpoints.js';
 
 	let { data, picked, onpick } = $props();
 

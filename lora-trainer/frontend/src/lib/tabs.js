@@ -1,5 +1,6 @@
 import { itemCounts } from './items.js';
 import { hasResult, isStopped, toExport } from './runs.js';
+import { PART, counted } from './values.js';
 import { DATASET, DATASET_TABS, NEW_RUN, RESULTS } from './view.js';
 
 const LABELS = { [DATASET]: 'Images', [NEW_RUN]: 'Training', [RESULTS]: 'Results' };
@@ -26,10 +27,6 @@ export function readyToTrain(items, style) {
 	return active > 0 && uncaptioned === 0;
 }
 
-function counted(amount, one, many) {
-	return `${amount} ${amount === 1 ? one : many}`;
-}
-
 export function datasetSummary(dataset, runs) {
 	const own = runsOf(runs, dataset.id);
 	const results = own.filter(hasResult).length;
@@ -39,5 +36,5 @@ export function datasetSummary(dataset, runs) {
 	if (interrupted) parts.push(counted(interrupted, 'interrupted run', 'interrupted runs'));
 	if (!own.length) parts.push('not trained yet');
 	const waiting = own.filter(toExport).length;
-	return { text: parts.join(' · '), waiting: waiting ? `${waiting} to export` : '' };
+	return { text: parts.join(PART), waiting: waiting ? `${waiting} to export` : '' };
 }

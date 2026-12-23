@@ -1,3 +1,5 @@
+import { textOf } from './values.js';
+
 const PERSON_CONSENT = 'The person shown in the images I will add agreed to have a LoRA trained on their likeness.';
 const RIGHTS_CONSENT = 'I may use the images I will add to train a LoRA on them.';
 
@@ -21,7 +23,7 @@ const MESSAGES = {
 const RIGHTS_MESSAGE = 'Confirm that you may train on these images';
 
 function trimmed(value) {
-	return typeof value === 'string' ? value.trim() : '';
+	return textOf(value).trim();
 }
 
 function fits(value, max) {

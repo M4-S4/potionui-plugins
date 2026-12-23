@@ -1,6 +1,6 @@
 <script>
 	import { getGeneration } from '../lib/client.js';
-	import { testImage, testView } from '../lib/result.js';
+	import { testImage, testView } from '../lib/loadTest.js';
 
 	let { api, run } = $props();
 

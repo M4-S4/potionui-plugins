@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, optionsOf } from './newRun.js';
 import { CUSTOM, RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from './presets.js';
+import { OPTION_NAMES, optionsOf } from './runForm.js';
 
 const BASE = {
 	...Object.fromEntries(OPTION_NAMES.map((name) => [name, 0])),

@@ -1,9 +1,10 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import LoadFailure from './LoadFailure.svelte';
+	import { createClock } from './clock.svelte.js';
+	import { pollEvery } from '../lib/browser.js';
 	import { getRunEvents, listRuns } from '../lib/client.js';
 	import { emptyFeed, readEvents } from '../lib/events.js';
-	import { createPoller } from '../lib/poller.js';
 	import { RUN_POLL_MS, isEngaged, isLive, runSummary, stepShare, waitText } from '../lib/runs.js';
 	import { runStages, timeLeftText } from '../lib/stages.js';
 	import { runsOf } from '../lib/tabs.js';
@@ -12,10 +13,10 @@
 	let { api, datasetId = null, runs = $bindable(), onOpen } = $props();
 
 	const SECOND = 1000;
-	let now = $state(Date.now() / SECOND);
+	const clock = createClock(SECOND);
 	let feeds = $state.raw({});
 	let loadError = $state('');
-	const poller = createPoller(follow, { set: (callback, delay) => setTimeout(callback, delay), clear: (id) => clearTimeout(id) }, RUN_POLL_MS);
+	const poller = pollEvery(RUN_POLL_MS, follow);
 	const live = $derived((datasetId ? runsOf(runs, datasetId) : runs).filter(isLive));
 
 	onMount(poller.poll);
@@ -35,11 +36,6 @@
 		return live.length > 0;
 	}
 
-	$effect(() => {
-		const clock = setInterval(() => (now = Date.now() / SECOND), SECOND);
-		return () => clearInterval(clock);
-	});
-
 	const shown = $derived(
 		[...live]
 			.sort((left, right) => Number(isEngaged(right)) - Number(isEngaged(left)) || (left.queue_position ?? 0) - (right.queue_position ?? 0))
@@ -47,7 +43,7 @@
 				run,
 				summary: runSummary(run),
 				percent: Math.round(stepShare(run) * 100),
-				left: feeds[run.id] ? timeLeftText(runStages(feeds[run.id].session, run.config, now, true)) : ''
+				left: feeds[run.id] ? timeLeftText(runStages(feeds[run.id].session, run.config, clock.now / SECOND, true)) : ''
 			}))
 	);
 </script>

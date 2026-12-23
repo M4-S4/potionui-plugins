@@ -1,0 +1,15 @@
+export const QUEUED = 'queued';
+export const PREPARING = 'preparing';
+export const CACHING = 'caching';
+export const TRAINING = 'training';
+export const YIELDED = 'yielded';
+export const INTERRUPTED = 'interrupted';
+export const SELECTING = 'selecting';
+export const EXPORTING = 'exporting';
+export const DONE = 'done';
+export const FAILED = 'failed';
+export const CANCELLED = 'cancelled';
+export const RUNNING = [PREPARING, CACHING, TRAINING];
+export const STOPPABLE = [...RUNNING, YIELDED];
+export const LIVE = [QUEUED, ...STOPPABLE];
+export const WITH_RESULT = [SELECTING, EXPORTING, DONE];

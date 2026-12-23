@@ -1,13 +1,13 @@
 <script>
 	import ActionButton from './ActionButton.svelte';
+	import Panel from './Panel.svelte';
 	import { FIELD, LABEL } from './field.js';
+	import { fail, tell } from '../lib/browser.js';
 	import { checkpointRun, sampleRun, setPeriods } from '../lib/client.js';
-	import { toast } from '../lib/host.js';
 	import { periodsBody, sampleBody, settingsForm, steerActions } from '../lib/steer.js';
 
 	let { api, run, settings = $bindable(), resumable, onChanged } = $props();
 
-	const host = () => window.__potionui;
 	const actions = $derived(steerActions(run));
 
 	let prompt = $state('');
@@ -17,12 +17,12 @@
 		busy = true;
 		const result = await call();
 		busy = false;
-		if (!result.ok) return toast(host(), 'error', result.error.message);
+		if (!result.ok) return fail(result.error);
 		done(result.data);
 	}
 
 	function checkpoint() {
-		ask(() => checkpointRun(api, run.id), () => toast(host(), 'success', 'A checkpoint is saved after the current step.'));
+		ask(() => checkpointRun(api, run.id), () => tell('success', 'A checkpoint is saved after the current step.'));
 	}
 
 	function sample() {
@@ -30,7 +30,7 @@
 			() => sampleRun(api, run.id, sampleBody(prompt)),
 			() => {
 				prompt = '';
-				toast(host(), 'success', 'Samples are drawn after the current step.');
+				tell('success', 'Samples are drawn after the current step.');
 			}
 		);
 	}
@@ -40,7 +40,7 @@
 			() => setPeriods(api, run.id, periodsBody(settings)),
 			(data) => {
 				settings = { ...settingsForm(data), learning_rate: settings.learning_rate };
-				toast(host(), 'success', 'The new periods are saved.');
+				tell('success', 'The new periods are saved.');
 				onChanged(data);
 			}
 		);
@@ -48,8 +48,7 @@
 </script>
 
 {#if actions.now || actions.periods}
-	<section class="flex flex-col gap-4 rounded-lg border border-line bg-surface-1 p-4">
-		<h2 class="text-md font-semibold text-fg">Control</h2>
+	<Panel title="Control" gap="gap-4">
 		{#if actions.now}
 			<div class="flex flex-col gap-2">
 				<div class="flex flex-wrap items-end gap-3">
@@ -85,5 +84,5 @@
 				<input class={FIELD} type="number" step="any" min="0" bind:value={settings.learning_rate} />
 			</label>
 		{/if}
-	</section>
+	</Panel>
 {/if}

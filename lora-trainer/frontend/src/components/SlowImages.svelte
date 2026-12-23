@@ -1,5 +1,6 @@
 <script>
 	import ActionButton from './ActionButton.svelte';
+	import Panel from './Panel.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import { getLibraryItem, getLosses } from '../lib/client.js';
 	import { MIN_SAMPLES, SLOW_RATIO, hardestBand, ratioLabel, readLosses, slowImages } from '../lib/losses.js';
@@ -30,8 +31,7 @@
 </script>
 
 {#if losses.samples || error}
-	<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-		<h2 class="text-md font-semibold text-fg">Images that learn slowly</h2>
+	<Panel title="Images that learn slowly">
 		<p class="text-xs text-fg-muted">
 			Images whose loss stays at {SLOW_RATIO} times the dataset average or more at the same noise level, over {MIN_SAMPLES} steps or more.
 			Look at them in the dataset: a blurry image, an odd crop or a caption that tells something else.
@@ -62,5 +62,5 @@
 		{:else}
 			<p class="text-sm text-fg-muted">No image learns slowly so far.</p>
 		{/if}
-	</section>
+	</Panel>
 {/if}

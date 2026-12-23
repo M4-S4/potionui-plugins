@@ -1,7 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
-	import DatasetPage from './components/DatasetPage.svelte';
 	import CachePanel from './components/CachePanel.svelte';
+	import DatasetPage from './components/DatasetPage.svelte';
 	import DatasetsScreen from './components/DatasetsScreen.svelte';
 	import Notice from './components/Notice.svelte';
 	import ResultScreen from './components/ResultScreen.svelte';
@@ -16,7 +16,13 @@
 	let statusError = $state('');
 	let view = $state.raw(viewOfHash(window.location.hash));
 
-	const notice = $derived(status ? statusNotice(status) : null);
+	const notice = $derived(status && statusNotice(status));
+	const show = (next) => (view = next);
+	const moves = {
+		onBack: () => show(listView()),
+		onOpenDataset: (id) => show(datasetView(id)),
+		onResults: (id) => show(resultsView(id))
+	};
 
 	$effect(() => {
 		const { pathname, search } = window.location;
@@ -42,21 +48,21 @@
 			admin={isAdmin(user)}
 			datasetId={view.datasetId}
 			tab={view.screen}
-			onTab={(screen) => (view = { ...view, screen })}
-			onBack={() => (view = listView())}
-			onLaunched={(id) => (view = runView(id))}
-			onOpenRun={(opened) => (view = opened)}
+			onTab={(screen) => show({ ...view, screen })}
+			onBack={moves.onBack}
+			onLaunched={(id) => show(runView(id))}
+			onOpenRun={show}
 		/>
 	{:else if view.screen === RUN}
-		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} onResults={(id) => (view = resultsView(id))} />
+		<RunScreen {api} runId={view.runId} onResult={() => show(resultView(view.runId))} {...moves} />
 	{:else if view.screen === RESULT}
-		<ResultScreen {api} runId={view.runId} onBack={() => (view = listView())} onRun={() => (view = runView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} onResults={(id) => (view = resultsView(id))} />
+		<ResultScreen {api} runId={view.runId} onRun={() => show(runView(view.runId))} {...moves} />
 	{:else}
 		<DatasetsScreen
 			{api}
 			canTrain={status?.canTrain === true}
-			onOpen={(id) => (view = datasetView(id))}
-			onOpenRun={(opened) => (view = opened)}
+			onOpen={moves.onOpenDataset}
+			onOpenRun={show}
 		/>
 		{#if isAdmin(user)}
 			<CachePanel {api} />

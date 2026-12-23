@@ -1,6 +1,7 @@
 <script>
 	import ActionButton from './ActionButton.svelte';
 	import Notice from './Notice.svelte';
+	import { createClock } from './clock.svelte.js';
 	import { FIELD, LABEL } from './field.js';
 	import { estimateRun, memoryOf, readyAt, shares, sourceNote, spanText, totalText } from '../lib/estimate.js';
 
@@ -9,18 +10,11 @@
 	const PARTS = { preparing: ['Preparing', 'bg-viz-5'], training: ['Training', 'bg-viz-1'], samples: ['Sample images', 'bg-viz-2'] };
 	const BARS = { success: 'bg-success', warning: 'bg-warning', danger: 'bg-danger', muted: 'bg-fg-muted' };
 	const NOTES = { success: 'text-fg-muted', muted: 'text-fg-muted', warning: 'text-warning', danger: 'text-danger' };
-	const MINUTE = 60_000;
-
-	let now = $state.raw(new Date());
-
-	$effect(() => {
-		const clock = setInterval(() => (now = new Date()), MINUTE);
-		return () => clearInterval(clock);
-	});
+	const clock = createClock(60_000);
 
 	const estimate = $derived(estimateRun(options, timing));
 	const total = $derived(totalText(estimate));
-	const ready = $derived(start.later ? null : readyAt(estimate, now));
+	const ready = $derived(start.later ? null : readyAt(estimate, new Date(clock.now)));
 	const memory = $derived(memoryOf(needs, freeMib, card?.total_mib));
 	const clockTime = (date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	const readyText = $derived(ready ? [...new Set(ready.map(clockTime))].join(' to ') : '');

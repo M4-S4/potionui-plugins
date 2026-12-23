@@ -2,13 +2,14 @@
 	import { onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import DatasetForm from './DatasetForm.svelte';
+	import EmptyState from './EmptyState.svelte';
 	import LiveRuns from './LiveRuns.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD, FIELD_ERROR } from './field.js';
+	import { ask, fail } from '../lib/browser.js';
 	import { deleteDataset, getLibraryItem, listDatasets, renameDataset } from '../lib/client.js';
 	import { nameError, recipeLabel } from '../lib/datasetForm.js';
-	import { confirm, toast } from '../lib/host.js';
 	import { createThumbnails } from '../lib/media.js';
 	import { datasetSummary } from '../lib/tabs.js';
 
@@ -43,13 +44,13 @@
 		const { id, name } = renaming;
 		if (nameError(name)) return;
 		const result = await renameDataset(api, id, name);
-		if (!result.ok) return toast(window.__potionui, 'error', result.error.message);
+		if (!result.ok) return fail(result.error);
 		datasets = datasets.map((dataset) => (dataset.id === id ? { ...dataset, ...result.data } : dataset));
 		renaming = null;
 	}
 
 	async function remove(dataset) {
-		const sure = await confirm(window.__potionui, {
+		const sure = await ask({
 			title: 'Delete dataset',
 			message: `Delete ${dataset.name} and its captions? The images stay where they came from.`,
 			variant: 'danger',
@@ -57,7 +58,7 @@
 		});
 		if (!sure) return;
 		const result = await deleteDataset(api, dataset.id);
-		if (!result.ok) return toast(window.__potionui, 'error', result.error.message);
+		if (!result.ok) return fail(result.error);
 		datasets = datasets.filter((entry) => entry.id !== dataset.id);
 	}
 </script>
@@ -79,10 +80,7 @@
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={load} />
 	{:else if loaded && !datasets.length}
-		<div class="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
-			<p class="font-medium text-fg">No dataset yet</p>
-			<p>A dataset holds the images of one subject and their captions.{canTrain ? ' Create one to start.' : ''}</p>
-		</div>
+		<EmptyState title="No dataset yet" text="A dataset holds the images of one subject and their captions.{canTrain ? ' Create one to start.' : ''}" />
 	{:else if datasets.length}
 		<ul class="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-1">
 			{#each rows as { dataset, summary } (dataset.id)}

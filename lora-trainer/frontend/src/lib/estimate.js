@@ -1,6 +1,7 @@
 import { formatBytes } from './format.js';
 import { isPreserving, slowdown } from './preservation.js';
 import { pixelShare } from './sizes.js';
+import { above, isObject, textOf, whole } from './values.js';
 
 const MINUTE = 60;
 const HOUR = 60;
@@ -12,18 +13,6 @@ const SCALED = 'scaled';
 const OTHER = 'other';
 export const UNTIMED = 'No training was timed with this model yet. The first run on this server will give the time.';
 export const UNTIMED_PRESERVATION = 'Trigger word only takes longer, by how much was not timed with this model yet.';
-
-function isObject(value) {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function above(value) {
-	return typeof value === 'number' && Number.isFinite(value) && value > 0;
-}
-
-function whole(value) {
-	return Number.isInteger(value) && value >= 0;
-}
 
 function spanOf(entry) {
 	return Array.isArray(entry?.seconds) && entry.seconds.length === 2 && entry.seconds.every(above) ? entry.seconds : null;
@@ -51,7 +40,7 @@ export function readTiming(data) {
 		slowdown: above(data?.preservation_slowdown) ? data.preservation_slowdown : null,
 		images: Object.fromEntries(read.filter(([, entry]) => entry)),
 		preparing: above(data?.preparing_seconds) ? data.preparing_seconds : null,
-		referenceCard: typeof data?.reference_card === 'string' ? data.reference_card : ''
+		referenceCard: textOf(data?.reference_card)
 	};
 }
 
@@ -134,8 +123,8 @@ const SHARE_ORDER = ['preparing', 'training', 'samples'];
 export function shares(estimate) {
 	if (!estimate?.total) return [];
 	const middle = (span) => (span[0] + span[1]) / 2;
-	const whole = middle(estimate.total);
-	return SHARE_ORDER.filter((name) => above(estimate[name]?.[1])).map((name) => ({ name, percent: (middle(estimate[name]) / whole) * 100 }));
+	const total = middle(estimate.total);
+	return SHARE_ORDER.filter((name) => above(estimate[name]?.[1])).map((name) => ({ name, percent: (middle(estimate[name]) / total) * 100 }));
 }
 
 function gigabytes(mib) {

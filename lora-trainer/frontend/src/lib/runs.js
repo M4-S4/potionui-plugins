@@ -1,24 +1,11 @@
 import { serverTime } from './format.js';
+import { CACHING, CANCELLED, DONE, EXPORTING, FAILED, INTERRUPTED, LIVE, PREPARING, QUEUED, RUNNING, SELECTING, STOPPABLE, TRAINING, WITH_RESULT, YIELDED } from './runStates.js';
+import { countOf, positive, textOf, whole } from './values.js';
 
 export const RUN_POLL_MS = 2000;
-const QUEUED = 'queued';
-const PREPARING = 'preparing';
-const CACHING = 'caching';
-const TRAINING = 'training';
-const YIELDED = 'yielded';
-const INTERRUPTED = 'interrupted';
-const SELECTING = 'selecting';
-const EXPORTING = 'exporting';
-const DONE = 'done';
-const FAILED = 'failed';
-const CANCELLED = 'cancelled';
 const STOP = 'stop';
 const CANCEL = 'cancel';
-const RUNNING = [PREPARING, CACHING, TRAINING];
-const LIVE = [QUEUED, ...RUNNING, YIELDED];
-const STOPPABLE = [...RUNNING, YIELDED];
 const CANCELLED_AT_ONCE = [QUEUED, YIELDED, INTERRUPTED, SELECTING];
-const RESULT = [SELECTING, EXPORTING, DONE];
 const PURGED_FROM_RUN = [FAILED, CANCELLED];
 const REQUEUED_BY = ['server', 'generation'];
 const CHOOSE = 'Choose and export';
@@ -46,25 +33,21 @@ const CAUSES = {
 };
 const INTENTS = { [STOP]: 'Stopping at the next step', [CANCEL]: 'Cancelling at the next step' };
 
-function text(value) {
-	return typeof value === 'string' ? value : '';
-}
-
 function stepLine(run) {
-	const step = Number.isInteger(run.step) && run.step > 0 ? run.step : 0;
+	const step = `Step ${countOf(run.step)}`;
 	const total = run.config?.training?.max_steps;
-	return Number.isInteger(total) && total > 0 ? `Step ${step} of ${total}` : `Step ${step}`;
+	return positive(total) ? `${step} of ${total}` : step;
 }
 
 function queueLine(position) {
-	if (!Number.isInteger(position) || position < 0) return '';
+	if (!whole(position)) return '';
 	return position === 0 ? 'Next in the queue' : `Position ${position + 1} in the queue`;
 }
 
 function waitOf(run, state) {
 	if (state !== QUEUED) return null;
 	const at = serverTime(run.start_after);
-	const idleMinutes = Number.isInteger(run.idle_minutes) && run.idle_minutes > 0 ? run.idle_minutes : 0;
+	const idleMinutes = countOf(run.idle_minutes);
 	return at || idleMinutes ? { at, idleMinutes } : null;
 }
 
@@ -77,15 +60,15 @@ export function waitText(wait, formatTime) {
 }
 
 export function runSummary(run) {
-	const state = text(run.state);
+	const state = textOf(run.state);
 	return {
 		state: STATES[state] ?? state,
-		dataset: text(run.dataset?.name),
+		dataset: textOf(run.dataset?.name),
 		step: stepLine(run),
 		queue: queueLine(run.queue_position),
 		wait: waitOf(run, state),
 		cause: state === INTERRUPTED ? (CAUSES[run.interrupted_by] ?? '') : '',
-		error: text(run.error_message),
+		error: textOf(run.error_message),
 		intent: INTENTS[run.intent] ?? '',
 		yielded: state === YIELDED,
 		created: serverTime(run.created_at),
@@ -113,7 +96,7 @@ export function isEngaged(run) {
 
 export function stepShare(run) {
 	const total = run?.config?.training?.max_steps;
-	return Number.isInteger(total) && total > 0 && Number.isInteger(run.step) ? Math.min(1, Math.max(0, run.step / total)) : 0;
+	return positive(total) && Number.isInteger(run.step) ? Math.min(1, Math.max(0, run.step / total)) : 0;
 }
 
 export function runActions(run) {
@@ -136,7 +119,7 @@ export function cancelMessage(run) {
 }
 
 export function hasResult(run) {
-	return RESULT.includes(run?.state);
+	return WITH_RESULT.includes(run?.state);
 }
 
 export function resultLabel(run) {

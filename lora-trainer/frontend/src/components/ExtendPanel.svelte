@@ -1,6 +1,7 @@
 <script>
 	import ActionButton from './ActionButton.svelte';
 	import Notice from './Notice.svelte';
+	import Panel from './Panel.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
 	import { extendRun } from '../lib/client.js';
 	import { DEFAULT_ADDED, extensionView } from '../lib/extend.js';
@@ -23,8 +24,7 @@
 </script>
 
 {#if view}
-	<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
-		<h2 class="text-md font-semibold text-fg">Add steps</h2>
+	<Panel title="Add steps" gap="gap-2">
 		{#if view.refusal}
 			<p class="text-sm text-fg-muted">{view.refusal}</p>
 		{:else}
@@ -41,5 +41,5 @@
 		{#if refusal}
 			<Notice tone="danger" text={refusal} />
 		{/if}
-	</section>
+	</Panel>
 {/if}

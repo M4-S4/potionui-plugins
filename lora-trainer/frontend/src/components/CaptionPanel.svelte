@@ -1,7 +1,8 @@
 <script>
 	import ActionButton from './ActionButton.svelte';
-	import { PROSE } from '../lib/items.js';
+	import Panel from './Panel.svelte';
 	import { canResume, isFailed, isRunning, jobLine, jobPercent, startBlocker, styleHelp, styleLabel } from '../lib/captions.js';
+	import { PROSE } from '../lib/items.js';
 
 	let { job, writer, uncaptioned, template, showTemplate = $bindable(), style = $bindable(PROSE), busy, onStart, onCancel } = $props();
 
@@ -10,9 +11,8 @@
 	const line = $derived(jobLine(job));
 </script>
 
-<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
-	<div class="flex flex-wrap items-center gap-2">
-		<h2 class="mr-auto text-md font-semibold text-fg">Captions</h2>
+<Panel title="Captions" gap="gap-2">
+	{#snippet actions()}
 		{#if job.styles.length > 1}
 			<div class="flex gap-1" role="group" aria-label="Caption style">
 				{#each job.styles as choice (choice)}
@@ -28,7 +28,7 @@
 				{canResume(job, uncaptioned, style) ? 'Resume captioning' : 'Write captions automatically'}
 			</ActionButton>
 		{/if}
-	</div>
+	{/snippet}
 	{#if template}
 		<p class="text-xs text-fg-muted">
 			Training puts “{template.trim()}” at the start of every caption by itself, so write only the pose, framing, clothing, setting and light.
@@ -46,4 +46,4 @@
 	{#if line}
 		<p class="text-sm {isFailed(job) ? 'text-danger' : 'text-fg-muted'}">{line}</p>
 	{/if}
-</section>
+</Panel>

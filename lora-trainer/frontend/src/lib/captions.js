@@ -1,4 +1,5 @@
 import { PROSE } from './items.js';
+import { countOf, list, textOf } from './values.js';
 
 export const POLL_MS = 1500;
 const IDLE = 'idle';
@@ -33,28 +34,20 @@ export function stylePlaceholder(style) {
 	return STYLES[style]?.placeholder ?? '';
 }
 
-function count(value) {
-	return Number.isInteger(value) && value > 0 ? value : 0;
-}
-
-function text(value) {
-	return typeof value === 'string' ? value : '';
-}
-
 function readStyles(value) {
-	const styles = Array.isArray(value) ? value.filter((style) => typeof style === 'string') : [];
+	const styles = list(value).filter((style) => typeof style === 'string');
 	return styles.length ? styles : [PROSE];
 }
 
 export function readJob(data) {
 	return {
-		state: text(data?.state) || IDLE,
-		total: count(data?.total),
-		done: count(data?.done),
-		failed: count(data?.failed),
-		error: text(data?.error?.message),
-		template: text(data?.template),
-		style: text(data?.style) || PROSE,
+		state: textOf(data?.state) || IDLE,
+		total: countOf(data?.total),
+		done: countOf(data?.done),
+		failed: countOf(data?.failed),
+		error: textOf(data?.error?.message),
+		template: textOf(data?.template),
+		style: textOf(data?.style) || PROSE,
 		styles: readStyles(data?.styles)
 	};
 }
@@ -65,8 +58,8 @@ export function nextJob(previous, data) {
 }
 
 export function readWriter(data) {
-	if (data?.available === true) return { available: true, message: text(data.message) };
-	return { available: false, message: text(data?.message) || NO_WRITER };
+	if (data?.available === true) return { available: true, message: textOf(data.message) };
+	return { available: false, message: textOf(data?.message) || NO_WRITER };
 }
 
 const processed = (job) => job.done + job.failed;

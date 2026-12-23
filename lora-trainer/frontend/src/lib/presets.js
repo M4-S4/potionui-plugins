@@ -1,4 +1,5 @@
-import { fitToSteps, formOf, optionsOf } from './newRun.js';
+import { fitToSteps, formOf, optionsOf } from './runForm.js';
+import { list } from './values.js';
 
 export const RECOMMENDED = 'recommended';
 export const CUSTOM = 'custom';
@@ -11,8 +12,9 @@ const TEXTS = {
 };
 
 export function readPresets(data) {
-	const listed = Array.isArray(data?.presets) ? data.presets : [];
-	return listed.filter(({ id, options }) => TEXTS[id] && formOf(options)).map(({ id, options }) => ({ id, form: formOf(options) }));
+	return list(data?.presets)
+		.filter(({ id, options }) => TEXTS[id] && formOf(options))
+		.map(({ id, options }) => ({ id, form: formOf(options) }));
 }
 
 export function presetForm(preset, origin) {

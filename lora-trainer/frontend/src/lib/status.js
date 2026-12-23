@@ -1,3 +1,5 @@
+import { textOf } from './values.js';
+
 const NOT_ALLOWED = 'You are not allowed to train on this server';
 const UNAVAILABLE = 'Training is not available on this server';
 const ADMIN = 'ADMIN';
@@ -11,7 +13,7 @@ export function readStatus(data) {
 	return {
 		canTrain: data?.can_train === true,
 		available: training?.available === true,
-		reason: typeof training?.reason === 'string' ? training.reason : ''
+		reason: textOf(training?.reason)
 	};
 }
 

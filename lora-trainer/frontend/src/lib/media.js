@@ -1,15 +1,12 @@
+import { counted, filled, idOf } from './values.js';
+
 export const IMAGE = 'image';
 const HISTORY = 'history';
 const LIBRARY = 'library';
 const KIT = 'kit';
 
-function filled(value) {
-	return typeof value === 'string' && value.length > 0;
-}
-
-function fileId(value) {
-	if (filled(value)) return value;
-	return Number.isFinite(value) ? String(value) : null;
+export function mediaFile(id, size) {
+	return `/api/media/files/${encodeURIComponent(id)}${size ? `?size=${size}` : ''}`;
 }
 
 function kitRef(kitItem) {
@@ -22,7 +19,7 @@ export function refOf(picked) {
 	if (picked?.mediaType && picked.mediaType !== IMAGE) return null;
 	const origin = picked?.origin;
 	if (origin?.kind === LIBRARY && filled(origin.itemId)) return { kind: LIBRARY, item_id: origin.itemId };
-	const file = fileId(origin?.fileId);
+	const file = idOf(origin?.fileId);
 	if (origin?.kind === HISTORY && filled(origin.generationId) && file) return { kind: HISTORY, generation_id: origin.generationId, file_id: file };
 	return null;
 }
@@ -55,7 +52,7 @@ export function createThumbnails(fetchLibraryItem) {
 	}
 	return {
 		source(ref) {
-			if (ref?.kind === HISTORY) return Promise.resolve(`/api/media/files/${encodeURIComponent(ref.file_id)}?size=medium`);
+			if (ref?.kind === HISTORY) return Promise.resolve(mediaFile(ref.file_id, 'medium'));
 			if (ref?.kind === LIBRARY) return libraryImage(ref.item_id);
 			return Promise.resolve(null);
 		}
@@ -77,13 +74,9 @@ export function createSampleImages(fetchSample, urls) {
 	};
 }
 
-function plural(count, one, many) {
-	return `${count} ${count === 1 ? one : many}`;
-}
-
 export function addedNotes(left, skipped) {
 	const notes = [];
-	if (left) notes.push(`${plural(left, 'picked file is not an image and was', 'picked files are not images and were')} left out`);
-	if (skipped) notes.push(`${plural(skipped, 'image was', 'images were')} already in the dataset`);
+	if (left) notes.push(`${counted(left, 'picked file is not an image and was', 'picked files are not images and were')} left out`);
+	if (skipped) notes.push(`${counted(skipped, 'image was', 'images were')} already in the dataset`);
 	return notes;
 }

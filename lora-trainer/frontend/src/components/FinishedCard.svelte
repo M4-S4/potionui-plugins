@@ -6,12 +6,11 @@
 	import PurgePanel from './PurgePanel.svelte';
 	import SampleImage from './SampleImage.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
+	import { fail, pollEvery, sampleImages } from '../lib/browser.js';
 	import { computeScores, exportRun, getResult, getSample, startLoadTest } from '../lib/client.js';
+	import { anotherExportNote, exportName, exportNotes, exportReady } from '../lib/export.js';
 	import { homeCheckpoints, previewRow } from '../lib/finished.js';
-	import { toast } from '../lib/host.js';
-	import { createSampleImages } from '../lib/media.js';
-	import { createPoller } from '../lib/poller.js';
-	import { LOAD_TEST_POLL_MS, anotherExportNote, exportName, exportNotes, exportReady, loadTestState } from '../lib/result.js';
+	import { LOAD_TEST_POLL_MS, loadTestState } from '../lib/loadTest.js';
 	import { resultView } from '../lib/view.js';
 
 	let { api, card, onOpen, onChanged } = $props();
@@ -23,14 +22,10 @@
 	let refusal = $state('');
 	let busy = $state(false);
 
-	const samples = createSampleImages((sample) => getSample(api, card.id, sample), {
-		create: (blob) => URL.createObjectURL(blob),
-		revoke: (url) => URL.revokeObjectURL(url)
-	});
-	const poller = createPoller(followTest, { set: (callback, delay) => setTimeout(callback, delay), clear: (id) => clearTimeout(id) }, LOAD_TEST_POLL_MS);
-	const host = () => window.__potionui;
-	const listed = $derived(result ? homeCheckpoints(result) : null);
-	const preview = $derived(result ? previewRow(result, chosen) : null);
+	const samples = sampleImages((sample) => getSample(api, card.id, sample));
+	const poller = pollEvery(LOAD_TEST_POLL_MS, followTest);
+	const listed = $derived(result && homeCheckpoints(result));
+	const preview = $derived(result && previewRow(result, chosen));
 	const typed = $derived(exportName(name));
 	const test = $derived(loadTestState(result?.load_test));
 	const prompts = $derived(result?.config?.samples?.prompts ?? []);
@@ -73,7 +68,7 @@
 		busy = true;
 		const answer = await startLoadTest(api, card.id);
 		busy = false;
-		if (!answer.ok) return toast(host(), 'error', answer.error.message);
+		if (!answer.ok) return fail(answer.error);
 		result = { ...result, load_test: answer.data };
 		poller.poll();
 	}

@@ -1,63 +1,36 @@
 <script>
 	import { onMount, tick, untrack } from 'svelte';
-	import FindingImage from './FindingImage.svelte';
-	import FindingList from './FindingList.svelte';
+	import CheckFindings from './CheckFindings.svelte';
 	import LoadFailure from './LoadFailure.svelte';
-	import Notice from './Notice.svelte';
+	import ModelPicker from './ModelPicker.svelte';
 	import PresetCards from './PresetCards.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import RunSummary from './RunSummary.svelte';
-	import { FIELD, LABEL } from './field.js';
-	import { createRun, findBaseModels, findPresets, getLibraryItem, listModels, listSources, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
+	import { NO_OFFER, listModelFiles, offerModels, preselected } from '../lib/baseModels.js';
+	import { fail, localStore } from '../lib/browser.js';
+	import { createRun, findPresets, getLibraryItem, listSources, runPreflight } from '../lib/client.js';
 	import { readTiming } from '../lib/estimate.js';
-	import { confirm, toast } from '../lib/host.js';
-	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
+	import { createItemEditor } from '../lib/itemEditor.js';
 	import { createThumbnails } from '../lib/media.js';
-	import {
-		checkRecord,
-		checked,
-		choiceLabel,
-		companionChoices,
-		companionNote,
-		familyLabel,
-		fitToSteps,
-		isStale,
-		launchBody,
-		launchReady,
-		optionsOf,
-		preselected,
-		readBaseModels,
-		refusedFindings,
-		restoreCheck,
-		savedChecks,
-		startOf
-	} from '../lib/newRun.js';
+	import { BASE_MODEL, COMPANIONS, MODEL_ROLES, groupFindings, planOf } from '../lib/preflight.js';
 	import { RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from '../lib/presets.js';
+	import { checkRecord, checked, isStale, launchBody, launchReady, refusedFindings, restoreCheck, savedChecks, startOf, verdictOf } from '../lib/runCheck.js';
+	import { optionsOf } from '../lib/runForm.js';
 	import { SHAPE_OPTIONS, startGroups, startOrigin, withOrigin } from '../lib/startFrom.js';
-	import { MODEL_ROLES, SINGLE_FILE_TYPE, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
 	let { api, admin, dataset, items = $bindable(), active, onLaunched } = $props();
 
-	const [BASE, ...COMPANION_ROLES] = MODEL_ROLES;
-	const host = () => window.__potionui;
-	const storage = () => {
-		try {
-			return window.localStorage;
-		} catch {
-			return null;
-		}
-	};
-	const fail = (error) => toast(host(), 'error', error.message);
 	const datasetId = $derived(dataset.id);
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
+	const editor = createItemEditor({
+		api: () => api,
+		read: () => items,
+		write: (changed) => (items = changed),
+		style: () => report.captionStyle
+	});
 
-	let choices = $state.raw({});
-	let optionChoices = $state.raw(readBaseModels([], null).choices);
-	let companions = $state.raw(readBaseModels([], null).companions);
-	let freeVramMib = $state(null);
-	let family = $state(null);
-	let families = $state.raw([]);
-	let lists = [];
+	let files = null;
+	let offer = $state.raw(NO_OFFER);
 	let chosen = $state(Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, ''])));
 	let form = $state(null);
 	let sources = $state.raw([]);
@@ -75,33 +48,21 @@
 	let kept = $state(false);
 	let start = $state({ later: false, at: '', idleMinutes: 30 });
 
-	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
+	const baseChoices = $derived(offer.files[BASE_MODEL.role] ?? []);
+	const chosenBase = $derived(chosen[BASE_MODEL.role]);
+	const base = $derived(baseChoices.find((model) => model.id === chosenBase) ?? null);
 	const baseId = $derived(base?.id);
-	const startChoices = $derived(startGroups(sources, chosen[BASE.role], (date) => date.toLocaleString()));
-	const origin = $derived(startOrigin(sources, chosen[BASE.role], startFrom));
-	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? family, base?.singleFile), origin));
-	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
+	const starts = $derived(startGroups(sources, chosenBase, (date) => date.toLocaleString()));
+	const origin = $derived(startOrigin(sources, chosenBase, startFrom));
+	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? offer.family, base?.singleFile), origin));
 	const options = $derived(form && optionsOf(form));
 	const cards = $derived(presetCards(presets, dataset, origin, Boolean(base?.note)));
 	const preset = $derived(presetOf(form, presets, origin));
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
-	const companionsUsed = $derived(base?.singleFile ? [] : COMPANION_ROLES.map((entry) => ({
-		...entry,
-		file: choices[entry.role]?.find((choice) => choice.id === chosen[entry.role])?.label ?? '',
-		note: companions[entry.role] ? companionNote(chosen[entry.role], choices[entry.role] ?? [], companions[entry.role]) : ''
-	})));
-	const companionsToSet = $derived(companionsUsed.some(({ file, note }) => !file || note));
 	const flagged = $derived(report ? report.warnings.length + report.images.length : 0);
 	const launchLabel = $derived(ready && flagged ? 'Launch anyway' : start.later ? 'Launch later' : 'Launch');
-	const verdict = $derived.by(() => {
-		if (refusal) return { tone: 'danger', text: refusal };
-		if (stale) return { tone: 'warning', text: 'Something changed since the last check. Launch checks again.' };
-		if (!report) return null;
-		if (!report.canLaunch) return { tone: 'danger', text: 'The run cannot start yet. See what to fix on the page.' };
-		if (flagged) return { tone: 'warning', text: 'The run can start, but the check found something to look at on the page.' };
-		return { tone: 'success', text: kept ? 'Your last check found nothing, and nothing changed since.' : 'The check found nothing to fix.' };
-	});
+	const verdict = $derived(verdictOf({ refusal, stale, report, flagged, kept }));
 
 	onMount(load);
 
@@ -114,22 +75,17 @@
 	});
 
 	async function load() {
-		const [startable, ...listed] = await Promise.all([
-			listSources(api),
-			...[...MODEL_ROLES.map(({ type }) => type), SINGLE_FILE_TYPE].map((type) => listModels(api, type, admin))
-		]);
-		const refused = [startable, ...listed].find((result) => !result.ok);
+		const [startable, listed] = await Promise.all([listSources(api), listModelFiles(api, admin)]);
+		const refused = [startable, listed].find((result) => !result.ok);
 		loadError = refused?.error.message ?? '';
 		if (refused) return;
 		sources = startable.data ?? [];
-		const [bases, ...others] = listed.map((result) => modelChoices(result.data));
-		const wholes = others.pop();
-		lists = [[...bases, ...wholes], ...others];
-		await offer(null);
+		files = listed.data;
+		await offerFor(null);
 		chooseCompanions();
 		await restore();
-		const usable = choices[BASE.role].filter((choice) => !choice.reason);
-		if (!chosen[BASE.role] && usable.length === 1) chosen[BASE.role] = usable[0].id;
+		const usable = baseChoices.filter((choice) => !choice.reason);
+		if (!chosenBase && usable.length === 1) chosen[BASE_MODEL.role] = usable[0].id;
 		loaded = true;
 	}
 
@@ -137,38 +93,34 @@
 		const startable = await listSources(api);
 		if (!startable.ok) return fail(startable.error);
 		sources = startable.data ?? [];
-		await offer(family);
+		await offerFor(offer.family);
 		if (base) await useModel(base);
 	}
 
-	async function offer(asked) {
-		const ids = (index) => lists[index].map((choice) => choice.id);
-		const compared = Object.fromEntries(COMPANION_ROLES.map(({ role }, index) => [`${role}_ids`, ids(index + 1)]));
-		const offered = await findBaseModels(api, ids(0), asked ? { ...compared, family: asked } : compared);
-		if (!offered.ok) refusal = offered.error.message;
-		const read = readBaseModels(lists[0], offered.ok ? offered.data : null);
-		optionChoices = read.choices;
-		companions = read.companions;
-		freeVramMib = read.freeVramMib;
-		family = read.family;
-		families = read.families;
-		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? companionChoices(lists[index], read.companions[role]) : read.models]));
+	async function offerFor(family) {
+		const offered = await offerModels(api, files, family);
+		if (offered.refusal) refusal = offered.refusal;
+		offer = offered;
 	}
 
 	function chooseCompanions() {
-		for (const { role } of COMPANION_ROLES) chosen[role] = preselected(choices[role]);
+		for (const { role } of COMPANIONS) chosen[role] = preselected(offer.files[role]);
+	}
+
+	function forgetCheck() {
+		check = null;
+		report = null;
 	}
 
 	async function useModel(model) {
-		const moved = model.family && model.family !== family;
+		const moved = model.family && model.family !== offer.family;
 		if (moved) {
-			await offer(model.family);
+			await offerFor(model.family);
 			chooseCompanions();
-			check = null;
-			report = null;
+			forgetCheck();
 		}
-		const result = await findPresets(api, datasetId, { family: model.family ?? family, memory_preset: model.preset });
-		if (chosen[BASE.role] !== model.id) return;
+		const result = await findPresets(api, datasetId, { family: model.family ?? offer.family, memory_preset: model.preset });
+		if (chosenBase !== model.id) return;
 		if (!result.ok) {
 			refusal = result.error.message;
 			return;
@@ -186,10 +138,10 @@
 	}
 
 	async function restore() {
-		const restored = restoreCheck(savedChecks.read(storage(), datasetId), items);
-		if (restored?.family && restored.family !== family) await offer(restored.family);
-		if (!restored || !Object.entries(restored.chosen).every(([role, id]) => choices[role]?.some((choice) => choice.id === id))) return;
-		if (restored.startFrom && !startOrigin(sources, restored.chosen[BASE.role], restored.startFrom)) return;
+		const restored = restoreCheck(savedChecks.read(localStore(), datasetId), items);
+		if (restored?.family && restored.family !== offer.family) await offerFor(restored.family);
+		if (!restored || !Object.entries(restored.chosen).every(([role, id]) => offer.files[role]?.some((choice) => choice.id === id))) return;
+		if (restored.startFrom && !startOrigin(sources, restored.chosen[BASE_MODEL.role], restored.startFrom)) return;
 		Object.assign(chosen, restored.chosen);
 		startFrom = restored.startFrom;
 		check = restored.check;
@@ -198,46 +150,11 @@
 		kept = true;
 	}
 
-	async function changed(request) {
-		const result = await request;
-		if (!result.ok) {
-			fail(result.error);
-			return false;
-		}
-		items = replaceItem(items, result.data);
-		return true;
-	}
-
-	function caption(item, text) {
-		return changed(setCaption(api, item.id, text, report.captionStyle));
-	}
-
-	function vary(item, texts) {
-		return changed(setVariants(api, item.id, texts));
-	}
-
-	function switchState(item) {
-		return changed(setItemState(api, item.id, switchedState(item)));
-	}
-
-	async function remove(item) {
-		const sure = await confirm(host(), {
-			title: 'Remove images',
-			message: 'Remove this image from the dataset? The image stays where it came from.',
-			variant: 'danger',
-			confirmLabel: 'Remove'
-		});
-		if (!sure) return;
-		const result = await removeItem(api, item.id);
-		if (!result.ok) return fail(result.error);
-		items = withoutItems(items, [item.id]);
-	}
-
 	function chooseStart(id) {
 		const used = preset;
 		startFrom = id;
 		if (presets.some((entry) => entry.id === used)) choosePreset(used);
-		else if (form && origin) form = fitToSteps({ ...form, ...origin.options }).form;
+		else if (form && origin) form = presetForm({ form }, origin);
 	}
 
 	async function runCheck() {
@@ -248,15 +165,14 @@
 		const result = await runPreflight(api, datasetId, { ...asked, options: optionsOf(form) });
 		busy = '';
 		if (!result.ok) {
-			check = null;
-			report = null;
+			forgetCheck();
 			refusal = result.error.message;
 			return;
 		}
 		check = checked(asked, result.data, items);
 		form = check.form;
 		report = groupFindings(result.data, items);
-		savedChecks.write(storage(), datasetId, checkRecord(asked, result.data, check));
+		savedChecks.write(localStore(), datasetId, checkRecord(asked, result.data, check));
 		if (flagged || !report.canLaunch) await showFindings();
 	}
 
@@ -275,7 +191,7 @@
 		const result = await createRun(api, launchBody(datasetId, check, startOf(start)));
 		busy = '';
 		if (result.ok) {
-			savedChecks.forget(storage(), datasetId);
+			savedChecks.forget(localStore(), datasetId);
 			return onLaunched(result.data.id);
 		}
 		refusal = result.error.message;
@@ -288,19 +204,6 @@
 	}
 </script>
 
-{#snippet modelField({ role, label, empty })}
-	<label class={LABEL}>
-		{label}
-		<select class={FIELD} bind:value={chosen[role]}>
-			<option value="">Choose a model</option>
-			{#each choices[role] ?? [] as choice (choice.id)}
-				<option value={choice.id} disabled={Boolean(choice.reason)}>{choiceLabel(choice)}</option>
-			{/each}
-		</select>
-		{#if choices[role]?.length === 0}<span class="text-xs text-fg-subtle">{empty}</span>{/if}
-	</label>
-{/snippet}
-
 <section class="flex flex-col gap-4">
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={load} />
@@ -308,69 +211,15 @@
 		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
 			<div class="flex min-w-0 flex-col gap-4">
 				{#if report && (report.blocking.length || flagged)}
-					<section bind:this={findings} class="flex scroll-mt-4 flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-						<h2 class="text-md font-semibold text-fg">What the check found</h2>
-						<FindingList title="To fix before the run can start" tone="danger" messages={report.blocking} />
-						<FindingList title="Good to know" tone="warning" messages={report.warnings} />
-						{#if report.images.length}
-							<div class="flex flex-col gap-2">
-								<h3 class="text-sm font-semibold text-fg">Images to look at ({report.images.length})</h3>
-								<ul class="flex flex-col gap-2">
-									{#each report.images as entry (entry.itemId)}
-										<FindingImage {entry} {items} {thumbnails} style={report.captionStyle} onCaption={caption} onVariants={vary} onSwitch={switchState} onRemove={remove} />
-									{/each}
-								</ul>
-							</div>
-						{/if}
-					</section>
+					<CheckFindings {report} {items} {thumbnails} {editor} bind:element={findings} />
 				{/if}
 
-				<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-					<h2 class="text-md font-semibold text-fg">Which model do you train on?</h2>
-					<div class="grid gap-3 sm:grid-cols-2">
-						{@render modelField(BASE)}
-						{#if startChoices.length}
-							<label class={LABEL}>
-								Start from
-								<select class={FIELD} value={origin ? startFrom : ''} onchange={(event) => chooseStart(event.currentTarget.value)}>
-									<option value="">The base model alone</option>
-									{#each startChoices as run (run.id)}
-										<optgroup label={run.label}>
-											{#each run.checkpoints as checkpoint (checkpoint.id)}
-												<option value={checkpoint.id}>{checkpoint.label}</option>
-											{/each}
-										</optgroup>
-									{/each}
-								</select>
-								<span class="text-xs text-fg-subtle">{origin ? 'The run trains this LoRA further on this dataset, with its rank, alpha and adapter. Its steps count from 1.' : 'Or a LoRA you already trained on this base model, to train it further on this dataset.'}</span>
-							</label>
-						{/if}
-					</div>
-					{#if base && shownFamily}
-						<p class="text-sm text-fg-muted">Model family: <span class="text-fg">{shownFamily}</span></p>
-					{/if}
-					{#if base?.note}<Notice tone="warning" text={base.note} />{/if}
-					{#if base && companionsUsed.length}
-						<details open={companionsToSet}>
-							<summary class="cursor-pointer text-sm text-fg-muted">
-								{companionsToSet ? 'Text encoder and VAE: check these files' : 'Text encoder and VAE: the recommended files were found'}
-							</summary>
-							<div class="grid gap-3 pt-3 sm:grid-cols-2">
-								{#each companionsUsed as entry (entry.role)}
-									<div class="flex flex-col gap-1">
-										{@render modelField(entry)}
-										{#if entry.note}<span class="text-xs text-warning">{entry.note}</span>{/if}
-									</div>
-								{/each}
-							</div>
-						</details>
-					{/if}
-				</section>
+				<ModelPicker {offer} bind:chosen {base} {starts} startFrom={origin ? startFrom : ''} onStart={chooseStart} />
 
 				<PresetCards {cards} chosen={preset} {timing} onChoose={choosePreset} />
 
 				{#if form}
-					<RunOptions bind:form choices={optionChoices} fixed={origin ? SHAPE_OPTIONS : []} />
+					<RunOptions bind:form choices={offer.choices} fixed={origin ? SHAPE_OPTIONS : []} />
 				{/if}
 			</div>
 
@@ -379,7 +228,7 @@
 				{timing}
 				{card}
 				needs={base?.needs}
-				freeMib={freeVramMib}
+				freeMib={offer.freeVramMib}
 				disk={stale ? null : check?.disk}
 				bind:start
 				{busy}
