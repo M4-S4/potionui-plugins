@@ -15,8 +15,8 @@ Version 0.3.1. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB o
 
 ## What it needs on the server
 
-- **A graphics card with 12 GB or more**, of which about 10 000 MiB must be free when a run starts, and 24 GB of memory on the server. On a server without such a card, the page says that training is not available and the Check refuses to launch. When less memory is free as a run starts, the run stops at once with a message and waits for you to resume it; nothing is trained on the processor.
-- **A base model that can be trained**: the MOSS-Image Base model in int8, or the FLUX.2 Klein 4B Base model in bf16 (`flux-2-klein-base-4b.safetensors`), with its text encoder and its VAE, the files the MOSS-Image or Flux2 preset of PotionUI recommends for it. The New run screen lists them under **What this run needs** and marks the ones the server already has.
+- **A graphics card.** Training was measured on a 12 GB card, of which about 10 000 MiB must be free when a run starts, with 24 GB of memory on the server. On a smaller card, part of the model waits in the memory of the server and each step takes longer; on a card of more than 16 GB, samples are decoded on the card. These settings are computed from the size of the file and were not tried on real cards. A card too small for the file you choose is refused with the size it takes. On a server without such a card, the page says that training is not available and the Check refuses to launch. When less memory is free as a run starts, the run stops at once with a message and waits for you to resume it; nothing is trained on the processor.
+- **A base model that can be trained**: the MOSS-Image Base model in int8 (or in bf16 on a larger card), or the FLUX.2 Klein 4B Base model in bf16 (`flux-2-klein-base-4b.safetensors`), with its text encoder and its VAE, the files the MOSS-Image or Flux2 preset of PotionUI recommends for it. The New run screen lists them under **What this run needs** and marks the ones the server already has.
 - **A language model with vision** that PotionUI lends you, to write the captions for you. Without one, you write them yourself.
 - **Disk space**: a run of the default length writes about 3 GB (checkpoints, samples and caches). **Clean up** frees most of it once you have exported.
 
@@ -57,7 +57,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 ## Limits worth knowing
 
 - Three recipes: a person (character), a style and an object. Character was measured on MOSS-Image and, with one run on one person, on FLUX.2 Klein 4B. Style and Object keep the settings Character had before (1800 steps, alpha 1) and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
-- MOSS-Image trains from its int8 base model only, FLUX.2 Klein 4B from its bf16 base model only; the other formats are refused.
+- FLUX.2 Klein 4B trains from its bf16 base model only. MOSS-Image trains from its int8 base model, or from its bf16 one with memory settings that were computed, not measured.
 - A LoRA of FLUX.2 Klein 4B is trained on the Base model and used with the distilled one, `flux-2-klein-4b.safetensors`, which the Flux2 preset runs. **Test** needs that file on the server.
 - A dataset holds 200 images at most, PNG, JPEG or WebP, of at least 64 pixels on each side.
 - The likeness score and the face check need a face detector and a face embedder among the models of the server; without them the samples show no score and you choose by eye.
@@ -70,6 +70,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 ### Next version
 
 - **FLUX.2 Klein 4B.** New run takes a second base model: choose its Base file and the run is set for it. A Character run defaults to 1200 steps with it, which take about 30 minutes at the speed of our tests on a 12 GB card, Fast samples included. In our test the likeness in PotionUI rose from 0.17 without the LoRA to 0.57 with it, on one person.
+- **Other graphics cards.** The memory settings of a run now follow the size of the card: a smaller card keeps part of the model in the memory of the server, a larger one can take the bf16 base model of MOSS-Image. Only the 12 GB settings were measured.
 - **Add steps.** A finished run can train further from where it stopped, from its Result screen, without starting over.
 - **Start from.** A new run can start from a LoRA you already trained instead of the base model alone, on the same dataset or another one. The effect on quality was not measured.
 - **Captions typed quickly.** A caption you type while another change of the same image is being saved is no longer erased.

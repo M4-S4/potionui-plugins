@@ -447,6 +447,12 @@ test('a check of a base model in a single file comes back with that file alone',
 	assert.equal(launchReady(restored.check, whole, restored.check.form), true);
 });
 
+test('a base model the card is too small for gives the reason of the server', () => {
+	const read = readBaseModels([{ id: 'm1', label: 'a' }], { models: [{ model_id: 'm1', memory_preset: null, refusal: 'The card is too small.' }] });
+
+	assert.deepEqual([read.models[0].preset, read.models[0].reason], [null, 'The card is too small.']);
+});
+
 test('a base model says whether a single file holds it all', () => {
 	const read = readBaseModels([{ id: 'm1', label: 'a' }, { id: 'm2', label: 'b' }], { models: [{ model_id: 'm1', single_file: true }, { model_id: 'm2' }] });
 

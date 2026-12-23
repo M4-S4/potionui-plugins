@@ -2,7 +2,7 @@ import pytest
 import torch
 from torch import nn
 
-from engine.memory import CheckpointedBlock, compile_blocks, enable_checkpointing, offload_blocks
+from engine.memory import CheckpointedBlock, compile_blocks, enable_checkpointing, offload_blocks, set_aside
 
 WIDTH = 6
 BLOCKS = 3
@@ -268,6 +268,27 @@ def test_undo_removes_the_hooks_and_leaves_the_weights_at_home():
         run(blocks, make_input())
 
     assert [block.seen[0][:2] for block in blocks] == home
+
+
+def test_blocks_set_aside_stay_where_they_are_while_the_rest_of_the_model_moves():
+    blocks = make_blocks(BufferedBlock)
+    originals = list(blocks)
+
+    with set_aside(blocks, 1):
+        blocks.to("meta")
+
+    assert list(blocks) == originals
+    assert [block.linear.weight.device.type for block in blocks] == ["cpu"] + ["meta"] * (BLOCKS - 1)
+
+
+def test_blocks_set_aside_come_back_when_the_move_fails():
+    blocks = make_blocks(BufferedBlock)
+    originals = list(blocks)
+
+    with pytest.raises(RuntimeError), set_aside(blocks, 2):
+        raise RuntimeError("the card is full")
+
+    assert list(blocks) == originals
 
 
 def test_no_block_is_offloaded_for_zero():

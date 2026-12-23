@@ -8,6 +8,7 @@ from torch.nn.utils.rnn import pad_sequence
 
 from ..config import CAPTION_STYLES, LORA_KINDS
 from ..errors import EngineError
+from . import headers
 
 FAMILIES = ("moss_image", "flux2_klein")
 ENGINE_FAMILIES = (*FAMILIES, "z_image", "flux3_klein", "anima", "qwen_image21", "krea2", "ideogram4", "sdxl")
@@ -102,6 +103,7 @@ class FamilyAdapter:
     preset_fields: dict = {}
     lora_kinds: tuple = LORA_KINDS
     single_file: bool = False
+    stored_blocks: tuple = ()
     companion_sha256: dict = {}
     recipe_settings: dict = {}
 
@@ -110,6 +112,9 @@ class FamilyAdapter:
 
     def layout(self, path):
         raise NotImplementedError
+
+    def block_bytes(self, path):
+        return headers.block_bytes(path, self.stored_blocks)
 
     def load_text_encoder(self, path):
         raise NotImplementedError
@@ -164,6 +169,11 @@ class FamilyAdapter:
 
     def latent_shape(self, module, batch, height, width):
         raise NotImplementedError
+
+
+def running_device(module):
+    places = [parameter.device for parameter in module.parameters()]
+    return next((place for place in places if place.type != "cpu"), places[0])
 
 
 def register(adapter_class):

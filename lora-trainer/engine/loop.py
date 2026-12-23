@@ -452,17 +452,11 @@ class Run:
         lora = self.config.lora
         return inject(self.adapter.lora_targets(module), lora.rank, lora.alpha, self.device, lora.kind, lora.factor, lora.compute)
 
-    def prepare(self):
-        self.enter("training")
-        config, adapter = self.config, self.adapter
-        module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
+    def placed_denoiser(self):
+        adapter, preset = self.adapter, self.config.memory_preset
+        module = adapter.load_denoiser(self.config.weights.denoiser.path)
         self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(derived_seed(config.seed, LORA_SEED))
-            self.injection = self.injected(module)
-        preset = config.memory_preset
         blocks = adapter.blocks(module)
-        self.blocks = tuple(blocks)
         for key in ("unchecked_blocks", "offloaded_blocks"):
             if getattr(preset, key) > len(blocks):
                 raise EngineError(
@@ -470,6 +464,19 @@ class Run:
                     f"memory_preset.{key}: {getattr(preset, key)} is more than the {len(blocks)} blocks of the model",
                     {"key": f"memory_preset.{key}", "blocks": len(blocks)},
                 )
+        with memory.set_aside(blocks, preset.offloaded_blocks):
+            return adapter.move(module, self.device)
+
+    def prepare(self):
+        self.enter("training")
+        config, adapter = self.config, self.adapter
+        module = self.placed_denoiser()
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(derived_seed(config.seed, LORA_SEED))
+            self.injection = self.injected(module)
+        preset = config.memory_preset
+        blocks = adapter.blocks(module)
+        self.blocks = tuple(blocks)
         self.offload(blocks)
         if preset.gradient_checkpointing == GRADIENT_CHECKPOINTING_ON:
             memory.enable_checkpointing(blocks, preset.unchecked_blocks)
@@ -847,9 +854,8 @@ class Render(Run):
         return DONE
 
     def load_lora_module(self, lora_state):
-        config, adapter = self.config, self.adapter
-        module = adapter.move(adapter.load_denoiser(config.weights.denoiser.path), self.device)
-        self.dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
+        adapter = self.adapter
+        module = self.placed_denoiser()
         self.injection = self.injected(module)
         self.injection.load_state_dict(lora_state)
         self.module = module

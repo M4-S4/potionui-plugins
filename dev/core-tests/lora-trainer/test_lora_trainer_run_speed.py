@@ -134,6 +134,21 @@ def test_more_unchecked_or_offloaded_blocks_than_the_model_has_fail_the_run_as_a
     assert key in error["message"]
 
 
+def test_offloaded_blocks_are_not_part_of_the_model_when_it_moves_to_the_card(make_run, monkeypatch):
+    moved = []
+    adapter = importlib.import_module("engine.families.moss_image").MossImageAdapter
+    move = adapter.move
+
+    def spy(self, component, device):
+        if hasattr(component, "layers"):
+            moved.append([len(list(block.parameters())) > 0 for block in component.layers])
+        return move(self, component, device)
+
+    monkeypatch.setattr(adapter, "move", spy)
+    assert run(make_run(memory_preset__offloaded_blocks=1, training__max_steps=1)) == 0
+    assert moved == [[False] + [True] * (DEPTH - 1)]
+
+
 def test_offloaded_blocks_train_to_the_same_weights_and_draw_the_same_samples_as_plain_ones(make_run, monkeypatch):
     staged = []
 

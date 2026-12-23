@@ -77,6 +77,7 @@ def server(world, plugin, catalogue, caption_encoder, monkeypatch):
     defaults = {entry["name"]: entry.get("default") for entry in yaml.safe_load((PLUGIN_ROOT / "manifest.yml").read_text(encoding="utf-8"))["settings"]}
     monkeypatch.setattr(modules.settings, "get_setting", defaults.__getitem__)
     monkeypatch.setattr(modules.gpu_guard, "free_mib", lambda: FREE_MIB)
+    monkeypatch.setattr(modules.gpu_guard, "total_mib", lambda: 12282)
     monkeypatch.setattr(media, "embed_images", distinct_vectors)
     monkeypatch.setattr(media, "detect_faces", one_face_each)
     monkeypatch.setattr(importlib.import_module("engine.families.moss_image_io"), "load_text_encoder", lambda path: caption_encoder)
