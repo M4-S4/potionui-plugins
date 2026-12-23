@@ -55,20 +55,26 @@ def strip_prefix(tensors, prefixes, exclusive=None):
     return {key[len(prefix):]: entry for key, entry in tensors.items() if key.startswith(prefix)}
 
 
-def count_blocks(name, tensors, prefix, kind, refuse):
+def count_blocks(name, tensors, blocks, label, refuse):
+    prefix = f"{blocks}."
     indices = {int(index) for key in tensors if key.startswith(prefix) and (index := key[len(prefix):].split(".", 1)[0]).isdigit()}
     if not indices:
-        raise refuse(name, f"has no {kind} block")
+        raise refuse(name, f"has no {label}")
     missing = sorted(set(range(max(indices) + 1)) - indices)
     if missing:
-        raise refuse(name, f"misses {kind} block {missing[0]} of its {max(indices) + 1}")
+        raise refuse(name, f"misses {label} {missing[0]} of its {max(indices) + 1}")
     return max(indices) + 1
 
 
-def matrix(name, tensors, key, refuse):
+def weight(name, tensors, key, refuse):
     entry = tensors.get(f"{key}.weight")
     if entry is None:
         raise refuse(name, f"misses the weight of {key}")
+    return entry
+
+
+def matrix(name, tensors, key, refuse):
+    entry = weight(name, tensors, key, refuse)
     shape = entry.get("shape")
     if not isinstance(shape, list) or len(shape) != MATRIX_DIMENSIONS or not all(type(size) is int and size > 0 for size in shape):
         raise refuse(name, f"stores {key} with the shape {shape}, not a matrix")

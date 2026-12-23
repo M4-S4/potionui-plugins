@@ -2,12 +2,11 @@ from functools import partial
 
 import torch
 
-from ..config import BF16, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..lora import KIND_LINEAR, KIND_LORA, Target
-from . import Footprint, LoadTestRecipe, pack, register, running_device
+from . import Footprint, LoadTestRecipe, pack, register, running_device, sdxl_io
 from .flow import (
-    LOAD_TEST_MODE, LOAD_TEST_SETTINGS, LOAD_TEST_STRENGTH, MODEL_REF, TRAJECTORY_DTYPE, UNGUIDED_EPSILON, FlowAdapter,
+    LOAD_TEST_MODE, LOAD_TEST_SETTINGS, LOAD_TEST_STRENGTH, LOGIT_NORMAL, MODEL_REF, TRAJECTORY_DTYPE, UNGUIDED_EPSILON, FlowAdapter,
     forward_without_padding, stem,
 )
 from .sdxl_io import BLOCKS, CONTEXT_WIDTH, ENDS, FILE_FORMATS, POOLED_WIDTH, PROJECTIONS, STAGES, checkpoint_name
@@ -54,6 +53,7 @@ def _predict(module, x, steps, context):
 
 @register
 class SdxlAdapter(FlowAdapter):
+    io = sdxl_io
     family = "sdxl"
     label = "SDXL"
     architecture = "stable-diffusion-xl-v1-base"
@@ -65,48 +65,32 @@ class SdxlAdapter(FlowAdapter):
     footprint = Footprint(
         latent_channels=4, latent_factor=LATENT_FACTOR, latent_bytes=4, text_width=CONTEXT_WIDTH, text_bytes=4, template_tokens=78,
     )
-    noise = {
-        "sampler": NOISE_SAMPLER, "logit_mean": 0.0, "logit_std": 1.0, "cutoff": 1.0, "uniform_ratio": 1.0,
-        "grid_steps": TIMESTEPS, "shift": 1.0,
-    }
+    noise = {**LOGIT_NORMAL, "uniform_ratio": 1.0}
     sample_profiles = {
         "faithful": {"steps": 30, "cfg": 5.0, "shift": 1.0},
         "fast": {"steps": 15, "cfg": 5.0, "shift": 1.0},
     }
-    bucket_step = 64
-    resolutions = (512, 768, 1024)
-    caption_style = "prose"
-    precision = BF16
     formats = tuple(FILE_FORMATS.values())
     lora_kinds = (KIND_LORA,)
     single_file = True
-    memory_presets = ()
+    preset_fields = {}
     load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
-
-    @property
-    def io(self):
-        from . import sdxl_io
-
-        return sdxl_io
 
     def weight_bytes(self, path):
         return self.io.denoiser_bytes(path)
 
-    def projections(self, blocks, index, has):
-        if index == 0:
-            for name in ENDS:
-                yield blocks.removesuffix(f".{BLOCKS}"), name
-        for parent, name in PROJECTIONS:
-            yield f"{blocks}.{index}.{parent}", name
+    def paths(self, blocks, index, has):
+        ends = ENDS if index == 0 else ()
+        return [
+            *(f"{blocks.removesuffix(BLOCKS)}{name}" for name in ends),
+            *(f"{blocks}.{index}.{projection}" for projection in PROJECTIONS),
+        ]
 
     def target_for(self, owner, parent, name, widths):
         return Target(owner, name, KIND_LINEAR, *widths, (stem(checkpoint_name(f"{parent}.{name}")),))
 
     def encode_captions(self, encoder, texts):
         return pack(self.io.encode_captions(encoder, texts))
-
-    def widen(self, vae):
-        return vae
 
     def noisy_input(self, latents, noise, sigma):
         kept = kept_signal()[timesteps(sigma)].to(latents.dtype).reshape(-1, *[1] * (latents.ndim - 1))

@@ -6,8 +6,8 @@ from torch.nn.functional import pad
 
 from ..config import BF16
 from ..errors import EngineError
-from . import headers
-from .moss_image_io import RGB
+from . import flow_io, headers
+from .flow_io import move  # noqa: F401
 
 CORE_PACKAGE = "src"
 PIPELINE_CONFIG = "pipelines/pipes/checkpoint_loader/sdxl/assets/sdxl_base_pipeline_config"
@@ -39,9 +39,8 @@ STAGES = (
 BLOCKS = "transformer_blocks"
 ENDS = ("proj_in", "proj_out")
 PROJECTIONS = (
-    *((attention, name) for attention in ("attn1", "attn2") for name in ("to_q", "to_k", "to_v")),
-    *((f"{attention}.to_out", "0") for attention in ("attn1", "attn2")),
-    ("ff.net.0", "proj"), ("ff.net", "2"),
+    *(f"{attention}.{name}" for attention in ("attn1", "attn2") for name in ("to_q", "to_k", "to_v")),
+    "attn1.to_out.0", "attn2.to_out.0", "ff.net.0.proj", "ff.net.2",
 )
 CONTEXT_WIDTH = 2048
 POOLED_WIDTH = 1280
@@ -74,7 +73,7 @@ def _checked(path):
         if not all(key in tensors for key in keys):
             raise _refuse(name, f"does not hold the {part}")
     for stage, _place, depth in STAGES:
-        found = headers.count_blocks(name, unet, f"{stage}.{BLOCKS}.", stage, _refuse)
+        found = headers.count_blocks(name, unet, f"{stage}.{BLOCKS}", f"{stage} block", _refuse)
         if found != depth:
             raise _refuse(name, f"has {found} transformer blocks in {stage} instead of {depth}")
     return name, unet
@@ -92,7 +91,7 @@ def denoiser_bytes(path):
 def _stage_keys(depth):
     yield from ENDS
     for index in range(depth):
-        yield from (f"{BLOCKS}.{index}.{parent}.{name}" for parent, name in PROJECTIONS)
+        yield from (f"{BLOCKS}.{index}.{projection}" for projection in PROJECTIONS)
 
 
 def layout(path):
@@ -139,6 +138,10 @@ def load_vae(path):
     from diffusers import AutoencoderKL
 
     return _model(AutoencoderKL, path, "vae", torch.float32)
+
+
+def widen(vae):
+    return vae
 
 
 class TextEncoders:
@@ -191,12 +194,7 @@ def _onto(vae, tensor):
 
 
 def encode_images(vae, pixels):
-    shape = list(pixels.shape)
-    if pixels.ndim != 4 or shape[1] != RGB or shape[2] % SIDE_MULTIPLE or shape[3] % SIDE_MULTIPLE:
-        raise EngineError(
-            "internal", f"pixels must be [batch, {RGB}, height, width] with sides in multiples of {SIDE_MULTIPLE}, got {shape}",
-            {"shape": shape},
-        )
+    flow_io.check_pixels(pixels, SIDE_MULTIPLE)
     with torch.no_grad():
         return vae.encode(_onto(vae, pixels)).latent_dist.mode() * vae.config.scaling_factor
 

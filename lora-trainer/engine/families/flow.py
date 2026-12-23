@@ -1,9 +1,12 @@
+from types import ModuleType
+
 import torch
 from torch import nn
 
 from .. import ENGINE_VERSION
+from ..config import BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..errors import EngineError
-from ..lora import KIND_LINEAR, Target
+from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
 from ..noise import draw, time_shift
 from . import Conditioning, FamilyAdapter, Layout, LoadTestRecipe, running_device
 
@@ -14,10 +17,12 @@ LOAD_TEST_MODE = "txt2img"
 LOAD_TEST_SETTINGS = {"steps": 4, "resolution": "512x512"}
 LOAD_TEST_STRENGTH = 1.0
 MODEL_REF = "model:{}"
-NOISE_FIELDS = ("sampler", "logit_mean", "logit_std", "cutoff", "uniform_ratio", "grid_steps", "shift")
+LOGIT_NORMAL = {
+    "sampler": NOISE_SAMPLER, "logit_mean": 0.0, "logit_std": 1.0, "cutoff": 1.0, "uniform_ratio": 0.0, "grid_steps": 1000, "shift": 1.0,
+}
 
 
-def _contract_error(message, detail):
+def contract_error(message, detail):
     return EngineError("core_contract", f"the denoiser of the core {message}", detail)
 
 
@@ -65,6 +70,10 @@ def stem(path):
     return f"{STEM_PREFIX}_{path.replace('.', '_')}"
 
 
+def fused_target(owner, parent, name, widths, parts):
+    return Target(owner, name, KIND_FUSED_QKV, *widths, tuple(stem(f"{parent}.{part}") for part in parts))
+
+
 def _count(widths, prefix):
     return len({key[len(prefix) + 1:].split(".")[0] for key in widths if key.startswith(prefix + ".")})
 
@@ -74,6 +83,10 @@ def _submodule(module, path):
         return module.get_submodule(path)
     except AttributeError:
         return None
+
+
+def forward_with_mask(module, x, sigma, cond, **options):
+    return module(x, sigma, cond.context, attention_mask=cond.mask, **options)
 
 
 def forward_without_padding(module, x, sigma, cond):
@@ -86,29 +99,38 @@ def forward_without_padding(module, x, sigma, cond):
 
 
 class FlowAdapter(FamilyAdapter):
+    io: ModuleType
     architecture: str
-    block_lists: tuple
     settings = "params"
     channels = "in_channels"
+    bucket_step = 64
+    resolutions = (512, 768, 1024)
+    caption_style = "prose"
+    precision = BF16
+    formats = (INT8_CONVROT, BF16)
+    memory_presets = ()
+    preset_fields = {"text_encoder": "text_encoder", "vae": "vae"}
+
+    @property
+    def block_lists(self):
+        return tuple(self.io.DENOISER.blocks)
 
     @property
     def stored_blocks(self):
         return self.block_lists
 
-    @property
-    def io(self):
-        raise NotImplementedError
-
-    def projections(self, blocks, index, has):
-        raise NotImplementedError
+    def paths(self, blocks, index, has):
+        return [f"{blocks}.{index}.{projection}" for projection in self.io.DENOISER.blocks[blocks].projections]
 
     def target_for(self, owner, parent, name, widths):
         return Target(owner, name, KIND_LINEAR, *widths, (stem(f"{parent}.{name}"),))
 
-    def _paths(self, count, has):
+    def _every_path(self, count, has):
         for blocks in self.block_lists:
             for index in range(count(blocks)):
-                yield from self.projections(blocks, index, has)
+                for path in self.paths(blocks, index, has):
+                    parent, _, name = path.rpartition(".")
+                    yield parent, name
 
     def accepts(self, path):
         return self.io.accepts(path)
@@ -117,7 +139,7 @@ class FlowAdapter(FamilyAdapter):
         denoiser_format, widths = self.io.layout(path)
         return Layout(denoiser_format, tuple(
             self.target_for(None, parent, name, widths[f"{parent}.{name}"])
-            for parent, name in self._paths(lambda blocks: _count(widths, blocks), lambda path: path in widths)
+            for parent, name in self._every_path(lambda blocks: _count(widths, blocks), lambda path: path in widths)
         ))
 
     def load_text_encoder(self, path):
@@ -139,21 +161,17 @@ class FlowAdapter(FamilyAdapter):
         return self.io.load_denoiser(path)
 
     def widen(self, vae):
-        from . import moss_image_io
-
-        return moss_image_io.widen(vae)
+        return self.io.widen(vae)
 
     def move(self, component, device):
-        from . import moss_image_io
-
-        return moss_image_io.move(component, device)
+        return self.io.move(component, device)
 
     def latent_shape(self, module, batch, height, width):
         factor = self.footprint.latent_factor
         return (batch, getattr(getattr(module, self.settings), self.channels), height // factor, width // factor)
 
     def _module_paths(self, module):
-        return self._paths(
+        return self._every_path(
             lambda blocks: len(module.get_submodule(blocks)), lambda path: _submodule(module, path) is not None,
         )
 
@@ -161,13 +179,13 @@ class FlowAdapter(FamilyAdapter):
         for name in self.block_lists:
             blocks = _submodule(module, name)
             if not isinstance(blocks, nn.ModuleList) or not len(blocks):
-                raise _contract_error(f"has no non-empty block list {name!r}", {"attribute": name})
+                raise contract_error(f"has no non-empty block list {name!r}", {"attribute": name})
         if not hasattr(getattr(module, self.settings, None), self.channels):
             attribute = f"{self.settings}.{self.channels}"
-            raise _contract_error(f"has no setting {attribute!r}", {"attribute": attribute})
+            raise contract_error(f"has no setting {attribute!r}", {"attribute": attribute})
         for parent, name in self._module_paths(module):
             if not isinstance(getattr(module.get_submodule(parent), name, None), nn.Module):
-                raise _contract_error(f"has no projection {parent}.{name}", {"attribute": f"{parent}.{name}"})
+                raise contract_error(f"has no projection {parent}.{name}", {"attribute": f"{parent}.{name}"})
 
     def blocks(self, module):
         self.check_contract(module)
@@ -196,15 +214,18 @@ class FlowAdapter(FamilyAdapter):
         return time_shift(torch.linspace(1.0, 0.0, steps + 1, dtype=TRAJECTORY_DTYPE), shift)
 
     def forward(self, module, x, sigma, cond):
-        return module(x, sigma, cond.context, attention_mask=cond.mask)
+        return forward_without_padding(module, x, sigma, cond)
+
+    def forward_unconditional(self, module, x, sigma, cond):
+        return self.forward(module, x, sigma, cond)
 
     def sample(self, module, cond, uncond, shape, steps, cfg, shift, seed):
         device = running_device(module)
         dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
         guided = uncond is not None and abs(cfg - 1.0) >= UNGUIDED_EPSILON
 
-        def velocity(x, sigma, conditioning):
-            return self.forward(module, x.to(dtype), sigma.to(dtype), conditioning.to(device, dtype)).to(TRAJECTORY_DTYPE)
+        def velocity(forward, x, sigma, conditioning):
+            return forward(module, x.to(dtype), sigma.to(dtype), conditioning.to(device, dtype)).to(TRAJECTORY_DTYPE)
 
         with torch.no_grad():
             noise = torch.randn(shape, generator=torch.Generator().manual_seed(seed)).to(device, dtype)
@@ -213,9 +234,9 @@ class FlowAdapter(FamilyAdapter):
             ones = x.new_ones(shape[0])
             for sigma, sigma_next in zip(sigmas[:-1], sigmas[1:]):
                 step = sigma * ones
-                v = velocity(x, step, cond)
+                v = velocity(self.forward, x, step, cond)
                 if guided:
-                    unconditional = velocity(x, step, uncond)
+                    unconditional = velocity(self.forward_unconditional, x, step, uncond)
                     v = unconditional + cfg * (v - unconditional)
                 x = x + (sigma_next - sigma) * v
             return x.to(dtype)
@@ -227,7 +248,7 @@ class FlowAdapter(FamilyAdapter):
             "lora.rank": str(config.lora.rank),
             "lora.alpha": str(config.lora.alpha),
         }
-        metadata.update({f"noise.{name}": str(getattr(config.noise, name)) for name in NOISE_FIELDS})
+        metadata.update({f"noise.{name}": str(getattr(config.noise, name)) for name in self.noise})
         metadata.update({
             "dataset.trigger": config.dataset.trigger,
             "base_model.id": config.weights.denoiser.model_id,

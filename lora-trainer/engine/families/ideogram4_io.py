@@ -1,24 +1,16 @@
-from pathlib import Path
-
 import torch
 
-from ..errors import EngineError
-from . import flow_io, headers, moss_image_io
-from .moss_image_io import encode_captions  # noqa: F401
+from . import flow_io
+from .denoiser_file import BlockList, DenoiserFile
+from .flow_io import encode_captions, move, widen  # noqa: F401
 
-BLOCKS = "layers."
-SIGNATURE_KEYS = ("embed_image_indicator.weight", "llm_cond_proj.weight")
 REFERENCE_KEY = "ref_latent_proj.weight"
 SPLIT_PROJECTION = "layers.0.attention.to_q.weight"
-PROJECTIONS = ("attention.qkv", "attention.o", "feed_forward.w1", "feed_forward.w2", "feed_forward.w3")
 FAMILY = "Ideogram 4.6"
-NEEDED = "Ideogram 4.6 training needs the Ideogram 4.6 diffusion model in safetensors format, bf16 or int8 ConvRot with fused qkv"
 TEXT_ENCODER_VARIANT = "ideogram4"
 TEXT_ENCODER_ROLE = "ideogram4"
-TEXT_ENCODER_FILE = "Qwen3-VL-8B"
+TEXT_ENCODER_FILE = "Qwen3-VL-8B text encoder file"
 TEXT_WIDTH = 4096
-AUTOENCODER_TYPE = "flux2_ae"
-LATENT_CHANNELS = 32
 PACK = 2
 BATCH_NORM_EPSILON = 1e-4
 LATENT_SHIFT = (
@@ -59,35 +51,23 @@ LATENT_SCALE = (
 )
 
 
-def _refuse(name, reason):
-    return EngineError("weights", f"{name} {reason}; {NEEDED}", {"file": name})
+class IdeogramDenoiserFile(DenoiserFile):
+    def examine(self, name, tensors):
+        if REFERENCE_KEY not in tensors:
+            raise self.refuse(name, "is the older Ideogram 4.0, which PotionUI cannot generate with")
+        if SPLIT_PROJECTION in tensors:
+            raise self.refuse(name, "stores qkv in three parts")
 
 
-def _checked(path):
-    name = Path(path).name
-    tensors = headers.strip_prefix(headers.read_header(path, _refuse), flow_io.DENOISER_PREFIXES)
-    if not all(key in tensors for key in SIGNATURE_KEYS):
-        raise _refuse(name, "is not an Ideogram diffusion model")
-    if REFERENCE_KEY not in tensors:
-        raise _refuse(name, "is the older Ideogram 4.0, which PotionUI cannot generate with")
-    if SPLIT_PROJECTION in tensors:
-        raise _refuse(name, "stores qkv in three parts")
-    return name, tensors, headers.count_blocks(name, tensors, BLOCKS, "main", _refuse)
-
-
-def accepts(path):
-    _checked(path)
-
-
-def layout(path):
-    name, tensors, count = _checked(path)
-    keys = [f"{BLOCKS}{index}.{projection}" for index in range(count) for projection in PROJECTIONS]
-    return flow_io.projection_layout(name, tensors, keys, _refuse)
-
-
-def load_denoiser(path):
-    accepts(path)
-    return flow_io.load_denoiser(path)
+DENOISER = IdeogramDenoiserFile(
+    model="an Ideogram",
+    needed=f"{FAMILY} training needs the {FAMILY} diffusion model in safetensors format, bf16 or int8 ConvRot with fused qkv",
+    signature=("embed_image_indicator.weight", "llm_cond_proj.weight"),
+    blocks={"layers": BlockList(
+        "main block", ("attention.qkv", "attention.o", "feed_forward.w1", "feed_forward.w2", "feed_forward.w3"),
+    )},
+)
+accepts, layout, load_denoiser = DENOISER.accepts, DENOISER.layout, DENOISER.load
 
 
 def load_text_encoder(path):
@@ -96,11 +76,12 @@ def load_text_encoder(path):
 
 
 def load_vae(path):
-    return flow_io.load_vae(path, AUTOENCODER_TYPE, FAMILY, LATENT_CHANNELS)
+    return flow_io.load_vae(path, FAMILY)
 
 
 def _packed(values, device):
-    return torch.tensor(values, dtype=torch.float32, device=device).view(PACK, PACK, LATENT_CHANNELS).permute(2, 0, 1).reshape(1, -1, 1, 1)
+    cells = torch.tensor(values, dtype=torch.float32, device=device).view(PACK, PACK, flow_io.FLUX2_LATENT_CHANNELS)
+    return cells.permute(2, 0, 1).reshape(1, -1, 1, 1)
 
 
 def _batch_norm(vae, device):
@@ -110,7 +91,7 @@ def _batch_norm(vae, device):
 
 
 def encode_images(vae, pixels):
-    latents = moss_image_io.encode_images(vae, pixels)
+    latents = flow_io.encode_images(vae, pixels)
     mean, std = _batch_norm(vae, latents.device)
     raw = latents.float() * std + mean
     return ((raw - _packed(LATENT_SHIFT, raw.device)) / _packed(LATENT_SCALE, raw.device)).to(latents.dtype)
@@ -119,4 +100,4 @@ def encode_images(vae, pixels):
 def decode(vae, latents):
     mean, std = _batch_norm(vae, latents.device)
     raw = latents.float() * _packed(LATENT_SCALE, latents.device) + _packed(LATENT_SHIFT, latents.device)
-    return moss_image_io.decode(vae, (raw - mean) / std)
+    return flow_io.decode(vae, (raw - mean) / std)

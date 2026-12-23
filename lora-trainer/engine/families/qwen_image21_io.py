@@ -1,19 +1,13 @@
-from pathlib import Path
+from . import flow_io
+from .causal_vae import CausalVae
+from .denoiser_file import BlockList, DenoiserFile
+from .flow_io import encode_captions, move, widen  # noqa: F401
 
-from ..errors import EngineError
-from . import causal_vae, flow_io, headers
-from .moss_image_io import encode_captions  # noqa: F401
-
-BLOCKS = "transformer_blocks."
-SIGNATURE_KEYS = ("modulation.1.weight", "txt_in.text_norm.weight", "img_in.weight")
-PROJECTIONS = ("attn.to_q", "attn.to_k", "attn.to_v", "attn.to_out.0", "img_mlp.gate_up", "img_mlp.out")
 SPLIT_PROJECTION = "transformer_blocks.0.img_mlp.gate_layer.weight"
 FAMILY = "Qwen-Image 2.1"
-NEEDED = "Qwen-Image 2.1 training needs the Qwen-Image 2.1 diffusion model in safetensors format, bf16 or int8 ConvRot with fused gate_up"
 TEXT_ENCODER_ROLE = "qwen3vl_8b"
-TEXT_ENCODER_FILE = "Qwen3-VL-8B"
+TEXT_ENCODER_FILE = "Qwen3-VL-8B text encoder file"
 TEXT_WIDTH = 4096
-LATENT_FACTOR = 16
 LATENTS_MEAN = (
     0.5126, 0.7721, -0.0631, 1.3506, -0.7855, -2.1025, -0.3458, 1.3722,
     1.8873, -1.7177, -0.651, 0.2732, 0.7562, -0.6163, -1.0277, 3.8363,
@@ -34,36 +28,25 @@ LATENTS_STD = (
     3.9624, 4.0168, 3.5643, 4.055, 5.5614, 4.2963, 4.408, 3.4959,
     3.8747, 3.7608, 3.5735, 3.149, 3.7662, 3.6746, 3.4563, 3.8161,
 )
-LATENT_SCALE = causal_vae.LatentScale(LATENT_FACTOR, LATENTS_MEAN, LATENTS_STD)
+VAE = CausalVae(FAMILY, 16, LATENTS_MEAN, LATENTS_STD)
 
 
-def _refuse(name, reason):
-    return EngineError("weights", f"{name} {reason}; {NEEDED}", {"file": name})
+class QwenImageDenoiserFile(DenoiserFile):
+    def examine(self, name, tensors):
+        if SPLIT_PROJECTION in tensors:
+            raise self.refuse(name, "stores gate_up in two parts")
 
 
-def _checked(path):
-    name = Path(path).name
-    tensors = headers.strip_prefix(headers.read_header(path, _refuse), flow_io.DENOISER_PREFIXES)
-    if not all(key in tensors for key in SIGNATURE_KEYS):
-        raise _refuse(name, "is not a Qwen-Image 2.1 diffusion model")
-    if SPLIT_PROJECTION in tensors:
-        raise _refuse(name, "stores gate_up in two parts")
-    return name, tensors, headers.count_blocks(name, tensors, BLOCKS, "main", _refuse)
-
-
-def accepts(path):
-    _checked(path)
-
-
-def layout(path):
-    name, tensors, count = _checked(path)
-    keys = [f"{BLOCKS}{index}.{projection}" for index in range(count) for projection in PROJECTIONS]
-    return flow_io.projection_layout(name, tensors, keys, _refuse)
-
-
-def load_denoiser(path):
-    accepts(path)
-    return flow_io.load_denoiser(path)
+DENOISER = QwenImageDenoiserFile(
+    model=f"a {FAMILY}",
+    needed=f"{FAMILY} training needs the {FAMILY} diffusion model in safetensors format, bf16 or int8 ConvRot with fused gate_up",
+    signature=("modulation.1.weight", "txt_in.text_norm.weight", "img_in.weight"),
+    blocks={"transformer_blocks": BlockList(
+        "main block", ("attn.to_q", "attn.to_k", "attn.to_v", "attn.to_out.0", "img_mlp.gate_up", "img_mlp.out"),
+    )},
+)
+accepts, layout, load_denoiser = DENOISER.accepts, DENOISER.layout, DENOISER.load
+encode_images, decode = VAE.encode_images, VAE.decode
 
 
 def load_text_encoder(path):
@@ -71,12 +54,4 @@ def load_text_encoder(path):
 
 
 def load_vae(path):
-    return causal_vae.load_vae(path, LATENT_SCALE, FAMILY, FAMILY)
-
-
-def encode_images(vae, pixels):
-    return causal_vae.encode_images(vae, pixels, LATENT_SCALE)
-
-
-def decode(vae, latents):
-    return causal_vae.decode(vae, latents, LATENT_SCALE)
+    return VAE.load(path, FAMILY)

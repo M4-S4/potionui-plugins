@@ -1,12 +1,10 @@
 import torch
 
-from ..config import BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
-from . import Footprint, register
-from .flow import TRAJECTORY_DTYPE, FlowAdapter, _contract_error, load_test_recipe
-from .minimax_h3_image_io import PROJECTIONS, TEXT_WIDTH
+from . import Footprint, minimax_h3_image_io, register
+from .flow import LOGIT_NORMAL, TRAJECTORY_DTYPE, FlowAdapter, contract_error, load_test_recipe
+from .minimax_h3_image_io import TEXT_WIDTH
 
-BLOCKS = "blocks"
 PRESET_ID = "01M732Q89GSPYP058BTVGJDR89"
 PRESET_NAME = "MiniMax-H3-Image"
 LEVELS = (1.0, 0.9675236940383911, 0.8875485062599182, 0.75, 0.5327739119529724, 0.23200887441635132, 0.0)
@@ -22,50 +20,29 @@ def step_of(sigma):
 
 @register
 class MiniMaxH3ImageAdapter(FlowAdapter):
+    io = minimax_h3_image_io
     family = "minimax_h3_image"
     label = "MiniMax-H3-Image"
     architecture = "minimax-h3-image"
-    block_lists = (BLOCKS,)
     settings = "config"
     adapter_version = "1"
     validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
         latent_channels=24, latent_factor=16, latent_bytes=4, text_width=TEXT_WIDTH, text_bytes=4, template_tokens=0,
     )
-    noise = {
-        "sampler": NOISE_SAMPLER, "logit_mean": 0.0, "logit_std": 1.0, "cutoff": 1.0, "uniform_ratio": 1.0,
-        "grid_steps": STEPS, "shift": 1.0,
-    }
+    noise = {**LOGIT_NORMAL, "uniform_ratio": 1.0, "grid_steps": STEPS}
     sample_profiles = {"faithful": {"steps": STEPS, "cfg": 1.0, "shift": 1.0}}
-    bucket_step = 64
-    resolutions = (512, 768, 1024)
-    caption_style = "prose"
-    precision = BF16
-    formats = (INT8_CONVROT, BF16)
-    memory_presets = ()
     ram_gb_min = 48
     base_note = "It has no base file: the training runs on the distilled file, with a training LoRA that is not part of the result."
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, steps=None, resolution="2048x2048")
-    preset_fields = {"text_encoder": "text_encoder", "vae": "vae"}
     recipe_settings = {recipe: OWN_SETTINGS for recipe in ("character", "style", "object")}
     training_lora = {"file": ADAPTER_FILE, "sha256": ADAPTER_SHA256, "strength": 1.0}
-
-    @property
-    def io(self):
-        from . import minimax_h3_image_io
-
-        return minimax_h3_image_io
-
-    def projections(self, blocks, index, has):
-        for name in PROJECTIONS:
-            part, projection = name.split(".")
-            yield f"{blocks}.{index}.{part}", projection
 
     def check_contract(self, module):
         super().check_contract(module)
         found = tuple(getattr(module.config, "pdd_sigmas", ()))
         if found != LEVELS:
-            raise _contract_error("does not have the six noise levels of MiniMax-H3-Image", {"attribute": "config.pdd_sigmas", "found": list(found)})
+            raise contract_error("does not have the six noise levels of MiniMax-H3-Image", {"attribute": "config.pdd_sigmas", "found": list(found)})
 
     def text_blocks(self, encoder):
         return encoder.module.model.layers
