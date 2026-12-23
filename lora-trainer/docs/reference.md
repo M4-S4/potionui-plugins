@@ -110,7 +110,7 @@ Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB ca
 | Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
 | Likeness of other people (lower is better) | 0.41 | 0.20 |
 
-Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the 900 steps and alpha 16 that Character uses by default.
+Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the 900 steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
 
 ### All the options
 
@@ -123,6 +123,8 @@ Only with the trigger word sets **Preservation weight** to 1 and **Preserve ever
 | Scheduler | constant | constant, constant with warmup, cosine |
 | Warmup steps | 0 | 0 to Steps |
 | Resolution | 1024 | 512, 768 or 1024 pixels of side, as an area: images keep their shape |
+| Also train at | 768 with Character when Resolution is 1024, none otherwise | the other sides of the family |
+| Caption dropout | 0.05 with Character, 0 with Style and Object | 0 to less than 1 |
 | Upscale small images | off | on or off |
 | Seed | drawn at random | 0 to 2 147 483 647 |
 | Checkpoint every | 300 steps | 1 to Steps |
@@ -141,6 +143,23 @@ The steps and the alpha of Character come from two full runs that differed only 
 | Likeness of other people (lower is better) | 0.45 | 0.41 |
 
 For a person that comes out too weak, raise Steps.
+
+**Also train at** trains each image at each size ticked too, as one more image of the epoch, unless it lands on the same size as before. The number of steps stays the same: a step at 768 pixels takes about half the time of one at 1024. The cache holds the images at every size.
+
+**Caption dropout** is the share of the steps trained without the caption, so 0.05 is 5 % of them.
+
+Character uses both by default. They were measured together in two full runs that differed only by the seed, on the same person, against the run at 1024 pixels alone without caption dropout. All three runs did 900 steps with alpha 16:
+
+| | 1024 alone | 1024 and 768, caption dropout 0.05: first seed | second seed |
+|---|---|---|---|
+| Average time of a step on a 12 GB card | 2.5 seconds | 1.9 seconds | 1.9 seconds |
+| Likeness with the trigger word (higher is better) | 0.64 | 0.64 | 0.65 |
+| Likeness without the trigger word (lower is better) | 0.64 | 0.64 | 0.64 |
+| Likeness of other people (lower is better) | 0.45 | 0.44 | 0.43 |
+
+Scores of runs that are nearly the same differ by about 0.04, so these runs show the same likeness in less time, not a better one. With the second size alone, without caption dropout, one run scored 0.62, 0.61 and 0.39.
+
+The training time that New run shows is the time measured at 1024 pixels, scaled by the number of pixels of the sizes trained.
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 
@@ -175,7 +194,6 @@ These options are off by default. Anchor weight and Preservation weight have bee
 | Weight outside the face | 1 | 0 to 1 | The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
 | Preservation weight | 0 | 0 to 1000 | After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
 | Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
-| Also train at | none | other sides of the family | Each image is also trained at each size ticked, as one more image of the epoch, unless it lands on the same size as before. The cache holds the images at every size. |
 | Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
 
 The face boxes are found when the dataset is frozen for a run, by the face detector of the server, and written with the captions of that version. A version frozen without a face detector, or before this version of the plugin, has no box: with Weight outside the face below 1, the run warns and trains as if it were 1. The dataset is frozen again with the boxes on the next run when faces are found.

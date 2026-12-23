@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person from your own images on your PotionUI ser
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.3.0. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
+Version 0.3.1. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -34,7 +34,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
    ![The dataset of Lumi: the Captions panel with Write captions automatically, then the images, each with its caption and its caption variants](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/dataset-dark.webp)
 3. **Check and launch.** The Check looks at every image before the run: too few images, missing captions, images too small, blurry or nearly the same as another, captions that repeat each other, no face or several faces found, and whether the server has the disk space and a graphics card. A blocking finding keeps the run from starting; a warning lets you go on. Each finding shows its image, with buttons to exclude it from the run or remove it from the dataset. **Training** offers two kinds of run: **Shorter training**, or **Only with the trigger word**, which takes about 2.3 times as long but keeps the person out of images that do not use the trigger word. Among the options of the run, **Sample quality** sets how the samples are drawn: **Faithful**, 50 steps, or **Fast**, 25 steps, which takes about half the time for each sample, with less detail; choose the checkpoint to export on Faithful samples.
 
-   ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server with 900 steps, the two kinds of training with their time and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
+   ![The New run screen after a Check: the three models, what the run needs on the graphics card and the server with 900 steps at two sizes, the two kinds of training with their time and the Check, which finds nothing blocking and one warning about the number of images](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/check-dark.webp)
 
 4. **Follow the run.** The Run screen shows the stages, the step, the time left, the loss curve, the samples drawn every 300 steps and the images that learn slowly. **Draw samples now**, **Save a checkpoint now** and the periods of checkpoints and samples work during the run. **Stop** saves a checkpoint at the current step and **Resume** continues from it; **Finish here** ends the training there instead, to choose and export one of the checkpoints it has.
 
@@ -46,7 +46,7 @@ The last finished trainings also sit at the top of the home page of LoRA Trainer
 
 ![Two finished trainings of Lumi on the home page, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-On a 12 GB card, the 900 steps of a default Character run take about 40 minutes at the speed of our tests (about 1 h 30 with **Only with the trigger word**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take twice as long. Without a C compiler on the server the 900 steps take about 1 hour; see [Speed](docs/reference.md#speed).
+On a 12 GB card, the 900 steps of a default Character run take about 30 minutes at the speed of our tests (an estimated 1 h 10 with **Only with the trigger word**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take about 1 h 20. Without a C compiler on the server the 900 steps take an estimated 45 minutes; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
@@ -65,6 +65,12 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes
+
+### What changed in 0.3.1
+
+- **Shorter steps for Character runs.** A Character run now also trains each image at 768 pixels beside 1024, and trains 5 % of its steps without the caption. A step took about 1.9 seconds on average instead of 2.5 on a 12 GB card, so the 900 steps take about 30 minutes instead of 40. Over two runs with different seeds the likeness score was 0.64, as before, and the likeness of other people 0.43 instead of 0.45. Measured on one person. Both stay adjustable in New run.
+- **Caption dropout.** New run has a field for the share of the steps trained without the caption, and **Also train at** now sits with the main options.
+- **Training time.** The time shown before a launch follows the sizes the run trains at.
 
 ### What changed in 0.3.0
 

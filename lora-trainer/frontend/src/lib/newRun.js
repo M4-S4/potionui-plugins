@@ -1,10 +1,11 @@
 import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 import { isPreserving, slowdown, withPreservation } from './preservation.js';
+import { pixelShare } from './sizes.js';
 
 const QUALITY = 'sample_quality';
 const EXTRA = 'extra_resolutions';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', EXTRA, 'lora_kind'];
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', EXTRA, 'caption_dropout', 'lora_kind'];
 const PROMPTS = 'sample_prompts';
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
 const LINE = '\n';
@@ -140,9 +141,14 @@ export function sampleSeconds(form, measure) {
 	return renders * prompts(String(form.sample_prompts ?? '')).length * measure.seconds;
 }
 
+function trainedSides(options) {
+	return [options?.resolution, ...list(options?.[EXTRA])].filter(count);
+}
+
 function trainingSpan(needs, steps, options) {
 	const known = count(steps);
-	const seconds = ((known ? steps : PER_STEPS) / needs.steps_per_second) * slowdown(needs.preservation_slowdown, options);
+	const share = pixelShare(needs.pixels, trainedSides(options).map((side) => side ** 2));
+	const seconds = ((known ? steps : PER_STEPS) / needs.steps_per_second) * slowdown(needs.preservation_slowdown, options) * share;
 	return { span: formatDuration(seconds), known };
 }
 
@@ -161,10 +167,11 @@ export function trainingChoices(needs, options, dataset) {
 }
 
 function timeLine(needs, steps, samplesSeconds, options) {
-	const side = Math.round(Math.sqrt(needs.pixels));
+	const chosen = trainedSides(options);
+	const sides = chosen.length ? chosen : [Math.round(Math.sqrt(needs.pixels))];
 	const { span, known } = trainingSpan(needs, steps, options);
 	const amount = known ? `for ${steps} steps` : `per ${PER_STEPS} steps`;
-	const training = `Training time: about ${span} ${amount} at ${side}x${side} pixels.`;
+	const training = `Training time: about ${span} ${amount} at ${sides.map((side) => `${side}x${side}`).join(' and ')} pixels.`;
 	if (typeof samplesSeconds !== 'number' || !Number.isFinite(samplesSeconds) || samplesSeconds < 0) {
 		return { tone: MUTED, text: `${training} Preparing the images and rendering the samples add to it.` };
 	}
