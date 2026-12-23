@@ -7,18 +7,15 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, datasets, export, extend, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
+from . import cache, checkpoints, export, extend, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, views, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
-from .routes_runs import GENERATE, Strict, dataset_id_of, dataset_of, run_view
+from .routes_runs import GENERATE, Strict
+from .views import run_view
 
 router = APIRouter()
-RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
 CHECKPOINT_FIELDS = ("id", "step", "identity_score")
-EXPORTABLE = "exportable"
 PNG = "image/png"
-LIKENESS = "likeness"
-MERGED_STEPS = "merged_steps"
 FINISHED_SHOWN = 5
 
 
@@ -40,18 +37,19 @@ class Drawing(Strict):
 
 
 def checkpoint_view(run, row):
-    fields = {
+    samples = identity.scored_samples(run, row)
+    return {
         **{name: row[name] for name in CHECKPOINT_FIELDS},
-        EXPORTABLE: merge.exportable(monitor.folder(run["id"]), row),
-        "samples": (listed := identity.scored_samples(run, row)),
-        "identity_margin": identity.margin(sample[identity.SCORE] for sample in listed),
+        "exportable": checkpoints.has_file(run["id"], row),
+        "samples": samples,
+        "identity_margin": identity.margin(sample[identity.SCORE] for sample in samples),
+        "merged_steps": (checkpoints.merged_steps(run["id"], row) or []) if checkpoints.is_merged(row) else None,
     }
-    return {**fields, MERGED_STEPS: (merge.steps_of(run["id"], row) or []) if merge.is_merged(row) else None}
 
 
 def result(user, run_id):
     run = runs.get(user, run_id)
-    if run["state"] not in RESULT_STATES:
+    if run["state"] not in runs.TRAINED:
         raise Conflict("run_not_finished", "This run has not finished training yet.")
     return {
         **run_view(run),
@@ -74,7 +72,7 @@ def scored(user, run_id):
     if available:
         with gpu_guard.own():
             identity.score(run_id, vectors)
-    return {**result(user, run_id), "identity_available": available, LIKENESS: identity.recipe_of(run).likeness}
+    return {**result(user, run_id), "identity_available": available, "likeness": identity.recipe_of(run).likeness}
 
 
 def exported(user, run_id, choice):
@@ -108,16 +106,12 @@ def sample_file(user, run_id, name):
 
 
 def finished(user, everything, dataset_id=None):
-    ended = sorted(
-        (
-            run for run in runs.list_for(user)
-            if run["state"] in RESULT_STATES and (dataset_id is None or dataset_id_of(run) == dataset_id)
-        ),
-        key=lambda run: run["state"] == runs.DONE,
-    )
-    owned = {dataset["id"]: dataset for dataset in datasets.list_for(user)}
-    shown = ended if everything else ended[:FINISHED_SHOWN]
-    return {"total": len(ended), "runs": [{**run_view(run), "dataset": dataset_of(owned, run)} for run in shown]}
+    ended = [
+        run for run in runs.list_for(user)
+        if run["state"] in runs.TRAINED and (dataset_id is None or views.dataset_id_of(run) == dataset_id)
+    ]
+    ended.sort(key=lambda run: run["state"] == runs.DONE)
+    return {"total": len(ended), "runs": views.with_datasets(user, ended if everything else ended[:FINISHED_SHOWN])}
 
 
 @router.get("/finished")

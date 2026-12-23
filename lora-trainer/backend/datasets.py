@@ -4,9 +4,9 @@ import shutil
 
 from src.plugin_api import generate_ulid
 
-from . import access, paths
-from .recipes import RECIPES
+from . import access, database, paths
 from .errors import Conflict, Forbidden, Invalid, NotFound
+from .recipes import RECIPES
 
 NAME_MAX = 80
 CLASS_WORD_MAX = 40
@@ -17,7 +17,6 @@ VERSIONS_TABLE = "lora_trainer_dataset_versions"
 RUNS_TABLE = "lora_trainer_runs"
 CHECKPOINTS_TABLE = "lora_trainer_checkpoints"
 TRIGGER_WORD_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")
-TRAINING_NOT_ALLOWED = ("training_not_allowed", "You are not allowed to train")
 
 
 def check_id(value, kind):
@@ -59,59 +58,32 @@ def _check_name_free(cursor, owner_id, name, dataset_id=None):
         raise Conflict("name_taken", "You already have a dataset with this name")
 
 
-def fetch(cursor, table, row_id):
-    cursor.execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,))
-    row = cursor.fetchone()
-    return None if row is None else dict(row)
-
-
-def _row(cursor, dataset_id):
-    return fetch(cursor, TABLE, dataset_id)
-
-
 def create(user, name, recipe, trigger_word, class_word):
-    from src.plugin_api import db
-
-    if not access.can_train(user):
-        raise Forbidden(*TRAINING_NOT_ALLOWED)
-    values = (_name(name), _recipe(recipe), _trigger_word(trigger_word), _class_word(class_word))
-    dataset_id = generate_ulid()
-    with db.get_cursor() as cursor:
-        _check_name_free(cursor, user.id, values[0])
-        cursor.execute(
-            f"INSERT INTO {TABLE} (id, owner_user_id, name, recipe, trigger_word, class_word) VALUES (?, ?, ?, ?, ?, ?)",
-            (dataset_id, user.id, *values),
-        )
-        return _row(cursor, dataset_id)
+    access.check_training(user)
+    values = {
+        "id": generate_ulid(), "owner_user_id": user.id, "name": _name(name), "recipe": _recipe(recipe),
+        "trigger_word": _trigger_word(trigger_word), "class_word": _class_word(class_word),
+    }
+    with database.cursor() as cursor:
+        _check_name_free(cursor, user.id, values["name"])
+        return database.insert(cursor, TABLE, values)
 
 
 def ids_of(owner_id):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT id FROM {TABLE} WHERE owner_user_id = ? ORDER BY id", (owner_id,))
-        return [row["id"] for row in cursor.fetchall()]
+    return [row["id"] for row in database.rows(f"SELECT id FROM {TABLE} WHERE owner_user_id = ? ORDER BY id", (owner_id,))]
 
 
 def list_for(user):
-    from src.plugin_api import db
-
     active = f"FROM {ITEMS_TABLE} WHERE dataset_id = {TABLE}.id AND state = '{ACTIVE_ITEM}'"
     summary = f"(SELECT media_ref {active} ORDER BY id LIMIT 1) AS cover, (SELECT COUNT(*) {active}) AS images"
-    with db.get_cursor() as cursor:
-        if access.is_admin(user):
-            cursor.execute(f"SELECT *, {summary} FROM {TABLE} ORDER BY id")
-        else:
-            cursor.execute(f"SELECT *, {summary} FROM {TABLE} WHERE owner_user_id = ? ORDER BY id", (user.id,))
-        return [{**row, "cover": row["cover"] and json.loads(row["cover"])} for row in map(dict, cursor.fetchall())]
+    where, parameters = ("", ()) if access.is_admin(user) else ("WHERE owner_user_id = ?", (user.id,))
+    listed = database.rows(f"SELECT *, {summary} FROM {TABLE} {where} ORDER BY id", parameters)
+    return [{**row, "cover": row["cover"] and json.loads(row["cover"])} for row in listed]
 
 
 def get(user, dataset_id):
-    from src.plugin_api import db
-
     check_id(dataset_id, "dataset")
-    with db.get_cursor() as cursor:
-        row = _row(cursor, dataset_id)
+    row = database.find(TABLE, dataset_id)
     if row is None or not access.can_see(user, row["owner_user_id"]):
         raise NotFound("dataset_not_found", "This dataset does not exist")
     return row
@@ -125,11 +97,8 @@ def own(user, dataset_id):
 
 
 def child(user, table, row_id, kind):
-    from src.plugin_api import db
-
     check_id(row_id, kind)
-    with db.get_cursor() as cursor:
-        row = fetch(cursor, table, row_id)
+    row = database.find(table, row_id)
     if row is not None:
         try:
             get(user, row["dataset_id"])
@@ -140,8 +109,6 @@ def child(user, table, row_id, kind):
 
 
 def update(user, dataset_id, *, name=None, trigger_word=None, class_word=None):
-    from src.plugin_api import db
-
     dataset = own(user, dataset_id)
     changes = {}
     if name is not None:
@@ -150,23 +117,15 @@ def update(user, dataset_id, *, name=None, trigger_word=None, class_word=None):
         changes["trigger_word"] = _trigger_word(trigger_word)
     if class_word is not None:
         changes["class_word"] = _class_word(class_word)
-    with db.get_cursor() as cursor:
+    with database.cursor() as cursor:
         if "name" in changes:
             _check_name_free(cursor, dataset["owner_user_id"], changes["name"], dataset_id)
-        if changes:
-            assignments = ", ".join(f"{column} = ?" for column in changes)
-            cursor.execute(
-                f"UPDATE {TABLE} SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (*changes.values(), dataset_id),
-            )
-        return _row(cursor, dataset_id)
+        return database.update(cursor, TABLE, dataset_id, changes, database.TOUCH) if changes else dataset
 
 
 def delete(user, dataset_id):
-    from src.plugin_api import db
-
     get(user, dataset_id)
-    with db.get_cursor() as cursor:
+    with database.cursor() as cursor:
         cursor.execute(
             f"SELECT 1 FROM {RUNS_TABLE} WHERE dataset_version_id IN (SELECT id FROM {VERSIONS_TABLE} WHERE dataset_id = ?) LIMIT 1",
             (dataset_id,),

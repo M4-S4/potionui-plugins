@@ -1,11 +1,12 @@
 import json
 import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from src.plugin_api import generate_ulid
 
-from . import access, dataset_items, datasets
-from .errors import Conflict, Forbidden, NotFound
+from . import access, database, dataset_items, datasets
+from .errors import Conflict, NotFound
 
 QUEUED = "queued"
 PREPARING = "preparing"
@@ -23,6 +24,7 @@ RUNNING = (PREPARING, CACHING, TRAINING)
 ACTIVE = RUNNING + (YIELDED,)
 FINAL = (DONE, FAILED, CANCELLED)
 EXPORTABLE = (SELECTING, DONE)
+TRAINED = (SELECTING, EXPORTING, DONE)
 PENDING = (QUEUED, *ACTIVE, INTERRUPTED)
 TRANSITIONS = {
     QUEUED: (PREPARING, CANCELLED),
@@ -79,17 +81,22 @@ def _load(row):
     return None if row is None else {**row, "config": json.loads(row["config"])}
 
 
-def _row(cursor, run_id):
-    row = datasets.fetch(cursor, TABLE, run_id)
-    if row is None:
-        raise _not_found()
-    return row
+@contextmanager
+def _held(run_id):
+    with LOCK, database.cursor() as cursor:
+        row = database.fetch(cursor, TABLE, run_id)
+        if row is None:
+            raise _not_found()
+        yield cursor, row
 
 
 def _write(cursor, run_id, changes):
-    assignments = ", ".join(f"{column} = ?" for column in changes)
-    cursor.execute(f"UPDATE {TABLE} SET {assignments} WHERE id = ?", (*changes.values(), run_id))
-    return _load(datasets.fetch(cursor, TABLE, run_id))
+    return _load(database.update(cursor, TABLE, run_id, changes))
+
+
+def _set_config(cursor, row, edit, changes=None):
+    config = dataset_items.canonical_json(edit(_load(row)["config"]))
+    return _write(cursor, row["id"], {"config": config, **(changes or {})})
 
 
 def _check_details(target, interrupted_by, error):
@@ -116,10 +123,9 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
     if target == PREPARING and row["started_at"] is None:
         changes["started_at"] = now
     if target in RUNNING and row["state"] not in RUNNING:
-        cursor.execute(
-            f"INSERT INTO {SPANS_TABLE} (id, run_id, owner_user_id, started_at) VALUES (?, ?, ?, ?)",
-            (generate_ulid(), row["id"], row["owner_user_id"], now),
-        )
+        database.insert(cursor, SPANS_TABLE, {
+            "id": generate_ulid(), "run_id": row["id"], "owner_user_id": row["owner_user_id"], "started_at": now,
+        })
     if row["state"] in RUNNING and target not in RUNNING:
         cursor.execute(f"UPDATE {SPANS_TABLE} SET ended_at = ? WHERE run_id = ? AND ended_at IS NULL", (now, row["id"]))
     if target in FINAL and row["finished_at"] is None:
@@ -134,26 +140,20 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
 
 
 def insert(owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config, start_after=None, idle_minutes=None, run_id=None):
-    from src.plugin_api import db
-
     run_id = run_id or generate_ulid()
     now = _now()
-    with LOCK, db.get_cursor() as cursor:
-        cursor.execute(
-            f"INSERT INTO {TABLE} (id, owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config, state,"
-            " queued_at, created_at, updated_at, start_after, idle_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (run_id, owner_user_id, dataset_version_id, base_model_id, base_model_sha256,
-             dataset_items.canonical_json(config), QUEUED, now, now, now,
-             None if start_after is None else stamp(start_after), idle_minutes or None),
-        )
-        return _load(datasets.fetch(cursor, TABLE, run_id))
+    with LOCK, database.cursor() as cursor:
+        return _load(database.insert(cursor, TABLE, {
+            "id": run_id, "owner_user_id": owner_user_id, "dataset_version_id": dataset_version_id,
+            "base_model_id": base_model_id, "base_model_sha256": base_model_sha256,
+            "config": dataset_items.canonical_json(config), "state": QUEUED,
+            "queued_at": now, "created_at": now, "updated_at": now,
+            "start_after": None if start_after is None else stamp(start_after), "idle_minutes": idle_minutes or None,
+        }))
 
 
 def find(run_id):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        return _load(datasets.fetch(cursor, TABLE, run_id))
+    return _load(database.find(TABLE, run_id))
 
 
 def get(user, run_id):
@@ -165,11 +165,7 @@ def get(user, run_id):
 
 
 def _select(where, parameters, order):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT * FROM {TABLE} {where} ORDER BY id {order}", parameters)
-        return [_load(dict(row)) for row in cursor.fetchall()]
+    return [_load(row) for row in database.rows(f"SELECT * FROM {TABLE} {where} ORDER BY id {order}", parameters)]
 
 
 def owned_by(user_id):
@@ -177,11 +173,8 @@ def owned_by(user_id):
 
 
 def spans_of(user_id):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT started_at, ended_at FROM {SPANS_TABLE} WHERE owner_user_id = ?", (user_id,))
-        return [(row["started_at"], row["ended_at"]) for row in cursor.fetchall()]
+    spans = database.rows(f"SELECT started_at, ended_at FROM {SPANS_TABLE} WHERE owner_user_id = ?", (user_id,))
+    return [(span["started_at"], span["ended_at"]) for span in spans]
 
 
 def list_for(user):
@@ -196,16 +189,12 @@ def in_states(states):
 
 
 def transition(run_id, target, *, interrupted_by=None, error=None):
-    from src.plugin_api import db
-
     _check_details(target, interrupted_by, error)
-    with LOCK, db.get_cursor() as cursor:
-        return _move(cursor, _row(cursor, run_id), target, interrupted_by, error)
+    with _held(run_id) as (cursor, row):
+        return _move(cursor, row, target, interrupted_by, error)
 
 
 def absorb(run_id, *, events_offset, moves=(), step=None, error=None, checkpoints=()):
-    from src.plugin_api import db
-
     for target, details in moves:
         _check_details(target, details.get("interrupted_by"), details.get("error"))
     changes = {"events_offset": events_offset}
@@ -213,93 +202,67 @@ def absorb(run_id, *, events_offset, moves=(), step=None, error=None, checkpoint
         changes["step"] = step
     if error is not None:
         changes["error_code"], changes["error_message"] = error
-    with LOCK, db.get_cursor() as cursor:
-        row = _row(cursor, run_id)
+    with _held(run_id) as (cursor, row):
         for target, details in moves:
             if target != row["state"]:
                 row = _move(cursor, row, target, details.get("interrupted_by"), details.get("error"))
         for checkpoint_step, path in checkpoints:
             cursor.execute(f"SELECT id FROM {CHECKPOINTS} WHERE run_id = ? AND step = ?", (run_id, checkpoint_step))
             if cursor.fetchone() is None:
-                cursor.execute(
-                    f"INSERT INTO {CHECKPOINTS} (id, run_id, step, path, created_at) VALUES (?, ?, ?, ?, ?)",
-                    (generate_ulid(), run_id, checkpoint_step, path, _now()),
-                )
+                database.insert(cursor, CHECKPOINTS, _checkpoint(run_id, checkpoint_step, path))
         return _write(cursor, run_id, {**changes, "updated_at": _now()})
 
 
-def checkpoints_of(run_id):
-    from src.plugin_api import db
+def _checkpoint(run_id, step, path):
+    return {"id": generate_ulid(), "run_id": run_id, "step": step, "path": path, "created_at": _now()}
 
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT * FROM {CHECKPOINTS} WHERE run_id = ? ORDER BY step", (run_id,))
-        return [dict(row) for row in cursor.fetchall()]
+
+def checkpoints_of(run_id):
+    return database.rows(f"SELECT * FROM {CHECKPOINTS} WHERE run_id = ? ORDER BY step", (run_id,))
 
 
 def add_merged(run_id, step, path):
-    from src.plugin_api import db
-
-    checkpoint_id = generate_ulid()
-    with db.get_cursor() as cursor:
-        cursor.execute(
-            f"INSERT INTO {CHECKPOINTS} (id, run_id, step, path, samples, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (checkpoint_id, run_id, step, path, dataset_items.canonical_json([]), _now()),
-        )
-    return next(row for row in checkpoints_of(run_id) if row["id"] == checkpoint_id)
+    with database.cursor() as cursor:
+        return database.insert(cursor, CHECKPOINTS, {**_checkpoint(run_id, step, path), "samples": dataset_items.canonical_json([])})
 
 
 def samples_of(checkpoint):
     return None if checkpoint["samples"] is None else json.loads(checkpoint["samples"])
 
 
-def unscore(checkpoint_id):
-    from src.plugin_api import db
+def _set_score(checkpoint_id, samples, identity_score):
+    with database.cursor() as cursor:
+        database.update(cursor, CHECKPOINTS, checkpoint_id, {"samples": samples, "identity_score": identity_score})
 
-    with db.get_cursor() as cursor:
-        cursor.execute(f"UPDATE {CHECKPOINTS} SET samples = NULL, identity_score = NULL WHERE id = ?", (checkpoint_id,))
+
+def unscore(checkpoint_id):
+    _set_score(checkpoint_id, None, None)
 
 
 def score_checkpoint(checkpoint_id, samples, identity_score):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(
-            f"UPDATE {CHECKPOINTS} SET samples = ?, identity_score = ? WHERE id = ?",
-            (dataset_items.canonical_json(samples), identity_score, checkpoint_id),
-        )
+    _set_score(checkpoint_id, dataset_items.canonical_json(samples), identity_score)
 
 
 def exported(run_id, checkpoint_id, model_id):
-    from src.plugin_api import db
-
-    with LOCK, db.get_cursor() as cursor:
-        _move(cursor, _row(cursor, run_id), DONE)
+    with _held(run_id) as (cursor, row):
+        _move(cursor, row, DONE)
         return _write(cursor, run_id, {"chosen_checkpoint_id": checkpoint_id, "output_model_id": model_id, LOAD_TEST: None})
 
 
 def load_tested(run_id, generation_id):
-    from src.plugin_api import db
-
-    with LOCK, db.get_cursor() as cursor:
-        _row(cursor, run_id)
+    with _held(run_id) as (cursor, _):
         return _write(cursor, run_id, {LOAD_TEST: generation_id})
 
 
 def record(run_id, *, step=None, events_offset=None):
-    from src.plugin_api import db
-
     changes = {key: value for key, value in (("step", step), ("events_offset", events_offset)) if value is not None}
-    with LOCK, db.get_cursor() as cursor:
-        _row(cursor, run_id)
+    with _held(run_id) as (cursor, _):
         _write(cursor, run_id, {**changes, "updated_at": _now()})
 
 
 def stop(user, run_id):
-    from src.plugin_api import db
-
     get(user, run_id)
-    with LOCK, db.get_cursor() as cursor:
-        row = _row(cursor, run_id)
+    with _held(run_id) as (cursor, row):
         if row["state"] in RUNNING:
             intent = CANCEL if row["intent"] == CANCEL else STOP
             return _write(cursor, run_id, {"intent": intent, "updated_at": _now()}), True
@@ -309,11 +272,8 @@ def stop(user, run_id):
 
 
 def cancel(user, run_id):
-    from src.plugin_api import db
-
     get(user, run_id)
-    with LOCK, db.get_cursor() as cursor:
-        row = _row(cursor, run_id)
+    with _held(run_id) as (cursor, row):
         if row["state"] in CANCELLED_AT_ONCE:
             return _move(cursor, row, CANCELLED), False
         if row["state"] in RUNNING:
@@ -324,41 +284,30 @@ def cancel(user, run_id):
 
 
 def resume(user, run_id, edit=None):
-    from src.plugin_api import db
-
     get(user, run_id)
-    if not access.can_train(user):
-        raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
-    with LOCK, db.get_cursor() as cursor:
-        row = _row(cursor, run_id)
+    access.check_training(user)
+    with _held(run_id) as (cursor, row):
         if row["state"] != INTERRUPTED:
             raise Conflict("run_not_resumable", "Only an interrupted run can be resumed")
         if edit is not None:
-            _write(cursor, run_id, {"config": dataset_items.canonical_json(edit(_load(row)["config"]))})
+            _set_config(cursor, row, edit)
         return _move(cursor, row, QUEUED)
 
 
 def extend(user, run_id, finished_step, edit):
-    from src.plugin_api import db
-
     get(user, run_id)
-    with LOCK, db.get_cursor() as cursor:
-        row = _row(cursor, run_id)
+    with _held(run_id) as (cursor, row):
         if row["state"] not in EXPORTABLE:
             raise Conflict(*NOT_EXTENDABLE)
-        row = _write(cursor, run_id, {
-            "config": dataset_items.canonical_json(edit(_load(row)["config"])), "finished_step": finished_step,
-            "finished_at": None, "start_after": None, "idle_minutes": None,
+        row = _set_config(cursor, row, edit, {
+            "finished_step": finished_step, "finished_at": None, "start_after": None, "idle_minutes": None,
         })
         return _move(cursor, row, QUEUED)
 
 
 def finish(user, run_id):
-    from src.plugin_api import db
-
     get(user, run_id)
-    with LOCK, db.get_cursor() as cursor:
-        row = _row(cursor, run_id)
+    with _held(run_id) as (cursor, row):
         if row["state"] != INTERRUPTED:
             raise Conflict("run_not_interrupted", "Only an interrupted run can be finished at its last checkpoint")
         _write(cursor, run_id, {"error_code": None, "error_message": None})
@@ -366,23 +315,16 @@ def finish(user, run_id):
 
 
 def steer(user, run_id):
-    from src.plugin_api import db
-
     get(user, run_id)
-    with LOCK, db.get_cursor() as cursor:
-        row = _load(_row(cursor, run_id))
+    with _held(run_id) as (_cursor, row):
         if row["state"] not in RUNNING or row["intent"] is not None:
             raise Conflict(*NOT_RUNNING)
-        return row
+        return _load(row)
 
 
 def reconfigure(user, run_id, edit):
-    from src.plugin_api import db
-
     get(user, run_id)
-    with LOCK, db.get_cursor() as cursor:
-        row = _load(_row(cursor, run_id))
+    with _held(run_id) as (cursor, row):
         if row["state"] not in RECONFIGURABLE:
             raise Conflict("run_training_over", "This run has finished training")
-        config = dataset_items.canonical_json(edit(row["config"]))
-        return _write(cursor, run_id, {"config": config, "updated_at": _now()}), row["state"] in RUNNING
+        return _set_config(cursor, row, edit, {"updated_at": _now()}), row["state"] in RUNNING

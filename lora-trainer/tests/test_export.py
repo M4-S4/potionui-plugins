@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from backend import PLUGIN_VERSION, dataset_items, export, merge, run_config, runs
+from backend import PLUGIN_VERSION, checkpoints, dataset_items, export, merge, run_config, runs
 from backend.errors import Conflict, Invalid, NotFound
 from engine.checkpoint import LORA_FILE
 from engine.config import ABSOLUTE_PATH_PATTERN, load_config
@@ -140,7 +140,7 @@ def test_the_exported_metadata_has_the_family_keys_the_run_keys_and_no_path_or_u
 
 def test_an_exported_merged_checkpoint_names_the_steps_it_was_merged_from(world, models):
     merge.ensure(world.run["id"])
-    merged = next(row for row in runs.checkpoints_of(world.run["id"]) if merge.is_merged(row))
+    merged = next(row for row in runs.checkpoints_of(world.run["id"]) if checkpoints.is_merged(row))
 
     export.export(make_user(OWNER), world.run["id"], merged["id"], NAME)
 

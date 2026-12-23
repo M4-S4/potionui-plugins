@@ -3,7 +3,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from backend import gpu_guard, launcher, merge, monitor, queue, renders, routes_results, runs
+from backend import checkpoints, gpu_guard, launcher, merge, monitor, queue, renders, routes_results, runs
 from backend.errors import Conflict, Forbidden, NotFound
 from engine.checkpoint import LORA_FILE
 from hooks import generation_hooks
@@ -54,7 +54,7 @@ def world(finished, drawing):
 
 
 def merged_row(world):
-    return next(row for row in runs.checkpoints_of(world.run["id"]) if merge.is_merged(row))
+    return next(row for row in runs.checkpoints_of(world.run["id"]) if checkpoints.is_merged(row))
 
 
 def outcome(world, value):

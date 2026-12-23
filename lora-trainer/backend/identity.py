@@ -1,9 +1,8 @@
-import json
 import math
 import statistics
-from types import SimpleNamespace
 
-from . import dataset_versions, monitor, run_config, runs
+from . import checkpoints, dataset_versions, paths, runs
+from .engine_modules import run_files
 from .recipes import FACE, RECIPES
 
 SCORE = "score"
@@ -14,16 +13,8 @@ FACE_MODELS = ("face_detector", "face_embedder")
 IMAGE_MODELS = ("image_embedder",)
 
 
-def _engine():
-    if __name__.count(".") >= 2:
-        from ..engine import checkpoint, run_files
-    else:
-        from engine import checkpoint, run_files
-    return SimpleNamespace(checkpoint=checkpoint, run_files=run_files)
-
-
 def samples_folder(run_id):
-    return monitor.folder(run_id) / _engine().run_files.SAMPLES_DIR
+    return paths.run_folder(run_id) / run_files.SAMPLES_DIR
 
 
 def _unit(vector):
@@ -31,14 +22,10 @@ def _unit(vector):
     return None if norm == 0 else [value / norm for value in vector]
 
 
-def _largest(found):
-    return max(found, key=lambda face: face["width"] * face["height"], default=None)
-
-
 def _vectors(images, detect_faces, embed_faces):
     if not images:
         return []
-    largest = [_largest(found) for found in detect_faces(images)]
+    largest = [dataset_versions.largest_face(found) for found in detect_faces(images)]
     shown = [(image, face["landmarks"]) for image, face in zip(images, largest) if face is not None]
     vectors = iter(embed_faces(shown) if shown else [])
     return [None if face is None else next(vectors) for face in largest]
@@ -52,18 +39,14 @@ def image_vectors(embed_images):
     return lambda images: list(embed_images(images)) if images else []
 
 
-def _manifest(run):
-    folder = run_config.version_folder(run["dataset_version_id"])
-    return folder, json.loads((folder / dataset_versions.MANIFEST_FILE).read_text(encoding="utf-8"))
-
-
 def recipe_of(run):
-    return RECIPES[_manifest(run)[1]["recipe"]]
+    return RECIPES[dataset_versions.manifest(run["dataset_version_id"])["recipe"]]
 
 
 def _reference(run, vectors):
-    folder, manifest = _manifest(run)
-    images = [folder / item["file"] for item in manifest["items"]]
+    version_id = run["dataset_version_id"]
+    folder = dataset_versions.folder(version_id)
+    images = [folder / item["file"] for item in dataset_versions.manifest(version_id)["items"]]
     found = [vector for vector in vectors(images) if vector]
     if not found:
         return None
@@ -76,24 +59,18 @@ def scorer(run, media):
     return IMAGE_MODELS, image_vectors(media.embed_images)
 
 
-def stem(row):
-    folder = row["path"].rsplit("/", 1)[-1]
-    return folder if folder.startswith(_engine().checkpoint.MERGED_PREFIX) else _engine().checkpoint.step_name(row["step"])
-
-
 def samples(run, row):
-    files = _engine().run_files
-    name = stem(row)
+    name = checkpoints.samples_name(row)
     seeds = run["config"]["samples"]["seeds"]
     labels = sorted(
-        label for label in (files.sample_label(path.name, name) for path in samples_folder(run["id"]).glob(f"{name}-*{files.PNG_SUFFIX}"))
+        label for label in (run_files.sample_label(path.name, name) for path in samples_folder(run["id"]).glob(f"{name}-*{run_files.PNG_SUFFIX}"))
         if label is not None
     )
     return [
         {
-            "path": f"{files.SAMPLES_DIR}/{files.sample_name(name, label)}",
+            "path": f"{run_files.SAMPLES_DIR}/{run_files.sample_name(name, label)}",
             "prompt_index": label % len(seeds),
-            "seed": files.sample_seed(seeds, label),
+            "seed": run_files.sample_seed(seeds, label),
         }
         for label in labels
     ]
@@ -130,7 +107,7 @@ def score(run_id, vectors):
     reference = _reference(run, vectors)
     listed = {row["id"]: samples(run, row) for row in pending}
     files = [sample["path"] for row in pending for sample in listed[row["id"]]] if reference is not None else []
-    folder = monitor.folder(run_id)
+    folder = paths.run_folder(run_id)
     found = dict(zip(files, vectors([folder / path for path in files])))
     for row in pending:
         scored = [{**sample, SCORE: _cosine(found.get(sample["path"]), reference)} for sample in listed[row["id"]]]

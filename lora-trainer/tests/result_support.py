@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
-from backend import dataset_items, dataset_versions, datasets, monitor, paths, run_config, runs
+from backend import dataset_items, dataset_versions, datasets, paths, run_config, runs
 from engine.checkpoint import CHECKPOINTS_DIR, LORA_FILE, step_name
 from engine.export import save_lora
 from engine.run_files import PNG_SUFFIX, SAMPLES_DIR
@@ -133,7 +133,7 @@ def finished(trainers, library, catalogue, monkeypatch):
             version = dataset_versions.freeze(user, dataset["id"])
         version_dir = paths.version_dir(paths.roots(), dataset["id"], version["id"])
         run = runs.insert(owner, version["id"], FOUND["denoiser"]["model_id"], FOUND["denoiser"]["sha256"], compose())
-        folder = monitor.folder(run["id"])
+        folder = paths.run_folder(run["id"])
         folder.mkdir(parents=True)
         run_config.write(run, folder)
         walk(run, runs.TRAINING)

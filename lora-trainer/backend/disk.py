@@ -2,7 +2,8 @@ import math
 import shutil
 from dataclasses import dataclass, fields
 from pathlib import Path
-from types import SimpleNamespace
+
+from . import engine_modules
 
 FLOAT32_BYTES = 4
 SAFETENSORS_PREFIX_BYTES = 8
@@ -37,14 +38,6 @@ class Estimate:
         return sum(getattr(self, part.name) for part in fields(self))
 
 
-def _engine():
-    if __name__.count(".") >= 2:
-        from ..engine import captions, lora, sampling
-    else:
-        from engine import captions, lora, sampling
-    return SimpleNamespace(captions=captions, lora=lora, sampling=sampling)
-
-
 def _matrices(targets, rank):
     for target in targets:
         for _stem in target.stems:
@@ -53,7 +46,7 @@ def _matrices(targets, rank):
 
 
 def lora_file_bytes(targets, rank) -> int:
-    lora = _engine().lora
+    lora = engine_modules.lora
     suffixes = (lora.DOWN_SUFFIX, lora.UP_SUFFIX, lora.ALPHA_SUFFIX)
     keys = [f"{stem}.{suffix}" for target in targets for stem in target.stems for suffix in suffixes]
     values = sum(rows * columns for rows, columns in _matrices(targets, rank)) + sum(len(target.stems) for target in targets)
@@ -79,7 +72,7 @@ def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
         raise ValueError("the disk estimate needs a step limit: training.max_steps is 0")
     text_cache = sum(
         CACHE_FILE_BYTES + (footprint.template_tokens + len(text.encode("utf-8"))) * footprint.text_width * footprint.text_bytes
-        for text in _engine().captions.run_texts(config, items)
+        for text in engine_modules.captions.run_texts(config, items)
     )
     flips = 2 if config.dataset.flip else 1
     factor = footprint.latent_factor
@@ -96,7 +89,7 @@ def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
     samples = 0
     if config.samples.every_steps:
         renders = math.ceil(steps / config.samples.every_steps) + config.samples.at_start
-        side = _engine().sampling.samples_side(config.buckets, config.samples)
+        side = engine_modules.sampling.samples_side(config.buckets, config.samples)
         samples = renders * len(config.samples.prompts) * _png_bytes(side)
     return Estimate(text_cache, latent_cache, checkpoints, samples, LOG_FIXED_BYTES + LOG_STEP_BYTES * steps)
 

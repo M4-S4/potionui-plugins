@@ -3,7 +3,7 @@ import json
 import pytest
 
 import src.plugin_api.limits as core_limits
-from backend import compat, disk, gpu_guard, merge, monitor, purge, run_config, runs
+from backend import checkpoints, compat, disk, gpu_guard, merge, purge, run_options, runs
 from backend.extend import NO_TRAINING_STATE
 from engine.checkpoint import COMPLETE_FILE, LORA_FILE, OPTIMIZER_FILE, TRAINER_FILE, merged_name
 from engine.export import save_lora
@@ -65,7 +65,7 @@ def export(world):
 
 def test_the_result_says_from_which_step_how_far_and_how_fast_a_run_can_go_on(site, world):
     assert extension(site, world) == {
-        "refusal": None, "step": LAST, "max_added": run_config.MAX_STEPS_LIMIT - LAST, "seconds_per_step": ELAPSED / LAST,
+        "refusal": None, "step": LAST, "max_added": run_options.MAX_STEPS_LIMIT - LAST, "seconds_per_step": ELAPSED / LAST,
     }
 
 
@@ -92,7 +92,7 @@ def test_the_added_steps_start_without_the_delay_the_run_was_created_with(site, 
     assert (view["start_after"], view["idle_minutes"]) == (None, None)
 
 
-@pytest.mark.parametrize("steps", [0, -5, 1.5, True, "50", None, run_config.MAX_STEPS_LIMIT - LAST + 1])
+@pytest.mark.parametrize("steps", [0, -5, 1.5, True, "50", None, run_options.MAX_STEPS_LIMIT - LAST + 1])
 def test_a_number_of_steps_out_of_bounds_is_refused_and_the_run_stays_finished(site, world, steps):
     refused(ask(site, world, steps), 400, "invalid_option")
 
@@ -201,5 +201,5 @@ def test_the_added_checkpoints_get_their_own_merge_beside_the_first_one(site, wo
     merge.ensure(world.run["id"])
     merge.ensure(world.run["id"])
 
-    names = [row["path"].rsplit("/", 1)[-1] for row in runs.checkpoints_of(world.run["id"]) if merge.is_merged(row)]
+    names = [row["path"].rsplit("/", 1)[-1] for row in runs.checkpoints_of(world.run["id"]) if checkpoints.is_merged(row)]
     assert sorted(names) == sorted([merged_name([100, 200]), merged_name([100, 200, 250])])

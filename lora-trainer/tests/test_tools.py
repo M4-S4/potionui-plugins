@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from backend import datasets, planning, routes_runs, runs, tools
+from backend import datasets, planning, routes_runs, runs, tools, views
 from backend.errors import Invalid
 from src.plugin_api import ToolContext
 
@@ -100,7 +100,7 @@ def launcher(people, monkeypatch):
         seen.created.append((user.id, app.version, body.dataset_id, routes_runs.plan_of(body)))
         if user.id == OTHER:
             raise Invalid("preflight_failed", "The run cannot start. See the findings.")
-        return {"id": "RUN", "state": runs.QUEUED, "step": 0, routes_runs.CONFIG: {"family": "moss_image", "training": {"max_steps": 1800}}}
+        return {"id": "RUN", "state": runs.QUEUED, "step": 0, views.CONFIG: {"family": "moss_image", "training": {"max_steps": 1800}}}
 
     monkeypatch.setattr(planning, "preflight", preflight)
     monkeypatch.setattr(routes_runs, "created", created)

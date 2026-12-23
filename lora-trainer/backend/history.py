@@ -1,17 +1,13 @@
 from datetime import datetime
 from statistics import median
 
-from . import cards, monitor, run_config, runs
-
-if __name__.count(".") >= 2:
-    from ..engine.protocol import COUNT, PHASE, PROGRESS, SAMPLING, STARTED, TRAINING, EngineError, EventReader
-else:
-    from engine.protocol import COUNT, PHASE, PROGRESS, SAMPLING, STARTED, TRAINING, EngineError, EventReader
+from . import cards, paths, run_options, runs
+from .engine_modules import protocol
 
 CARD = "card"
 RUNS_READ = 5
 ENOUGH_STEPS = 50
-AFTER_PREPARING = (SAMPLING, TRAINING)
+AFTER_PREPARING = (protocol.SAMPLING, protocol.TRAINING)
 
 
 def _at(event):
@@ -24,14 +20,14 @@ def _areas(config):
 
 
 def _step_seconds(config, session, pixels, slowdown):
-    done = [event for event in session if event["type"] == PROGRESS and event.get("it_s")]
+    done = [event for event in session if event["type"] == protocol.PROGRESS and event.get("it_s")]
     if not done or done[-1]["step"] - (session[0].get("resumed_step") or 0) < ENOUGH_STEPS:
         return None
     training = config["training"]
-    if training.get(run_config.PRESERVATION):
+    if training.get(run_options.PRESERVATION):
         if slowdown is None:
             return None
-        pace = 1 + (slowdown - 1) / training.get(run_config.PRESERVATION_EVERY, 1)
+        pace = 1 + (slowdown - 1) / training.get(run_options.PRESERVATION_EVERY, 1)
     else:
         pace = 1
     areas = _areas(config)
@@ -41,7 +37,7 @@ def _step_seconds(config, session, pixels, slowdown):
 def _image_seconds(session):
     started, found = None, []
     for event in session:
-        if event["type"] != COUNT or event.get("phase") != SAMPLING:
+        if event["type"] != protocol.COUNT or event.get("phase") != protocol.SAMPLING:
             continue
         if event["done"] == 0:
             started = event
@@ -53,14 +49,14 @@ def _image_seconds(session):
 def _preparing_seconds(session):
     if session[0].get("resumed_step"):
         return None
-    ready = next((event for event in session if event["type"] == PHASE and event.get("phase") in AFTER_PREPARING), None)
+    ready = next((event for event in session if event["type"] == protocol.PHASE and event.get("phase") in AFTER_PREPARING), None)
     return None if ready is None else _at(ready) - _at(session[0])
 
 
 def _sessions(events, card):
     session = None
     for event in events:
-        if event.get("type") == STARTED:
+        if event.get("type") == protocol.STARTED:
             if session:
                 yield session
             session = [event] if cards.short(event.get(CARD)) in (None, card) else None
@@ -72,8 +68,8 @@ def _sessions(events, card):
 
 def _read(run_id):
     try:
-        return EventReader(monitor.folder(run_id)).read()
-    except (EngineError, OSError):
+        return protocol.EventReader(paths.run_folder(run_id)).read()
+    except (protocol.EngineError, OSError):
         return []
 
 

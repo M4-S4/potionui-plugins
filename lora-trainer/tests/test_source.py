@@ -2,7 +2,7 @@ import hashlib
 import shutil
 
 import pytest
-from backend import datasets, merge, monitor, paths, planning, purge, run_config, runs, source
+from backend import checkpoints, merge, paths, planning, purge, run_config, runs, source
 from backend.errors import Conflict, Invalid, NotFound
 from engine.checkpoint import LORA_FILE
 from engine.config import load_config
@@ -21,7 +21,7 @@ SHAPE = {"rank": 8, "alpha": 4.0}
 
 
 def checkpoint(run, step=STEP):
-    folder = monitor.folder(run["id"]) / checkpoint_path(step)
+    folder = paths.run_folder(run["id"]) / checkpoint_path(step)
     folder.mkdir(parents=True)
     save_lora(folder / LORA_FILE, lora_state(), {})
     runs.absorb(run["id"], events_offset=0, checkpoints=[(step, checkpoint_path(step))])
@@ -56,7 +56,7 @@ def folders():
 
 def test_a_run_started_from_a_checkpoint_takes_its_shape_notes_its_origin_and_keeps_its_own_copy_of_the_file(world, origin):  # noqa: F811
     run, row = origin
-    file = monitor.folder(run["id"]) / row["path"] / LORA_FILE
+    file = paths.run_folder(run["id"]) / row["path"] / LORA_FILE
     content = file.read_bytes()
 
     started = create(world, request=asked(origin))
@@ -64,8 +64,8 @@ def test_a_run_started_from_a_checkpoint_takes_its_shape_notes_its_origin_and_ke
     lora = started["config"]["lora"]
     assert {name: lora[name] for name in SHAPE} == SHAPE
     assert lora["init"] == {"run_id": run["id"], "step": STEP, "sha256": hashlib.sha256(content).hexdigest()}
-    shutil.rmtree(monitor.folder(run["id"]))
-    folder = monitor.folder(started["id"])
+    shutil.rmtree(paths.run_folder(run["id"]))
+    folder = paths.run_folder(started["id"])
     run_config.write(started, folder)
     init = load_config(folder / run_config.CONFIG_FILE).lora.init
     assert (init.path, folder.joinpath(run_config.INIT_FILE).read_bytes()) == (str(folder / run_config.INIT_FILE), content)
@@ -125,7 +125,7 @@ def test_a_run_still_going_or_cleaned_up_cannot_be_the_start(world, origin):  # 
     assert refused(Conflict, create, world, request=asked(origin)).code == source.NOT_FINISHED[0]
 
     change(run, "state", runs.SELECTING)
-    (monitor.folder(run["id"]) / row["path"] / LORA_FILE).unlink()
+    (paths.run_folder(run["id"]) / row["path"] / LORA_FILE).unlink()
     assert refused(Conflict, create, world, request=asked(origin)).code == source.FILE_GONE[0]
 
 
@@ -149,7 +149,7 @@ def test_a_run_whose_lora_could_not_be_copied_is_not_created(world, origin, monk
 
 def test_the_cleanup_of_a_run_removes_its_copy_of_the_lora_it_started_from(world, origin):  # noqa: F811
     started = create(world, request=asked(origin))
-    copy = monitor.folder(started["id"]) / run_config.INIT_FILE
+    copy = paths.run_folder(started["id"]) / run_config.INIT_FILE
     size = copy.stat().st_size
     runs.transition(started["id"], runs.CANCELLED)
 
@@ -161,7 +161,7 @@ def test_the_loras_offered_are_the_checkpoints_still_there_of_the_finished_runs_
     run, row = origin
     create(world)
     dropped = checkpoint(run, STEP * 2)
-    shutil.rmtree(monitor.folder(run["id"]) / dropped["path"])
+    shutil.rmtree(paths.run_folder(run["id"]) / dropped["path"])
 
     warmup = {"scheduler": source.WARMUP_SCHEDULER, "warmup_steps": source.WARMUP_STEPS}
     assert data(site().get("/api/plugins/lora-trainer/sources")) == [{
@@ -175,7 +175,7 @@ def test_a_merged_checkpoint_can_be_the_start(world, origin):  # noqa: F811
     run, _row = origin
     checkpoint(run, STEP * 2)
     merge.ensure(run["id"])
-    merged = next(row for row in runs.checkpoints_of(run["id"]) if merge.is_merged(row))
+    merged = next(row for row in runs.checkpoints_of(run["id"]) if checkpoints.is_merged(row))
 
     assert create(world, request=asked((run, merged)))["config"]["lora"]["init"]["step"] == STEP * 2
     assert [entry["merged"] for entry in source.offered(world.owner)[0]["checkpoints"]].count(True) == 1

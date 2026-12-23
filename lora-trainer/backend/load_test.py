@@ -1,6 +1,5 @@
-from types import SimpleNamespace
-
-from . import monitor, runs, weights
+from . import LOGGER, runs, weights
+from .engine_modules import families
 from .errors import Conflict, Forbidden
 
 PHRASE = "portrait, natural light"
@@ -15,16 +14,8 @@ REFUSED = "load_test_refused"
 NOT_STARTED = ("load_test_not_started", "The server could not start the test generation.")
 
 
-def _engine():
-    if __name__.count(".") >= 2:
-        from ..engine import families
-    else:
-        from engine import families
-    return SimpleNamespace(families=families)
-
-
 def _recipe(run):
-    return _engine().families.get(run["config"]["family"]).load_test
+    return families.get(run["config"]["family"]).load_test
 
 
 def _drawn_with(user, recipe):
@@ -66,7 +57,7 @@ async def _submit(user, run_id, recipe, request):
     except (generation.FormBindingError, generation.FormNotFoundException) as error:
         raise Conflict(REFUSED, f"The server refused the test generation. {error}") from None
     except Exception:
-        monitor.LOGGER.exception("The test generation of run %s could not be started", run_id)
+        LOGGER.exception("The test generation of run %s could not be started", run_id)
         raise Conflict(*NOT_STARTED) from None
 
 

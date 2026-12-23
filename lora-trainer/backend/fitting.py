@@ -1,15 +1,9 @@
 import math
 from copy import deepcopy
 
+from .engine_modules import config
 from .errors import Invalid
 from .gpu_guard import MIB_PER_GB, RENDER_PEAK, RUN_PEAK, preset_need_mib
-
-if __name__.count(".") >= 2:
-    from ..engine.config import ALL_BLOCKS, COMPILE_OFF, LORA_COMPUTES
-else:
-    from engine.config import ALL_BLOCKS, COMPILE_OFF, LORA_COMPUTES
-
-_COMPUTE_FLOAT32, COMPUTE_MODEL = LORA_COMPUTES
 
 FORMAT = "format"
 MEASURED = "measured"
@@ -48,12 +42,12 @@ def _computed(adapter, denoiser_format, path):
         FORMAT: denoiser_format,
         "vram_gb": list(COMPUTED_VRAM_GB),
         "ram_gb_min": adapter.ram_gb_min,
-        "gradient_checkpointing": ALL_BLOCKS,
+        "gradient_checkpointing": config.ALL_BLOCKS,
         "offloaded_blocks": 0,
         "text_encoder_on_cpu": True,
         "decode_on_cpu": True,
-        "compile": COMPILE_OFF,
-        "lora_compute": COMPUTE_MODEL,
+        "compile": config.COMPILE_OFF,
+        "lora_compute": config.COMPUTE_MODEL,
         MEASURED: {
             ESTIMATED: True,
             "card_gb": CARD_GB,
@@ -89,7 +83,7 @@ def _offloaded(adapter, preset, path, room):
         if freed >= missing:
             fitted = _heavier(preset, staged - freed, f"{preset['id']}-{count}-blocks-in-ram")
             ram = preset["ram_gb_min"] + math.ceil(freed / MIB_PER_GB)
-            return {**fitted, "offloaded_blocks": count, "compile": COMPILE_OFF, "ram_gb_min": ram}
+            return {**fitted, "offloaded_blocks": count, "compile": config.COMPILE_OFF, "ram_gb_min": ram}
     needed = math.ceil((missing - freed + room + DESKTOP_MIB) / MIB_PER_GB)
     raise Invalid(
         CARD_TOO_SMALL,

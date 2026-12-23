@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from src.plugin_api import User, get_current_active_user
 
-from . import captions, dataset_items, datasets, planning
+from . import base_models, captions, dataset_items, datasets
 from .errors import Conflict, TrainerError
 from .routes_common import answer, refusal, refused, wrap
 
@@ -10,7 +10,7 @@ router = APIRouter()
 
 def job_view(user, dataset_id):
     template = captions.template(datasets.get(user, dataset_id))
-    return {**captions.state(user, dataset_id), "template": template, "styles": planning.caption_styles()}
+    return {**captions.state(user, dataset_id), "template": template, "styles": base_models.caption_styles()}
 
 
 async def suggestion(user, item_id, style):

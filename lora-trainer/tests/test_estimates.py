@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from backend import cards, datasets, estimates, gpu_guard, monitor, runs
+from backend import cards, datasets, estimates, gpu_guard, paths, runs
 from backend.errors import Forbidden, Invalid
 from engine.families import get
 from engine.protocol import COUNT, EVENTS_FILE, PHASE, PROGRESS, SAMPLING, STARTED, TRAINING
@@ -42,7 +42,7 @@ def session(it_s=0.5, step=300, card=None, resumed=None, preparing=120, image=90
 
 def trained(settings, events, state=runs.SELECTING):
     run = walk(create(config=settings), state)
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True)
     lines = [json.dumps({**event, "ts": (BEGIN + timedelta(seconds=at)).isoformat()}) + "\n" for at, event in events]
     (folder / EVENTS_FILE).write_text("".join(lines), encoding="utf-8")

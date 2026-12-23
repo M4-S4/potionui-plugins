@@ -1,29 +1,20 @@
 import shutil
-from types import SimpleNamespace
 
-from . import disk, monitor, run_config, runs
+from . import disk, paths, run_config, runs
+from .engine_modules import checkpoint, run_files
 from .errors import Conflict
 
 BYTES = "bytes"
 NOT_FINAL = ("run_not_final", "Only a run that is done, failed or cancelled can be cleaned up.")
 
 
-def _engine():
-    if __name__.count(".") >= 2:
-        from ..engine import checkpoint, run_files
-    else:
-        from engine import checkpoint, run_files
-    return SimpleNamespace(checkpoint=checkpoint, run_files=run_files)
-
-
 def _targets(run):
-    engine = _engine()
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     kept = {folder / row["path"] for row in runs.checkpoints_of(run["id"]) if row["id"] == run["chosen_checkpoint_id"]}
-    checkpoints = folder / engine.checkpoint.CHECKPOINTS_DIR
-    found = [folder / engine.run_files.TEXT_CACHE, folder / engine.run_files.LATENT_CACHE, folder / run_config.INIT_FILE]
+    checkpoints = folder / checkpoint.CHECKPOINTS_DIR
+    found = [folder / run_files.TEXT_CACHE, folder / run_files.LATENT_CACHE, folder / run_config.INIT_FILE]
     for path in checkpoints.iterdir() if checkpoints.is_dir() else ():
-        found.append(path / engine.checkpoint.OPTIMIZER_FILE if path in kept else path)
+        found.append(path / checkpoint.OPTIMIZER_FILE if path in kept else path)
     return [path for path in found if path.exists()]
 
 

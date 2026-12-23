@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend import PLUGIN_ID, estimates, monitor, planning, runs
+from backend import PLUGIN_ID, base_models, estimates, monitor, paths, planning, runs
 from backend.api import router
 from backend.errors import Invalid
 from engine.checkpoint import LORA_FILE
@@ -104,7 +104,7 @@ def data(response):
 
 
 def write_events(run, events):
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True, exist_ok=True)
     writer = EventWriter(folder)
     return [writer.emit(kind, **fields) for kind, fields in events]
@@ -301,7 +301,7 @@ def test_the_events_of_a_run_come_filtered_with_the_offset_to_continue_from(site
         {"type": STARTED, "ts": written[0]["ts"], "resumed_step": 0, "device": "cuda:0"},
         {"type": ERROR, "ts": written[1]["ts"], "class": "data"},
     ]
-    assert page["offset"] == (monitor.folder(run["id"]) / EVENTS_FILE).stat().st_size
+    assert page["offset"] == (paths.run_folder(run["id"]) / EVENTS_FILE).stat().st_size
     assert data(site().get(f"{RUNS}/{run['id']}/events", params={"offset": page["offset"]})) == {
         "events": [], "offset": page["offset"],
     }
@@ -329,7 +329,7 @@ def test_paging_with_a_small_limit_gives_every_event_once(site):
 
 def test_an_unknown_event_type_is_dropped_and_does_not_use_up_the_limit(site):
     run = create()
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True)
     lines = [{"type": "mystery", "ts": "t0"}, {"type": RELEASED, "ts": "t1"}, {"type": RELEASED, "ts": "t2"}]
     (folder / EVENTS_FILE).write_text("".join(json.dumps(line) + "\n" for line in lines), encoding=ENCODING)
@@ -343,7 +343,7 @@ def test_an_unknown_event_type_is_dropped_and_does_not_use_up_the_limit(site):
 
 def test_an_events_file_that_cannot_be_read_is_a_conflict(site):
     run = create()
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True)
     (folder / EVENTS_FILE).write_text("not json\n", encoding=ENCODING)
 
@@ -386,11 +386,11 @@ OFFERED = {"family": "moss_image", "models": [{"model_id": "denoiser-1", "format
 def offers(monkeypatch):
     recorder = Recorder()
 
-    def base_models(user, request):
+    def offered(user, request):
         recorder(user.id, request)
         return OFFERED
 
-    monkeypatch.setattr(planning, "base_models", base_models)
+    monkeypatch.setattr(base_models, "offered", offered)
     return recorder
 
 
@@ -550,11 +550,11 @@ def test_a_free_sample_event_keeps_its_prompt(site):
     assert data(site().get(f"{RUNS}/{run['id']}/events"))["events"] == written
 
 
-def stopped_with(paths):
+def stopped_with(saved):
     run = at(runs.TRAINING)
     runs.absorb(run["id"], events_offset=0, step=20, checkpoints=[FIRST_CHECKPOINT, SECOND_CHECKPOINT])
-    for path in paths:
-        folder = monitor.folder(run["id"]) / path
+    for path in saved:
+        folder = paths.run_folder(run["id"]) / path
         folder.mkdir(parents=True)
         (folder / LORA_FILE).write_bytes(b"lora")
     return runs.transition(run["id"], runs.INTERRUPTED, interrupted_by=runs.USER)

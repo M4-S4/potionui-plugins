@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageFilter
 
-from backend import compat, preflight
+from backend import compat, image_checks, preflight
 from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine.config import Buckets
 
@@ -46,7 +46,7 @@ def dataset(tmp_path, sharp_file):
             path = tmp_path / f"{index:04d}.png"
             shutil.copy(sharp_file, path)
             caption = captions.get(index, "a woman in a park") if captions else "a woman in a park"
-            images.append(preflight.ImageInput(item_id=f"item-{index}", path=path, caption=caption))
+            images.append(image_checks.ImageInput(item_id=f"item-{index}", path=path, caption=caption))
         return images
 
     return build
@@ -66,7 +66,7 @@ def one_face_each(paths, min_score):
 
 
 def check(images, embed_images=distinct_vectors, detect_faces=one_face_each):
-    return preflight.check_images(images, CHARACTER, TRIGGER, BUCKETS, embed_images, detect_faces)
+    return image_checks.check_images(images, CHARACTER, TRIGGER, BUCKETS, embed_images, detect_faces)
 
 
 def codes(findings):
@@ -113,7 +113,7 @@ def test_a_recipe_that_is_not_about_a_face_does_not_look_for_faces(dataset, reci
         asked.append(paths)
         return [[] for _ in paths]
 
-    findings = preflight.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect)
+    findings = image_checks.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect)
 
     assert asked == []
     assert not {"no_face", "face_model_missing"} & set(codes(findings))
@@ -193,7 +193,7 @@ def test_an_image_at_nine_tenths_of_the_training_area_or_more_is_not_low_resolut
     noise((500, 450)).save(images[6].path)
     near = dataclasses.replace(BUCKETS, area=250000)
 
-    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
 
     assert "low_resolution" not in codes(findings)
 
@@ -203,7 +203,7 @@ def test_an_image_just_under_nine_tenths_of_the_training_area_is_low_resolution(
     noise((500, 449)).save(images[6].path)
     near = dataclasses.replace(BUCKETS, area=250000)
 
-    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
 
     assert only(findings, "low_resolution").item_id == "item-6"
 
@@ -213,7 +213,7 @@ def test_a_small_image_that_is_enlarged_says_so_instead_of_training_at_a_lower_r
     noise((SIDE, BUCKETS.step)).save(images[6].path)
     enlarged = dataclasses.replace(BUCKETS, upscale=True)
 
-    finding = only(preflight.check_images(images, CHARACTER, TRIGGER, enlarged, distinct_vectors, one_face_each), "low_resolution")
+    finding = only(image_checks.check_images(images, CHARACTER, TRIGGER, enlarged, distinct_vectors, one_face_each), "low_resolution")
 
     assert finding.severity == preflight.WARNING
     assert finding.message == (
@@ -275,7 +275,7 @@ def test_images_exactly_at_the_duplicate_threshold_are_reported(dataset):
         vectors[7] = vectors[2]
         return vectors
 
-    findings = preflight.check_images(images, recipe, TRIGGER, BUCKETS, embed, one_face_each)
+    findings = image_checks.check_images(images, recipe, TRIGGER, BUCKETS, embed, one_face_each)
 
     assert only(findings, "near_duplicates").item_id == "item-7"
 
@@ -284,7 +284,7 @@ def test_an_image_exactly_at_the_training_area_is_not_low_resolution(dataset):
     images = dataset()
     exact = dataclasses.replace(BUCKETS, area=SIDE * SIDE)
 
-    findings = preflight.check_images(images, CHARACTER, TRIGGER, exact, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, CHARACTER, TRIGGER, exact, distinct_vectors, one_face_each)
 
     assert "low_resolution" not in codes(findings)
 
@@ -292,9 +292,9 @@ def test_an_image_exactly_at_the_training_area_is_not_low_resolution(dataset):
 def test_an_image_exactly_at_the_blur_threshold_is_not_blurry(dataset, sharp_file):
     images = dataset()
     with Image.open(sharp_file) as picture:
-        recipe = dataclasses.replace(CHARACTER, blur_variance=preflight.sharpness(picture))
+        recipe = dataclasses.replace(CHARACTER, blur_variance=image_checks.sharpness(picture))
 
-    findings = preflight.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each)
 
     assert "blurry_image" not in codes(findings)
 
@@ -346,8 +346,8 @@ def test_a_blurry_image_gives_a_warning(dataset):
 
 
 def test_sharpness_does_not_depend_on_the_resolution_of_the_image():
-    small = preflight.sharpness(checkerboard(SIDE, 8))
-    large = preflight.sharpness(checkerboard(SIDE * 4, 32))
+    small = image_checks.sharpness(checkerboard(SIDE, 8))
+    large = image_checks.sharpness(checkerboard(SIDE * 4, 32))
 
     assert small > CHARACTER.blur_variance
     assert large == pytest.approx(small, rel=0.05)

@@ -1,11 +1,7 @@
 from . import access, cards, datasets, gpu_guard, history, presets
-from .errors import Forbidden, Invalid
+from .engine_modules import families
+from .errors import Invalid
 from .recipes import RECIPES
-
-if __name__.count(".") >= 2:
-    from ..engine import families
-else:
-    from engine import families
 
 SERVER = "server"
 REFERENCE = "reference"
@@ -80,8 +76,7 @@ def timing(adapter, preset_id, card) -> dict:
 
 
 def presets_for(user, dataset_id, family, preset_id) -> dict:
-    if not access.can_train(user):
-        raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
+    access.check_training(user)
     dataset = datasets.own(user, dataset_id)
     if family not in families.FAMILIES:
         raise Invalid("invalid_family", f"The model family must be one of {', '.join(families.FAMILIES)}.")

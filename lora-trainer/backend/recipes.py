@@ -1,9 +1,6 @@
 from dataclasses import dataclass, replace
 
-if __name__.count(".") >= 2:
-    from ..engine.config import ADAMW, CONSTANT
-else:
-    from engine.config import ADAMW, CONSTANT
+from .engine_modules import config
 
 SUBJECT = "subject"
 FACE = "face"
@@ -86,9 +83,9 @@ CHARACTER = Recipe(
     rank=16,
     alpha=16.0,
     learning_rate=1e-4,
-    optimizer=ADAMW,
+    optimizer=config.ADAMW,
     weight_decay=0.0,
-    scheduler=CONSTANT,
+    scheduler=config.CONSTANT,
     warmup_steps=0,
     max_steps=900,
     checkpoint_every=300,

@@ -1,3 +1,5 @@
+from . import database
+
 _COLUMNS = {
     "lora_trainer_datasets": """
         id TEXT PRIMARY KEY,
@@ -75,9 +77,7 @@ TABLE_NAMES = tuple(_COLUMNS)
 
 
 def create_tables() -> None:
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
+    with database.cursor() as cursor:
         for name, columns in _COLUMNS.items():
             cursor.execute(f"CREATE TABLE IF NOT EXISTS {name} ({columns})")
         for name, added in _ADDED.items():

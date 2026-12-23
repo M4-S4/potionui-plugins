@@ -9,15 +9,10 @@ from PIL import Image, ImageOps
 from src.plugin_api import generate_ulid
 
 from . import dataset_items, datasets, paths
+from .engine_modules import captions as caption_text
 from .errors import Conflict, TrainerError
 from .recipes import RECIPES
 
-if __name__.count(".") >= 2:
-    from ..engine import captions as caption_text
-else:
-    from engine import captions as caption_text
-
-TMP_DIR = "tmp"
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 JPEG_QUALITY = 90
 SIDE_STEP = 0.8
@@ -116,7 +111,7 @@ def _local(user, ref, storage):
 def _copy(user, ref):
     from src.plugin_api import media
 
-    folder = (paths.roots().datasets.parent / TMP_DIR).resolve()
+    folder = paths.roots().tmp.resolve()
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / generate_ulid()
     try:

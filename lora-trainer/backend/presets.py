@@ -1,4 +1,4 @@
-from . import run_config
+from . import extra_loras, run_options
 
 RECOMMENDED = "recommended"
 QUICK = "quick"
@@ -8,19 +8,19 @@ QUICK_SAMPLES = "fast"
 
 
 def _quick(options, qualities):
-    quality = QUICK_SAMPLES if QUICK_SAMPLES in qualities else options[run_config.SAMPLE_QUALITY]
+    quality = QUICK_SAMPLES if QUICK_SAMPLES in qualities else options[run_options.SAMPLE_QUALITY]
     return {
-        run_config.MAX_STEPS: round(options[run_config.MAX_STEPS] * QUICK_SHARE, -2),
-        run_config.SAMPLE_QUALITY: quality,
-        run_config.SAMPLES_AT_START: False,
+        run_options.MAX_STEPS: round(options[run_options.MAX_STEPS] * QUICK_SHARE, -2),
+        run_options.SAMPLE_QUALITY: quality,
+        run_options.SAMPLES_AT_START: False,
     }
 
 
 def offered(recipe, adapter, dataset) -> list:
-    options = run_config.settle(recipe, adapter, dataset, None)
+    options = run_options.settle(recipe, adapter, dataset, None)
     changes = {
-        QUICK: _quick(options, run_config.profiles(adapter)),
+        QUICK: _quick(options, extra_loras.profiles(adapter)),
         RECOMMENDED: {},
-        TRIGGER_ONLY: {run_config.PRESERVATION: 1.0, run_config.PRESERVATION_EVERY: 1},
+        TRIGGER_ONLY: {run_options.PRESERVATION: 1.0, run_options.PRESERVATION_EVERY: 1},
     }
     return [{"id": name, "options": {**options, **changed}} for name, changed in changes.items()]

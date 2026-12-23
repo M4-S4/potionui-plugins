@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from backend import dataset_items, dataset_versions, datasets, paths, run_config, runs
+from backend import dataset_items, dataset_versions, datasets, extra_loras, paths, run_config, run_options, runs
 from backend.errors import Invalid
 from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
@@ -34,7 +34,7 @@ def no_speed_lora(catalogue):  # noqa: F811
 
 
 def settle(raw, recipe=CHARACTER):
-    return run_config.settle(recipe, get("moss_image"), DATASET, raw)
+    return run_options.settle(recipe, get("moss_image"), DATASET, raw)
 
 
 def refusal(raw):
@@ -106,7 +106,7 @@ def test_the_recipes_that_were_not_measured_keep_the_longer_and_weaker_training(
 
 def test_a_character_on_klein_trains_for_the_steps_its_own_trial_kept_and_the_other_recipes_do_not_change():
     klein = get("flux2_klein")
-    steps = [run_config.settle(recipe, klein, DATASET, raw)["max_steps"] for recipe, raw in ((CHARACTER, {}), (CHARACTER, {"max_steps": 600}), (STYLE, {}))]
+    steps = [run_options.settle(recipe, klein, DATASET, raw)["max_steps"] for recipe, raw in ((CHARACTER, {}), (CHARACTER, {"max_steps": 600}), (STYLE, {}))]
 
     assert steps == [1200, 600, 1800]
 
@@ -119,7 +119,7 @@ def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chos
 def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
     adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, recipe_settings={}, lora_kinds=LORA_KINDS)
 
-    assert run_config.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
+    assert run_options.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 
 
 def test_the_default_intervals_are_capped_to_a_short_run():
@@ -464,7 +464,7 @@ def test_the_composed_config_enlarges_small_images_only_when_the_option_asks_for
 def test_new_periods_replace_the_stored_ones_and_leave_the_rest_of_the_config_alone():
     config = compose({"max_steps": 600})
 
-    changed = run_config.with_periods(config, {"checkpoint_every": 100, "sample_every": 0})
+    changed = run_options.with_periods(config, {"checkpoint_every": 100, "sample_every": 0})
 
     assert (changed["checkpoints"]["every_steps"], changed["samples"]["every_steps"]) == (100, 0)
     assert {key: value for key, value in changed.items() if key not in ("checkpoints", "samples")} == {
@@ -478,7 +478,7 @@ def test_new_periods_replace_the_stored_ones_and_leave_the_rest_of_the_config_al
 def test_a_period_left_out_keeps_its_stored_value():
     config = compose({"max_steps": 600, "checkpoint_every": 200, "sample_every": 150})
 
-    changed = run_config.with_periods(config, {"sample_every": 50})
+    changed = run_options.with_periods(config, {"sample_every": 50})
 
     assert (changed["checkpoints"]["every_steps"], changed["samples"]["every_steps"]) == (200, 50)
 
@@ -487,7 +487,7 @@ def test_a_period_left_out_keeps_its_stored_value():
     ("checkpoint_every", 600), ("checkpoint_every", 1), ("sample_every", 0), ("sample_every", 600),
 ])
 def test_a_period_inside_the_bounds_of_the_run_is_kept(name, value):
-    assert run_config.with_periods(compose({"max_steps": 600}), {name: value})[
+    assert run_options.with_periods(compose({"max_steps": 600}), {name: value})[
         "checkpoints" if name == "checkpoint_every" else "samples"
     ]["every_steps"] == value
 
@@ -498,7 +498,7 @@ def test_a_period_inside_the_bounds_of_the_run_is_kept(name, value):
 ])
 def test_a_period_outside_the_bounds_of_the_run_or_not_a_whole_number_is_refused_and_named(name, value):
     with pytest.raises(Invalid) as caught:
-        run_config.with_periods(compose({"max_steps": 600}), {name: value})
+        run_options.with_periods(compose({"max_steps": 600}), {name: value})
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", (name,))
 
@@ -507,7 +507,7 @@ def test_a_period_outside_the_bounds_of_the_run_or_not_a_whole_number_is_refused
 def test_a_learning_rate_inside_the_bounds_replaces_the_stored_one(value):
     config = compose()
 
-    changed = run_config.with_learning_rate(config, value)
+    changed = run_options.with_learning_rate(config, value)
 
     assert changed["optimizer"] == {**config["optimizer"], "lr": float(value)}
     assert {key: item for key, item in changed.items() if key != "optimizer"} == {
@@ -518,19 +518,19 @@ def test_a_learning_rate_inside_the_bounds_replaces_the_stored_one(value):
 @pytest.mark.parametrize("value", [0, 1e-7, 0.011, True, "0.001", None])
 def test_a_learning_rate_outside_the_bounds_or_not_a_number_is_refused(value):
     with pytest.raises(Invalid) as caught:
-        run_config.with_learning_rate(compose(), value)
+        run_options.with_learning_rate(compose(), value)
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", ("learning_rate",))
 
 
 def test_a_sample_prompt_of_one_line_is_kept():
-    assert run_config.sample_prompt(PROMPT) == PROMPT
+    assert run_options.sample_prompt(PROMPT) == PROMPT
 
 
 @pytest.mark.parametrize("value", ["", "   ", "two\nlines", "x" * 501, 3, None, [PROMPT]])
 def test_a_sample_prompt_that_is_blank_too_long_on_several_lines_or_not_text_is_refused(value):
     with pytest.raises(Invalid) as caught:
-        run_config.sample_prompt(value)
+        run_options.sample_prompt(value)
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", ("prompt",))
 
@@ -540,13 +540,13 @@ TURBO = get("moss_image").sample_profiles["turbo"]["speed_lora"]["sha256"]
 
 def test_a_speed_lora_profile_is_offered_only_while_its_file_is_on_the_server_as_a_lora(catalogue):  # noqa: F811
     adapter = get("moss_image")
-    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    assert run_options.choices(adapter)["sample_quality"] == ["faithful", "fast"]
     catalogue.add("not-a-lora", "diffusion_model", TURBO)
-    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    assert run_options.choices(adapter)["sample_quality"] == ["faithful", "fast"]
     catalogue.models["not-a-lora"]["path"] = None
     catalogue.add("turbo", "lora", TURBO)
-    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast", "turbo"]
-    assert list(run_config.profiles(adapter)) == ["faithful", "fast", "turbo"]
+    assert run_options.choices(adapter)["sample_quality"] == ["faithful", "fast", "turbo"]
+    assert list(extra_loras.profiles(adapter)) == ["faithful", "fast", "turbo"]
 
 
 def test_a_speed_lora_profile_composes_samples_with_its_steps_and_the_file_it_found(catalogue):  # noqa: F811

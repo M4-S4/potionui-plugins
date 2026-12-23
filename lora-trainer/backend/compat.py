@@ -3,12 +3,9 @@ from types import SimpleNamespace
 from typing import Any, Optional, Tuple
 
 from . import settings
+from .engine_modules import core_versions
 
-if __name__.count(".") >= 2:
-    from ..engine.core_versions import VALIDATED_CORE_VERSIONS
-else:
-    from engine.core_versions import VALIDATED_CORE_VERSIONS
-
+VALIDATED_CORE_VERSIONS = core_versions.VALIDATED_CORE_VERSIONS
 ALL_FAMILIES = tuple(VALIDATED_CORE_VERSIONS)
 SWITCH_HINT = "An administrator can allow it with the plugin setting for unvalidated core versions."
 
