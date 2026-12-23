@@ -15,6 +15,7 @@ QUANTISATION_DESCRIPTOR = "comfy_quant"
 DENOISER = "diffusion model"
 TEXT_ENCODER = "text encoder"
 AUTOENCODER = "autoencoder"
+VISION_PART = "visual."
 
 
 def _projection(name, tensors, key, refuse):
@@ -50,6 +51,14 @@ def wrong_text_encoder(path, family, needed, role=None):
         "weights", f"{name} is not the {family} text encoder; {family} training needs the {needed} text encoder file",
         {"file": name, "role": role},
     )
+
+
+def require_vision_part(path, family, needed):
+    def refuse(name, reason):
+        return EngineError("weights", f"{name} {reason}; {family} training needs the {needed} text encoder file", {"file": name})
+
+    if not any(VISION_PART in key for key in headers.read_header(path, refuse)):
+        raise wrong_text_encoder(path, family, needed)
 
 
 def load_text_encoder(path, variant, role, width, family, needed):

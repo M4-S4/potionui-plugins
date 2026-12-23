@@ -16,7 +16,6 @@ TEXT_ENCODER_VARIANT = "flux3"
 TEXT_ENCODER_ROLE = "flux3_qwen3vl"
 TEXT_ENCODER_FILE = "Qwen3-VL-4B"
 TEXT_WIDTH = 2560
-VISION_PART = "visual."
 AUTOENCODER_TYPE = "flux2_ae"
 LATENT_CHANNELS = 32
 
@@ -55,13 +54,8 @@ def load_denoiser(path):
     return flow_io.load_denoiser(path)
 
 
-def _refuse_text_encoder(name, reason):
-    return EngineError("weights", f"{name} {reason}; {FAMILY} training needs the {TEXT_ENCODER_FILE} text encoder file", {"file": name})
-
-
 def load_text_encoder(path):
-    if not any(VISION_PART in key for key in headers.read_header(path, _refuse_text_encoder)):
-        raise flow_io.wrong_text_encoder(path, FAMILY, TEXT_ENCODER_FILE)
+    flow_io.require_vision_part(path, FAMILY, TEXT_ENCODER_FILE)
     return flow_io.load_text_encoder(path, TEXT_ENCODER_VARIANT, TEXT_ENCODER_ROLE, TEXT_WIDTH, FAMILY, TEXT_ENCODER_FILE)
 
 

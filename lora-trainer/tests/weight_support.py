@@ -289,3 +289,31 @@ def krea2_entries(dtype="BF16", descriptor=True, prefix=""):
 
 def krea2_file(path, **options):
     return write_header_file(path, krea2_entries(**options))
+
+
+IDEOGRAM_DIM, IDEOGRAM_FFN, IDEOGRAM_DEPTH = 8, 12, 3
+
+
+def ideogram_entries(dtype="BF16", descriptor=True, prefix="", older=False, split=False):
+    dim, ffn = IDEOGRAM_DIM, IDEOGRAM_FFN
+    attention = {f"attention.{name}": [dim, dim] for name in ("to_q", "to_k", "to_v")} if split else {"attention.qkv": [3 * dim, dim]}
+    projections = {
+        **attention, "attention.o": [dim, dim], "feed_forward.w1": [ffn, dim], "feed_forward.w2": [dim, ffn], "feed_forward.w3": [ffn, dim],
+    }
+    entries = {
+        f"{prefix}embed_image_indicator.weight": ("BF16", [2, dim]),
+        f"{prefix}llm_cond_proj.weight": ("BF16", [dim, 52]),
+        **({} if older else {f"{prefix}ref_latent_proj.weight": ("BF16", [dim, 512])}),
+    }
+    for index in range(IDEOGRAM_DEPTH):
+        entries[f"{prefix}layers.{index}.adaln_modulation.weight"] = ("BF16", [4 * dim, 4])
+        for name, shape in projections.items():
+            key = f"{prefix}layers.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def ideogram_file(path, **options):
+    return write_header_file(path, ideogram_entries(**options))

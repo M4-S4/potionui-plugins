@@ -51,7 +51,7 @@ class BlockChain:
 def load_test_recipe(preset_id, preset_name, **settings):
     def form(denoiser, text_encoder, vae, lora):
         return {
-            **LOAD_TEST_SETTINGS, **settings,
+            **{name: value for name, value in {**LOAD_TEST_SETTINGS, **settings}.items() if value is not None},
             "diffusion_model": MODEL_REF.format(denoiser),
             "text_encoder": MODEL_REF.format(text_encoder),
             "vae": MODEL_REF.format(vae),
@@ -188,6 +188,9 @@ class FlowAdapter(FamilyAdapter):
     def target(self, latents, noise):
         return noise - latents
 
+    def schedule(self, steps, shift, shape):
+        return time_shift(torch.linspace(1.0, 0.0, steps + 1, dtype=TRAJECTORY_DTYPE), shift)
+
     def forward(self, module, x, sigma, cond):
         return module(x, sigma, cond.context, attention_mask=cond.mask)
 
@@ -202,7 +205,7 @@ class FlowAdapter(FamilyAdapter):
 
         with torch.no_grad():
             noise = torch.randn(shape, generator=torch.Generator().manual_seed(seed)).to(device, dtype)
-            sigmas = time_shift(torch.linspace(1.0, 0.0, steps + 1, dtype=TRAJECTORY_DTYPE), shift).to(device)
+            sigmas = self.schedule(steps, shift, shape).to(device)
             x = (sigmas[0] * noise).to(TRAJECTORY_DTYPE)
             ones = x.new_ones(shape[0])
             for sigma, sigma_next in zip(sigmas[:-1], sigmas[1:]):
