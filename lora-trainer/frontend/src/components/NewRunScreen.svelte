@@ -6,13 +6,13 @@
 	import PresetCards from './PresetCards.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import RunSummary from './RunSummary.svelte';
-	import { NO_OFFER, listModelFiles, offerModels, preselected } from '../lib/baseModels.js';
+	import { NO_OFFER, listModelFiles, offerModels, withCompanions } from '../lib/baseModels.js';
 	import { fail, localStore } from '../lib/browser.js';
 	import { createRun, findPresets, getLibraryItem, listSources, runPreflight } from '../lib/client.js';
 	import { readTiming } from '../lib/estimate.js';
 	import { createItemEditor } from '../lib/itemEditor.js';
 	import { createThumbnails } from '../lib/media.js';
-	import { BASE_MODEL, COMPANIONS, MODEL_ROLES, groupFindings, planOf } from '../lib/preflight.js';
+	import { BASE_MODEL, MODEL_ROLES, groupFindings, planOf } from '../lib/preflight.js';
 	import { RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from '../lib/presets.js';
 	import { checkRecord, checked, isStale, launchBody, launchReady, refusedFindings, restoreCheck, savedChecks, startOf, verdictOf } from '../lib/runCheck.js';
 	import { optionsOf } from '../lib/runForm.js';
@@ -82,7 +82,8 @@
 		sources = startable.data ?? [];
 		files = listed.data;
 		await offerFor(null);
-		chooseCompanions();
+		loadError = offer.refusal;
+		if (loadError) return;
 		await restore();
 		const usable = baseChoices.filter((choice) => !choice.reason);
 		if (!chosenBase && usable.length === 1) chosen[BASE_MODEL.role] = usable[0].id;
@@ -99,12 +100,9 @@
 
 	async function offerFor(family) {
 		const offered = await offerModels(api, files, family);
-		if (offered.refusal) refusal = offered.refusal;
+		if (offered.refusal || refusal === offer.refusal) refusal = offered.refusal;
 		offer = offered;
-	}
-
-	function chooseCompanions() {
-		for (const { role } of COMPANIONS) chosen[role] = preselected(offer.files[role]);
+		Object.assign(chosen, withCompanions(chosen, offer.files));
 	}
 
 	function forgetCheck() {
@@ -116,7 +114,7 @@
 		const moved = model.family && model.family !== offer.family;
 		if (moved) {
 			await offerFor(model.family);
-			chooseCompanions();
+			Object.assign(chosen, withCompanions({}, offer.files));
 			forgetCheck();
 		}
 		const result = await findPresets(api, datasetId, { family: model.family ?? offer.family, memory_preset: model.preset });

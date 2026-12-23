@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceLabel, companionChoices, companionNote, familyLabel, listModelFiles, offerModels, preselected, qualityNote, readBaseModels } from './baseModels.js';
+import { choiceLabel, companionChoices, companionNote, familyLabel, listModelFiles, offerModels, preselected, qualityNote, readBaseModels, withCompanions } from './baseModels.js';
 
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
@@ -238,4 +238,12 @@ test('a refused comparison offers no base model, keeps the companions of the lib
 
 	assert.equal(offer.refusal, 'Unreadable');
 	assert.deepEqual([offer.files.denoiser, offer.files.vae.map(({ id }) => id)], [[], ['v1']]);
+});
+
+test('an empty companion takes the recommended file, a chosen one stays, and a list without a recommended file leaves it empty', () => {
+	const files = { text_encoder: [{ id: 't1', recommended: false }, { id: 't2', recommended: true }], vae: [{ id: 'v1', recommended: true }] };
+
+	assert.deepEqual(withCompanions({ text_encoder: '', vae: '' }, files), { text_encoder: 't2', vae: 'v1' });
+	assert.deepEqual(withCompanions({ text_encoder: 't1', vae: '' }, files), { text_encoder: 't1', vae: 'v1' });
+	assert.deepEqual(withCompanions({}, { text_encoder: [{ id: 't1', recommended: false }], vae: [] }), { text_encoder: '', vae: '' });
 });

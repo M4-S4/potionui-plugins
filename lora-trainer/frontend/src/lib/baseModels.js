@@ -117,6 +117,10 @@ export function preselected(choices) {
 	return choices.find((choice) => choice.recommended)?.id ?? '';
 }
 
+export function withCompanions(chosen, files) {
+	return Object.fromEntries(COMPANIONS.map(({ role }) => [role, chosen[role] || preselected(files[role])]));
+}
+
 export function companionNote(chosenId, choices, companion) {
 	if (!companion.files.length) return '';
 	const files = companion.files.join(' or ');
