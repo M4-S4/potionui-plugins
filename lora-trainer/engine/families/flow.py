@@ -89,6 +89,7 @@ class FlowAdapter(FamilyAdapter):
     architecture: str
     block_lists: tuple
     settings = "params"
+    channels = "in_channels"
 
     @property
     def io(self):
@@ -145,7 +146,7 @@ class FlowAdapter(FamilyAdapter):
 
     def latent_shape(self, module, batch, height, width):
         factor = self.footprint.latent_factor
-        return (batch, getattr(module, self.settings).in_channels, height // factor, width // factor)
+        return (batch, getattr(getattr(module, self.settings), self.channels), height // factor, width // factor)
 
     def _module_paths(self, module):
         return self._paths(
@@ -157,8 +158,8 @@ class FlowAdapter(FamilyAdapter):
             blocks = _submodule(module, name)
             if not isinstance(blocks, nn.ModuleList) or not len(blocks):
                 raise _contract_error(f"has no non-empty block list {name!r}", {"attribute": name})
-        if not hasattr(getattr(module, self.settings, None), "in_channels"):
-            attribute = f"{self.settings}.in_channels"
+        if not hasattr(getattr(module, self.settings, None), self.channels):
+            attribute = f"{self.settings}.{self.channels}"
             raise _contract_error(f"has no setting {attribute!r}", {"attribute": attribute})
         for parent, name in self._module_paths(module):
             if not isinstance(getattr(module.get_submodule(parent), name, None), nn.Module):

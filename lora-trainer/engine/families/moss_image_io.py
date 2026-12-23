@@ -205,7 +205,7 @@ def encode_captions(encoder, texts):
         rows.append((row, valid))
     length = max(row.shape[0] for row, _ in rows)
     first = rows[0][0]
-    context = torch.zeros((len(rows), length, first.shape[-1]), dtype=first.dtype, device=first.device)
+    context = torch.zeros((len(rows), length, *first.shape[1:]), dtype=first.dtype, device=first.device)
     mask = torch.zeros((len(rows), length), dtype=torch.bool, device=first.device)
     for index, (row, valid) in enumerate(rows):
         context[index, : row.shape[0]] = row

@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-DTYPE_BYTES = {"BF16": 2, "F32": 4, "I8": 1, "U8": 1}
+DTYPE_BYTES = {"BF16": 2, "F32": 4, "I8": 1, "U8": 1, "F8_E4M3": 1}
 DIM, FFN, DEPTH = 8, 12, 2
 PUBLISHED = {"dim": 3072, "ffn_dim": 8192, "depth": 42}
 SIGNATURE = "shared_block_modulation.weight"
@@ -261,3 +261,31 @@ def qwen_image21_entries(dtype="BF16", descriptor=True, prefix="", split=False):
 
 def qwen_image21_file(path, **options):
     return write_header_file(path, qwen_image21_entries(**options))
+
+
+KREA2_DIM, KREA2_KV, KREA2_FFN, KREA2_DEPTH = 8, 2, 12, 3
+
+
+def krea2_entries(dtype="BF16", descriptor=True, prefix=""):
+    dim, kv, ffn = KREA2_DIM, KREA2_KV, KREA2_FFN
+    projections = {
+        "attn.wq": [dim, dim], "attn.wk": [kv, dim], "attn.wv": [kv, dim], "attn.gate": [dim, dim], "attn.wo": [dim, dim],
+        "mlp.gate": [ffn, dim], "mlp.up": [ffn, dim], "mlp.down": [dim, ffn],
+    }
+    entries = {
+        f"{prefix}first.weight": ("F32", [dim, 64]),
+        f"{prefix}txtmlp.1.weight": ("F32", [dim, 4]),
+        f"{prefix}txtfusion.projector.weight": ("BF16", [1, 12]),
+        f"{prefix}txtfusion.refiner_blocks.0.attn.wq.weight": ("BF16", [4, 4]),
+    }
+    for index in range(KREA2_DEPTH):
+        for name, shape in projections.items():
+            key = f"{prefix}blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def krea2_file(path, **options):
+    return write_header_file(path, krea2_entries(**options))
