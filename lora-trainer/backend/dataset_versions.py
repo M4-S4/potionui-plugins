@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -78,19 +79,22 @@ def _largest(found):
     return max(found, key=lambda face: face["width"] * face["height"], default=None)
 
 
-def _add_faces(entries, staging, recipe):
-    from src.plugin_api import media
-
-    images = [staging / entry["file"] for entry in entries]
-    try:
-        found = media.detect_faces(images, min_score=recipe.face_min_score)
-    except FileNotFoundError:
-        return
-    for entry, path, faces in zip(entries, images, found):
+def add_faces(entries, folder, detect):
+    images = [folder / entry["file"] for entry in entries]
+    for entry, path, faces in zip(entries, images, detect(images)):
         largest = _largest(faces)
         box = None if largest is None else _box(largest, path)
         if box is not None:
             entry[FACE] = box
+
+
+def _find_faces(entries, staging, recipe):
+    from src.plugin_api import media
+
+    try:
+        add_faces(entries, staging, partial(media.detect_faces, min_score=recipe.face_min_score))
+    except FileNotFoundError:
+        return
 
 
 def _variants(entry):
@@ -186,7 +190,7 @@ def freeze(user, dataset_id, style=dataset_items.PROSE):
     try:
         entries = [{**entry, "caption": dataset_items.caption_for(entry["item"], style)} for entry in _copy(user, items, staging)]
         if RECIPES[dataset["recipe"]].likeness == FACE_LIKENESS:
-            _add_faces(entries, staging, RECIPES[dataset["recipe"]])
+            _find_faces(entries, staging, RECIPES[dataset["recipe"]])
         fingerprint = _fingerprint(dataset, entries, style)
         existing = _existing(dataset_id, fingerprint)
         if existing is not None:
