@@ -6,6 +6,7 @@ from pathlib import Path
 HEADER_SIZE_BYTES = 8
 METADATA_KEY = "__metadata__"
 NOT_SAFETENSORS = "is not a safetensors file"
+MATRIX_DIMENSIONS = 2
 
 
 def read_header(path, refuse):
@@ -49,3 +50,23 @@ def strip_prefix(tensors, prefixes, exclusive=None):
         best = max(counts, key=counts.get)
         prefix = best if counts[best] else ""
     return {key[len(prefix):]: entry for key, entry in tensors.items() if key.startswith(prefix)}
+
+
+def count_blocks(name, tensors, prefix, kind, refuse):
+    indices = {int(index) for key in tensors if key.startswith(prefix) and (index := key[len(prefix):].split(".", 1)[0]).isdigit()}
+    if not indices:
+        raise refuse(name, f"has no {kind} block")
+    missing = sorted(set(range(max(indices) + 1)) - indices)
+    if missing:
+        raise refuse(name, f"misses {kind} block {missing[0]} of its {max(indices) + 1}")
+    return max(indices) + 1
+
+
+def matrix(name, tensors, key, refuse):
+    entry = tensors.get(f"{key}.weight")
+    if entry is None:
+        raise refuse(name, f"misses the weight of {key}")
+    shape = entry.get("shape")
+    if not isinstance(shape, list) or len(shape) != MATRIX_DIMENSIONS or not all(type(size) is int and size > 0 for size in shape):
+        raise refuse(name, f"stores {key} with the shape {shape}, not a matrix")
+    return entry["dtype"], (shape[1], shape[0])

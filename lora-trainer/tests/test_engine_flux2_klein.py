@@ -3,7 +3,7 @@ import pytest
 from engine.config import BF16
 from engine.errors import EngineError
 from engine.families import FAMILIES, adapter_for, get
-from engine.families.flux2_klein import BlockChain
+from engine.families.flow import BlockChain
 
 from .test_engine_config import load_edited
 from .weight_support import KLEIN_DOUBLES, KLEIN_HIDDEN, KLEIN_MLP, KLEIN_SINGLES, klein_entries, klein_file, moss_file, write_header_file

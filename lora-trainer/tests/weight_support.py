@@ -152,3 +152,32 @@ def klein_entries(doubles=KLEIN_DOUBLES, singles=KLEIN_SINGLES, dtype="BF16", pr
 
 def klein_file(path, **options):
     return write_header_file(path, klein_entries(**options))
+
+
+Z_IMAGE_DIM, Z_IMAGE_FFN, Z_IMAGE_REFINERS, Z_IMAGE_DEPTH = 3840, 10240, 2, 3
+
+
+def z_image_entries(dim=Z_IMAGE_DIM, ffn=Z_IMAGE_FFN, depth=Z_IMAGE_DEPTH, dtype="BF16", refiner_dtype="BF16", descriptor=True, prefix=""):
+    projections = {
+        "attention.qkv": [3 * dim, dim], "attention.out": [dim, dim], "feed_forward.w1": [ffn, dim], "feed_forward.w2": [dim, ffn],
+        "feed_forward.w3": [ffn, dim],
+    }
+    entries = {
+        f"{prefix}cap_embedder.1.weight": ("BF16", [dim, 2560]),
+        f"{prefix}x_embedder.weight": ("BF16", [dim, 64]),
+        f"{prefix}cap_pad_token": ("BF16", [1, dim]),
+    }
+    for blocks, count, stored in (
+        ("noise_refiner", Z_IMAGE_REFINERS, refiner_dtype), ("context_refiner", Z_IMAGE_REFINERS, refiner_dtype), ("layers", depth, dtype),
+    ):
+        for index in range(count):
+            for name, shape in projections.items():
+                key = f"{prefix}{blocks}.{index}.{name}"
+                entries[f"{key}.weight"] = (stored, shape)
+                if stored == "I8" and descriptor:
+                    entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def z_image_file(path, **options):
+    return write_header_file(path, z_image_entries(**options))

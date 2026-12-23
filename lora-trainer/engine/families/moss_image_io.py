@@ -117,7 +117,7 @@ def layout(path):
     return FORMATS[dtypes.pop()], widths
 
 
-def _attribute(owner, attribute, component):
+def attribute(owner, attribute, component):
     if not hasattr(owner, attribute):
         raise EngineError(
             "core_contract",
@@ -127,7 +127,7 @@ def _attribute(owner, attribute, component):
     return getattr(owner, attribute)
 
 
-def _load(path, kind):
+def load(path, kind):
     from src.plugin_api.native import load_native_component
 
     return load_native_component(path, kind)
@@ -135,15 +135,15 @@ def _load(path, kind):
 
 def load_denoiser(path):
     accepts(path)
-    module = _attribute(_load(path, "diffusion_model"), "module", DENOISER)
-    _attribute(module, "compute_dtype", DENOISER)
+    module = attribute(load(path, "diffusion_model"), "module", DENOISER)
+    attribute(module, "compute_dtype", DENOISER)
     return module
 
 
 def load_text_encoder(path):
-    encoder = _attribute(_load(path, "text_encoder"), "module", TEXT_ENCODER)
-    _attribute(encoder, "encode", TEXT_ENCODER)
-    role = _attribute(encoder, "role", TEXT_ENCODER)
+    encoder = attribute(load(path, "text_encoder"), "module", TEXT_ENCODER)
+    attribute(encoder, "encode", TEXT_ENCODER)
+    role = attribute(encoder, "role", TEXT_ENCODER)
     if role != TEXT_ENCODER_ROLE:
         name = Path(path).name
         raise EngineError(
@@ -155,12 +155,12 @@ def load_text_encoder(path):
 
 
 def load_vae(path):
-    loaded = _load(path, "vae")
-    module = _attribute(loaded, "module", AUTOENCODER)
-    _attribute(loaded, "compute_dtype", AUTOENCODER)
-    _attribute(module, "encode", AUTOENCODER)
-    _attribute(module, "decode", AUTOENCODER)
-    kind = _attribute(module, "vae_type", AUTOENCODER)
+    loaded = load(path, "vae")
+    module = attribute(loaded, "module", AUTOENCODER)
+    attribute(loaded, "compute_dtype", AUTOENCODER)
+    attribute(module, "encode", AUTOENCODER)
+    attribute(module, "decode", AUTOENCODER)
+    kind = attribute(module, "vae_type", AUTOENCODER)
     if kind != AUTOENCODER_TYPE:
         name = Path(path).name
         raise EngineError(
@@ -180,7 +180,7 @@ def widen(vae):
 
 
 def move(component, device):
-    placed = component if hasattr(component, "to") else _attribute(component, "module", AUTOENCODER)
+    placed = component if hasattr(component, "to") else attribute(component, "module", AUTOENCODER)
     placed.to(device)
     return component
 
