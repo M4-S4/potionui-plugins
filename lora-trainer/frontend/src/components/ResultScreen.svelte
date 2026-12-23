@@ -1,6 +1,7 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
+	import ExtendPanel from './ExtendPanel.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
@@ -10,6 +11,7 @@
 	import TestPreview from './TestPreview.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
 	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
+	import { addedStepsFailed } from '../lib/extend.js';
 	import { toast } from '../lib/host.js';
 	import { sampleProfileNote } from '../lib/format.js';
 	import { createSampleImages } from '../lib/media.js';
@@ -177,6 +179,10 @@
 			<LoadFailure text={pollError} onRetry={poller.poll} />
 		{/if}
 
+		{#if addedStepsFailed(data)}
+			<Notice tone="danger" text={addedStepsFailed(data)} />
+		{/if}
+
 		{#if rows.length}
 			<div class="lt-sticky flex flex-col gap-2 rounded-lg border border-line-strong bg-surface-1 p-3">
 				<div class="flex flex-wrap items-start gap-3">
@@ -324,6 +330,10 @@
 					<p class="text-sm text-fg">{line}</p>
 				{/each}
 			</section>
+		{/if}
+
+		{#if actions.export}
+			<ExtendPanel {api} run={data} onQueued={onRun} />
 		{/if}
 
 		<SlowImages {api} {runId} step={data.step} {onOpenDataset} />

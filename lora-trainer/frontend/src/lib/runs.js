@@ -112,6 +112,12 @@ export function runActions(run) {
 	};
 }
 
+export function cancelMessage(run) {
+	return run?.finished_step && run.state !== SELECTING
+		? 'Cancel the added steps? The checkpoints of this run stay, and you can still choose and export one.'
+		: 'Cancel this run? A cancelled run cannot be resumed.';
+}
+
 export function hasResult(run) {
 	return RESULT.includes(run?.state);
 }

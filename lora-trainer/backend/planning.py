@@ -88,6 +88,14 @@ def _image_findings(user, dataset, recipe, buckets, style):
             return checks.check_images(images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces)
 
 
+def _space_findings(user, free_bytes, needed_bytes):
+    return [
+        *checks.check_disk(free_bytes, needed_bytes),
+        *checks.check_quota(disk.used_bytes(paths.roots().runs.parent), needed_bytes, settings.disk_quota_gb()),
+        *limits.findings(user.id, needed_bytes),
+    ]
+
+
 def _plan(user, app, dataset_id, request):
     if not access.can_train(user):
         raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
@@ -121,10 +129,28 @@ def _plan(user, app, dataset_id, request):
     items = engine.data.read_dataset(config.dataset, config.buckets)
     plan.estimate = disk.estimate_run_bytes(config, items, layout.targets, adapter.footprint)
     plan.free_bytes = disk.free_bytes(paths.roots().runs)
-    findings.extend(checks.check_disk(plan.free_bytes, plan.estimate.total))
-    findings.extend(checks.check_quota(disk.used_bytes(paths.roots().runs.parent), plan.estimate.total, settings.disk_quota_gb()))
-    findings.extend(limits.findings(user.id, plan.estimate.total))
+    findings.extend(_space_findings(user, plan.free_bytes, plan.estimate.total))
     return plan
+
+
+def extension_findings(user, app, run, steps) -> list:
+    engine = _engine()
+    adapter = engine.families.get(run["config"][FAMILY])
+    full = run_config.located({**run, "config": run_config.with_max_steps(run["config"], steps)})
+    layouts = []
+    findings = [
+        *checks.check_core(compat.core_version(app), settings.force_unvalidated_core()),
+        *checks.check_family(adapter.family, compat.training_status(app)),
+        *checks.check_gpu(gpu_guard.free_mib()),
+        *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), Path(full["weights"][weights.DENOISER]["path"])),
+    ]
+    if not checks.summarize(findings).can_launch:
+        return findings
+    with _scratch() as folder:
+        config = run_config.parse(full, folder)
+    items = engine.data.read_dataset(config.dataset, config.buckets)
+    needed = disk.estimate_run_bytes(config, items, layouts[0].targets, adapter.footprint).total
+    return [*findings, *_space_findings(user, disk.free_bytes(paths.roots().runs), needed)]
 
 
 def _needs(preset):

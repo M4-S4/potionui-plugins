@@ -23,6 +23,7 @@ RUNNING = (PREPARING, CACHING, TRAINING)
 ACTIVE = RUNNING + (YIELDED,)
 FINAL = (DONE, FAILED, CANCELLED)
 EXPORTABLE = (SELECTING, DONE)
+PENDING = (QUEUED, *ACTIVE, INTERRUPTED)
 TRANSITIONS = {
     QUEUED: (PREPARING, CANCELLED),
     PREPARING: (CACHING, YIELDED, INTERRUPTED, SELECTING, FAILED, CANCELLED),
@@ -30,9 +31,9 @@ TRANSITIONS = {
     TRAINING: (YIELDED, INTERRUPTED, SELECTING, FAILED, CANCELLED),
     YIELDED: (PREPARING, INTERRUPTED, CANCELLED),
     INTERRUPTED: (QUEUED, SELECTING, CANCELLED),
-    SELECTING: (EXPORTING, CANCELLED),
+    SELECTING: (EXPORTING, QUEUED, CANCELLED),
     EXPORTING: (DONE, SELECTING, FAILED),
-    DONE: (EXPORTING,),
+    DONE: (EXPORTING, QUEUED),
     FAILED: (),
     CANCELLED: (),
 }
@@ -54,6 +55,7 @@ TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 CANCELLED_AT_ONCE = (QUEUED, YIELDED, INTERRUPTED, SELECTING)
 RECONFIGURABLE = (QUEUED, *RUNNING, YIELDED, INTERRUPTED)
 NOT_RUNNING = ("run_not_running", "This run is not running")
+NOT_EXTENDABLE = ("run_not_selecting", "Steps can be added only to a run that finished training and is not being exported.")
 LOAD_TEST = "load_test_generation_id"
 
 
@@ -105,6 +107,8 @@ def _check_details(target, interrupted_by, error):
 def _move(cursor, row, target, interrupted_by=None, error=None):
     if target not in TRANSITIONS[row["state"]]:
         raise Conflict("invalid_transition", f"A run that is {row['state']} cannot become {target}")
+    if target in (FAILED, CANCELLED) and row["finished_step"] is not None and row["state"] in PENDING:
+        target = SELECTING
     now = _now()
     changes = {"state": target, "updated_at": now, "interrupted_by": interrupted_by}
     if target not in RUNNING:
@@ -331,6 +335,21 @@ def resume(user, run_id, edit=None):
             raise Conflict("run_not_resumable", "Only an interrupted run can be resumed")
         if edit is not None:
             _write(cursor, run_id, {"config": dataset_items.canonical_json(edit(_load(row)["config"]))})
+        return _move(cursor, row, QUEUED)
+
+
+def extend(user, run_id, finished_step, edit):
+    from src.plugin_api import db
+
+    get(user, run_id)
+    with LOCK, db.get_cursor() as cursor:
+        row = _row(cursor, run_id)
+        if row["state"] not in EXPORTABLE:
+            raise Conflict(*NOT_EXTENDABLE)
+        row = _write(cursor, run_id, {
+            "config": dataset_items.canonical_json(edit(_load(row)["config"])), "finished_step": finished_step,
+            "finished_at": None, "start_after": None, "idle_minutes": None,
+        })
         return _move(cursor, row, QUEUED)
 
 

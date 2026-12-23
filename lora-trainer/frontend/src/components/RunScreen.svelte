@@ -15,7 +15,7 @@
 	import { confirm, toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
-	import { RUN_POLL_MS, isLive, resultLabel, runActions, runSummary, waitText } from '../lib/runs.js';
+	import { RUN_POLL_MS, cancelMessage, isLive, resultLabel, runActions, runSummary, waitText } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 	import { runStages } from '../lib/stages.js';
 	import { resumeBody, settingsForm } from '../lib/steer.js';
@@ -101,7 +101,7 @@
 	async function cancel() {
 		const sure = await confirm(host(), {
 			title: 'Cancel run',
-			message: 'Cancel this run? A cancelled run cannot be resumed.',
+			message: cancelMessage(run),
 			variant: 'danger',
 			confirmLabel: 'Cancel run'
 		});

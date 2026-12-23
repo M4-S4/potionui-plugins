@@ -12,7 +12,7 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_I
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension"}
 CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10

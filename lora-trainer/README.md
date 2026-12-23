@@ -71,6 +71,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - **Shorter steps for Character runs.** A Character run now also trains each image at 768 pixels beside 1024, and trains 5 % of its steps without the caption. A step took about 1.9 seconds on average instead of 2.5 on a 12 GB card, so the 900 steps take about 30 minutes instead of 40. Over two runs with different seeds the likeness score was 0.64, as before, and the likeness of other people 0.43 instead of 0.45. Measured on one person. Both stay adjustable in New run.
 - **Caption dropout.** New run has a field for the share of the steps trained without the caption, and **Also train at** now sits with the main options.
 - **Training time.** The time shown before a launch follows the sizes the run trains at.
+- **Add steps.** A finished run can train further from where it stopped, from its Result screen, without starting over.
 
 ### What changed in 0.3.0
 

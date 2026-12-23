@@ -126,6 +126,7 @@ export const stopRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/stop`);
 export const cancelRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/cancel`);
 export const resumeRun = (api, id, fields) => plugin(api, 'POST', `${runPath(id)}/resume`, fields);
 export const finishRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/finish`);
+export const extendRun = (api, id, steps) => plugin(api, 'POST', `${runPath(id)}/extend`, { steps });
 export const checkpointRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/checkpoint`);
 export const sampleRun = (api, id, fields) => plugin(api, 'POST', `${runPath(id)}/sample`, fields);
 export const setPeriods = (api, id, fields) => plugin(api, 'POST', `${runPath(id)}/periods`, fields);

@@ -120,10 +120,10 @@ def finished(trainers, library, catalogue, monkeypatch):
     for role, entry in FOUND.items():
         catalogue.add(entry["model_id"], TYPES[role], entry["sha256"], build=moss_file if role == "denoiser" else None)
 
-    def make(owner=OWNER, steps=STEPS, images=IMAGES, recipe="character"):
+    def make(owner=OWNER, steps=STEPS, images=IMAGES, recipe="character", side=16):
         user = make_user(owner)
         dataset = datasets.create(user, "Portraits", recipe, "zxq", "woman")
-        refs = [library.image(owner, f"{owner}-{number}.png", color=(number * 40, 0, 0)) for number in range(images)]
+        refs = [library.image(owner, f"{owner}-{number}.png", size=(side, side), color=(number * 40, 0, 0)) for number in range(images)]
         for item in dataset_items.add(user, dataset["id"], refs)["added"]:
             dataset_items.set_caption(user, item["id"], "smiling")
         with monkeypatch.context() as patch:

@@ -203,6 +203,16 @@ def with_learning_rate(config, value) -> dict:
     return changed
 
 
+def added_steps(value, done) -> int:
+    return _whole("steps", value, 1, MAX_STEPS_LIMIT - done)
+
+
+def with_max_steps(config, max_steps) -> dict:
+    changed = deepcopy(config)
+    changed["training"][MAX_STEPS] = max_steps
+    return changed
+
+
 def periods_of(config) -> dict:
     return {CHECKPOINT_EVERY: config["checkpoints"]["every_steps"], SAMPLE_EVERY: config["samples"]["every_steps"]}
 
@@ -323,11 +333,15 @@ def version_folder(version_id):
     return paths.version_dir(paths.roots(), version_of(version_id)["dataset_id"], version_id)
 
 
-def write(run, run_dir) -> None:
+def located(run) -> dict:
     chosen = run["config"]["weights"]
     weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
     speed = run["config"]["samples"].get(SPEED_LORA)
     speed_path = None if speed is None else weights.locate(speed["model_id"], speed["sha256"])
-    full = document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path)
+    return document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path)
+
+
+def write(run, run_dir) -> None:
+    full = located(run)
     full["cache_dir"] = str(paths.roots().cache.absolute())
     parse(full, run_dir)

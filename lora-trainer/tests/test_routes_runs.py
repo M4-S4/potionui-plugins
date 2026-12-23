@@ -31,7 +31,7 @@ REPORT = {"ok": True, "findings": []}
 VIEW_KEYS = {
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", "config", "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "queue_position",
+    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "finished_step", "queue_position",
 }
 CHECKPOINT_KEYS = {"id", "step", "path", "samples", "identity_score", "created_at"}
 SECRET = "/srv/models/base.safetensors"

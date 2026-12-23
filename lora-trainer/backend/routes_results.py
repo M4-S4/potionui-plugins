@@ -1,12 +1,13 @@
 import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, datasets, export, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
+from . import cache, datasets, export, extend, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict, dataset_of, run_view
@@ -28,6 +29,10 @@ class Choice(Strict):
 
 class Merge(Strict):
     checkpoint_ids: list[str]
+
+
+class Extension(Strict):
+    steps: Any
 
 
 class Drawing(Strict):
@@ -53,6 +58,7 @@ def result(user, run_id):
         "checkpoints": [checkpoint_view(run, row) for row in runs.checkpoints_of(run_id)],
         "load_test": load_test.state(user, run),
         "render": renders.state(run_id),
+        "extension": extend.state(run),
         export.FILE: weights.file_name(run["output_model_id"]),
     }
 
@@ -80,6 +86,12 @@ def exported(user, run_id, choice):
 def merged(user, run_id, checkpoint_ids):
     merge.create(user, run_id, checkpoint_ids)
     return result(user, run_id)
+
+
+def extended(user, app, run_id, steps):
+    run = extend.add_steps(user, app, run_id, steps)
+    monitor.publish(run)
+    return run_view(run)
 
 
 def drawn(user, run_id, checkpoint_id, refine):
@@ -127,6 +139,11 @@ async def export_run(run_id: str, choice: Choice, user: User = Depends(get_curre
 @router.post("/runs/{run_id}/merges")
 async def merge_checkpoints(run_id: str, chosen: Merge, user: User = Depends(get_current_active_user)):
     return await asyncio.to_thread(answer, lambda: merged(user, run_id, chosen.checkpoint_ids))
+
+
+@router.post("/runs/{run_id}/extend", dependencies=GENERATE)
+def extend_run(run_id: str, body: Extension, request: Request, user: User = Depends(get_current_active_user)):
+    return answer(lambda: extended(user, request.app, run_id, body.steps))
 
 
 @router.post("/runs/{run_id}/checkpoints/{checkpoint_id}/samples", dependencies=GENERATE)

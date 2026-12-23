@@ -31,7 +31,7 @@ MAX_IDLE_MINUTES = 1440
 RUN_FIELDS = (
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes",
+    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "finished_step",
 )
 DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
 CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created_at")

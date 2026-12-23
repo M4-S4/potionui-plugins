@@ -26,18 +26,23 @@ def exportable(folder, row):
     return (folder / row["path"] / _engine().checkpoint.LORA_FILE).is_file()
 
 
+def _name(row):
+    return row["path"].rsplit("/", 1)[-1]
+
+
 def is_merged(row):
-    return row["path"].rsplit("/", 1)[-1].startswith(_engine().checkpoint.MERGED_PREFIX)
+    return _name(row).startswith(_engine().checkpoint.MERGED_PREFIX)
 
 
 def ensure(run_id):
     with MERGING:
         listed = runs.checkpoints_of(run_id)
-        if runs.find(run_id)["state"] not in runs.EXPORTABLE or any(map(is_merged, listed)):
+        if runs.find(run_id)["state"] not in runs.EXPORTABLE:
             return
-        chosen = listed[-MERGE_COUNT:]
+        chosen = [row for row in listed if not is_merged(row)][-MERGE_COUNT:]
         folder = monitor.folder(run_id)
-        if len(chosen) < 2 or not all(exportable(folder, row) for row in chosen):
+        name = _engine().checkpoint.merged_name([row["step"] for row in chosen])
+        if any(_name(row) == name for row in listed) or len(chosen) < 2 or not all(exportable(folder, row) for row in chosen):
             return
         try:
             _merge(run_id, folder, chosen)

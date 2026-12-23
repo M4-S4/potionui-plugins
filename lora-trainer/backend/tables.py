@@ -68,7 +68,7 @@ _COLUMNS = {
 
 _ADDED = {
     "lora_trainer_dataset_items": {"variants": "TEXT", "styled_captions": "TEXT"},
-    "lora_trainer_runs": {"start_after": "TIMESTAMP", "idle_minutes": "INTEGER"},
+    "lora_trainer_runs": {"start_after": "TIMESTAMP", "idle_minutes": "INTEGER", "finished_step": "INTEGER"},
 }
 
 TABLE_NAMES = tuple(_COLUMNS)

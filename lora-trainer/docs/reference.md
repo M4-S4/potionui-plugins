@@ -218,7 +218,9 @@ The face boxes are found when the dataset is frozen for a run, by the face detec
 
 **Stop** saves a checkpoint at the current step and ends the run as Interrupted. **Resume** continues from the last checkpoint and may change the learning rate. **Cancel** ends the run for good.
 
-**Finish here**, on an interrupted run that has a checkpoint, ends the training at its last checkpoint and opens the Result screen, after asking to confirm. You choose, export and test among the checkpoints it has, like after a full run, but the run can no longer be resumed. The checkpoint saved by **Stop** has no samples when the stop falls between two rounds of samples: **Draw samples** draws them.
+**Add steps**, on the Result screen, trains a finished run further, see below. While the added steps wait or run, **Cancel** gives up those steps only: the run goes back to Training finished with every checkpoint it has, and so does a run whose added steps fail.
+
+**Finish here**, on an interrupted run that has a checkpoint, ends the training at its last checkpoint and opens the Result screen, after asking to confirm. You choose, export and test among the checkpoints it has, like after a full run, but the run can no longer be resumed; **Add steps** trains it further. The checkpoint saved by **Stop** has no samples when the stop falls between two rounds of samples: **Draw samples** draws them.
 
 ### During the run
 
@@ -247,6 +249,12 @@ Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores
 After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
 
 **Test** starts a generation with the last exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
+
+### Add steps
+
+**Add steps**, at the bottom of the Result screen, queues a finished run again for the number of steps you give, on the same images and options. It goes on from its last step checkpoint with the state of the optimizer, so the result is the one the run would have had with more steps from the start, within the small differences between two runs with the same seed. The screen shows the last step, the new one and the time at the speed the run had. The disk space, the quotas and the server are checked again first. The checkpoints, their scores and the exported file stay; the new last three checkpoints get a merge of their own.
+
+It is not offered when the training state was removed by **Clean up**, when the learning rate followed the cosine schedule, which ends at zero, or when the run has used all the training time the server allows for one run.
 
 ### Clean up
 
