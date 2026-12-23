@@ -1,15 +1,14 @@
 <script>
 	import { onMount } from 'svelte';
-	import DatasetScreen from './components/DatasetScreen.svelte';
+	import DatasetPage from './components/DatasetPage.svelte';
 	import CachePanel from './components/CachePanel.svelte';
 	import DatasetsScreen from './components/DatasetsScreen.svelte';
-	import NewRunScreen from './components/NewRunScreen.svelte';
 	import Notice from './components/Notice.svelte';
 	import ResultScreen from './components/ResultScreen.svelte';
 	import RunScreen from './components/RunScreen.svelte';
 	import { getStatus } from './lib/client.js';
 	import { isAdmin, readStatus, statusNotice } from './lib/status.js';
-	import { DATASET, NEW_RUN, RESULT, RUN, datasetView, listView, newRunView, resultView, runView, viewHash, viewOfHash } from './lib/view.js';
+	import { DATASET_TABS, RESULT, RUN, datasetView, listView, resultView, resultsView, runView, viewHash, viewOfHash } from './lib/view.js';
 
 	let { api, user } = $props();
 
@@ -37,14 +36,21 @@
 	{:else if notice}
 		<Notice tone={notice.tone} text={notice.text} />
 	{/if}
-	{#if view.screen === DATASET}
-		<DatasetScreen {api} datasetId={view.datasetId} onBack={() => (view = listView())} onTrain={() => (view = newRunView(view.datasetId))} />
-	{:else if view.screen === NEW_RUN}
-		<NewRunScreen {api} admin={isAdmin(user)} datasetId={view.datasetId} onBack={() => (view = datasetView(view.datasetId))} onLaunched={(id) => (view = runView(id))} />
+	{#if DATASET_TABS.includes(view.screen)}
+		<DatasetPage
+			{api}
+			admin={isAdmin(user)}
+			datasetId={view.datasetId}
+			tab={view.screen}
+			onTab={(screen) => (view = { ...view, screen })}
+			onBack={() => (view = listView())}
+			onLaunched={(id) => (view = runView(id))}
+			onOpenRun={(opened) => (view = opened)}
+		/>
 	{:else if view.screen === RUN}
-		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} />
+		<RunScreen {api} runId={view.runId} onBack={() => (view = listView())} onResult={() => (view = resultView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} onResults={(id) => (view = resultsView(id))} />
 	{:else if view.screen === RESULT}
-		<ResultScreen {api} runId={view.runId} onBack={() => (view = listView())} onRun={() => (view = runView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} />
+		<ResultScreen {api} runId={view.runId} onBack={() => (view = listView())} onRun={() => (view = runView(view.runId))} onOpenDataset={(id) => (view = datasetView(id))} onResults={(id) => (view = resultsView(id))} />
 	{:else}
 		<DatasetsScreen
 			{api}

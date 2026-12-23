@@ -96,14 +96,13 @@ def ids_of(owner_id):
 def list_for(user):
     from src.plugin_api import db
 
-    cover = (
-        f"(SELECT media_ref FROM {ITEMS_TABLE} WHERE dataset_id = {TABLE}.id AND state = '{ACTIVE_ITEM}' ORDER BY id LIMIT 1) AS cover"
-    )
+    active = f"FROM {ITEMS_TABLE} WHERE dataset_id = {TABLE}.id AND state = '{ACTIVE_ITEM}'"
+    summary = f"(SELECT media_ref {active} ORDER BY id LIMIT 1) AS cover, (SELECT COUNT(*) {active}) AS images"
     with db.get_cursor() as cursor:
         if access.is_admin(user):
-            cursor.execute(f"SELECT *, {cover} FROM {TABLE} ORDER BY id")
+            cursor.execute(f"SELECT *, {summary} FROM {TABLE} ORDER BY id")
         else:
-            cursor.execute(f"SELECT *, {cover} FROM {TABLE} WHERE owner_user_id = ? ORDER BY id", (user.id,))
+            cursor.execute(f"SELECT *, {summary} FROM {TABLE} WHERE owner_user_id = ? ORDER BY id", (user.id,))
         return [{**row, "cover": row["cover"] and json.loads(row["cover"])} for row in map(dict, cursor.fetchall())]
 
 

@@ -1,20 +1,16 @@
 <script>
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import DatasetForm from './DatasetForm.svelte';
-	import FinishedTrainings from './FinishedTrainings.svelte';
 	import LiveRuns from './LiveRuns.svelte';
 	import LoadFailure from './LoadFailure.svelte';
-	import RunsList from './RunsList.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD, FIELD_ERROR } from './field.js';
-	import { deleteDataset, getLibraryItem, getRunEvents, listDatasets, listRuns, renameDataset } from '../lib/client.js';
+	import { deleteDataset, getLibraryItem, listDatasets, renameDataset } from '../lib/client.js';
 	import { nameError, recipeLabel } from '../lib/datasetForm.js';
-	import { emptyFeed, readEvents } from '../lib/events.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { createThumbnails } from '../lib/media.js';
-	import { createPoller } from '../lib/poller.js';
-	import { RUN_POLL_MS, isEngaged, isLive } from '../lib/runs.js';
+	import { datasetSummary } from '../lib/tabs.js';
 
 	let { api, canTrain, onOpen, onOpenRun } = $props();
 
@@ -24,35 +20,11 @@
 	let creating = $state(false);
 	let renaming = $state(null);
 	let runs = $state.raw([]);
-	let runsLoaded = $state(false);
-	let runsError = $state('');
-	let feeds = $state.raw({});
-	const poller = createPoller(followRuns, { set: (callback, delay) => setTimeout(callback, delay), clear: (id) => clearTimeout(id) }, RUN_POLL_MS);
-	const live = $derived(runs.filter(isLive));
-	const past = $derived(runs.filter((run) => !isLive(run)));
+	const rows = $derived(datasets.map((dataset) => ({ dataset, summary: datasetSummary(dataset, runs) })));
 
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 
-	onMount(() => {
-		load();
-		poller.poll();
-	});
-
-	onDestroy(poller.close);
-
-	async function followRuns() {
-		const result = await listRuns(api);
-		if (poller.closed()) return false;
-		runsLoaded = true;
-		runsError = result.ok ? '' : result.error.message;
-		if (!result.ok) return live.length > 0;
-		const engaged = (result.data ?? []).filter(isEngaged);
-		const read = await Promise.all(engaged.map(({ id }) => readEvents((offset) => getRunEvents(api, id, offset), feeds[id] ?? emptyFeed())));
-		if (poller.closed()) return false;
-		feeds = Object.fromEntries(engaged.map(({ id }, index) => [id, read[index].feed]));
-		runs = result.data ?? [];
-		return live.length > 0;
-	}
+	onMount(load);
 
 	async function load() {
 		const result = await listDatasets(api);
@@ -72,7 +44,7 @@
 		if (nameError(name)) return;
 		const result = await renameDataset(api, id, name);
 		if (!result.ok) return toast(window.__potionui, 'error', result.error.message);
-		datasets = datasets.map((dataset) => (dataset.id === id ? result.data : dataset));
+		datasets = datasets.map((dataset) => (dataset.id === id ? { ...dataset, ...result.data } : dataset));
 		renaming = null;
 	}
 
@@ -90,9 +62,7 @@
 	}
 </script>
 
-<LiveRuns runs={live} {feeds} onOpen={onOpenRun} />
-
-<FinishedTrainings {api} {thumbnails} onOpen={onOpenRun} />
+<LiveRuns {api} bind:runs onOpen={onOpenRun} />
 
 <section class="flex flex-col gap-4">
 	<div class="flex items-center justify-between gap-3">
@@ -115,7 +85,7 @@
 		</div>
 	{:else if datasets.length}
 		<ul class="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-1">
-			{#each datasets as dataset (dataset.id)}
+			{#each rows as { dataset, summary } (dataset.id)}
 				<li class="flex flex-wrap items-center gap-3 px-4 py-3">
 					{#if renaming?.id === dataset.id}
 						<form class="flex flex-1 flex-wrap items-center gap-2" onsubmit={rename}>
@@ -130,6 +100,7 @@
 							<span class="flex min-w-0 flex-col">
 								<span class="truncate font-medium text-fg hover:text-accent">{dataset.name}</span>
 								<span class="text-xs text-fg-muted">{recipeLabel(dataset.recipe)} · {dataset.trigger_word} {dataset.class_word}</span>
+								<span class="text-xs text-fg-muted">{summary.text}{#if summary.waiting}{' · '}<span class="text-warning">{summary.waiting}</span>{/if}</span>
 							</span>
 						</button>
 						<ActionButton onclick={() => (renaming = { id: dataset.id, name: dataset.name })}>Rename</ActionButton>
@@ -138,9 +109,5 @@
 				</li>
 			{/each}
 		</ul>
-	{/if}
-
-	{#if past.length || !live.length}
-		<RunsList runs={past} loaded={runsLoaded} loadError={runsError} onRetry={poller.poll} onOpen={onOpenRun} />
 	{/if}
 </section>

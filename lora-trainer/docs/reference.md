@@ -26,7 +26,7 @@ The plugin adds two limits that an admin can put on a plan in **Admin › Plans*
 
 An admin also sees a **Training cache** block on the home page of LoRA Trainer, with the size of the cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
 
-The home page lists the runs with the name of their dataset. The address of the page names the screen you are on, such as a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
+The home page lists the datasets, with the runs in progress on top. The other runs are in the **Results** tab of their dataset, the ones that failed, were cancelled or were interrupted under **Runs without a result**. The address of the page names the screen you are on, such as a tab of a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
 
 ## Who can train
 
@@ -91,7 +91,7 @@ On a server without a graphics card that training can use, the page says "This s
 
 ## Options of a run
 
-The New run screen fills every option from the preset you choose. The options are folded in three groups, **Steps and sizes**, **Sample images** and **Expert settings**, each summed up in one line.
+The **Training** tab fills every option from the preset you choose. The options are folded in three groups, **Steps and sizes**, **Sample images** and **Expert settings**, each summed up in one line.
 
 ### Presets
 
@@ -137,7 +137,7 @@ Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1;
 
 ### Start from
 
-**Start from**, beside the base model of New run, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
+**Start from**, beside the base model in the **Training** tab, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
 
 The new run keeps the rank, the alpha and the adapter of that LoRA; they cannot be changed. Everything else is new: the optimizer, the order of the images, the seed, and the steps, which count from 1. The learning rate rises over the first 50 steps by default, because the optimizer knows nothing yet about a LoRA that already learned; this value was not measured. **Samples before training** then shows what the LoRA drew before the new steps.
 
@@ -198,7 +198,7 @@ On FLUX.2 Klein 4B, one run on one person was scored at four steps, on 16 images
 
 The likeness no longer rose steadily after 1200 steps, so Character stops there on this model.
 
-The training time that New run shows is a time measured at 1024 pixels, scaled by the number of pixels of the sizes trained.
+The training time that the **Training** tab shows is a time measured at 1024 pixels, scaled by the number of pixels of the sizes trained.
 
 When you lower Steps under one of the periods or the warmup, that field is lowered to Steps with a note, unless you had set it lower yourself.
 

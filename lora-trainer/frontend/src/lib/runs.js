@@ -99,6 +99,14 @@ export function isLive(run) {
 	return LIVE.includes(run?.state);
 }
 
+export function isStopped(run) {
+	return run?.state === INTERRUPTED && !isLive(run);
+}
+
+export function toExport(run) {
+	return run?.state === SELECTING;
+}
+
 export function isEngaged(run) {
 	return RUNNING.includes(run?.state);
 }
@@ -115,7 +123,7 @@ export function runActions(run) {
 		stop: STOPPABLE.includes(state) && !run.intent,
 		cancel: CANCELLED_AT_ONCE.includes(state) || (running && run.intent !== CANCEL),
 		resume: state === INTERRUPTED,
-		finish: state === INTERRUPTED && !isLive(run) && Boolean(run.checkpoints?.length),
+		finish: isStopped(run) && Boolean(run.checkpoints?.length),
 		result: hasResult(run),
 		purge: PURGED_FROM_RUN.includes(state)
 	};

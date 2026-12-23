@@ -3,6 +3,7 @@ import { hasResult } from './runs.js';
 export const DATASETS = 'datasets';
 export const DATASET = 'dataset';
 export const NEW_RUN = 'new_run';
+export const RESULTS = 'results';
 export const RUN = 'run';
 export const RESULT = 'result';
 
@@ -22,6 +23,10 @@ export function newRunView(datasetId) {
 	return view(NEW_RUN, datasetId, null);
 }
 
+export function resultsView(datasetId) {
+	return view(RESULTS, datasetId, null);
+}
+
 export function runView(runId) {
 	return view(RUN, null, runId);
 }
@@ -37,7 +42,8 @@ export function openRun(run) {
 const HASH = '#';
 const SEPARATOR = '/';
 const ID = /^[0-9A-Za-z]{1,64}$/;
-const BY_DATASET = { [DATASET]: datasetView, [NEW_RUN]: newRunView };
+const BY_DATASET = { [DATASET]: datasetView, [NEW_RUN]: newRunView, [RESULTS]: resultsView };
+export const DATASET_TABS = Object.keys(BY_DATASET);
 const BY_RUN = { [RUN]: runView, [RESULT]: resultView };
 
 export function viewHash(shown) {

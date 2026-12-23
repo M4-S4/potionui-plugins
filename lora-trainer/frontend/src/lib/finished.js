@@ -1,4 +1,3 @@
-import { recipeLabel } from './datasetForm.js';
 import { serverTime } from './format.js';
 import { HIGHEST_SUFFIX, NO_SCORE, resultGrid } from './result.js';
 
@@ -7,21 +6,19 @@ const DONE = 'done';
 const SELECTING = 'selecting';
 const BADGES = { [SELECTING]: 'To export', exporting: 'Exporting', [DONE]: 'Exported' };
 const HIGHEST = 'Highest score';
-const NO_DATASET = 'Dataset deleted';
+const UNKNOWN_LENGTH = 'Training';
 
 function isObject(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function finishedCard(run) {
-	const dataset = isObject(run.dataset) ? run.dataset : null;
+	const steps = run.config?.training?.max_steps;
 	const exported = run.state === DONE;
 	return {
 		id: run.id,
 		run,
-		title: dataset?.name ?? NO_DATASET,
-		subtitle: dataset ? `${recipeLabel(dataset.recipe)} · ${dataset.trigger_word} ${dataset.class_word}` : '',
-		cover: dataset?.cover ?? null,
+		title: Number.isInteger(steps) ? `${steps} steps` : UNKNOWN_LENGTH,
 		badge: BADGES[run.state] ?? run.state,
 		toExport: run.state === SELECTING,
 		exported,

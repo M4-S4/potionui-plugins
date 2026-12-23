@@ -121,7 +121,7 @@ export const findBaseModels = (api, modelIds, companions = {}) => plugin(api, 'P
 export const findPresets = (api, id, model) => plugin(api, 'POST', `${datasetPath(id)}/presets`, model);
 export const listSources = (api) => plugin(api, 'GET', '/sources');
 export const listRuns = (api) => plugin(api, 'GET', '/runs');
-export const listFinished = (api, everything) => plugin(api, 'GET', everything ? '/finished?all=true' : '/finished');
+export const listFinished = (api, datasetId, everything) => plugin(api, 'GET', `/finished?dataset_id=${encodeURIComponent(datasetId)}${everything ? '&all=true' : ''}`);
 export const createRun = (api, fields) => plugin(api, 'POST', '/runs', fields);
 export const getRun = (api, id) => plugin(api, 'GET', runPath(id));
 export const stopRun = (api, id) => plugin(api, 'POST', `${runPath(id)}/stop`);

@@ -10,7 +10,7 @@ from src.plugin_api import User, get_current_active_user
 from . import cache, datasets, export, extend, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
-from .routes_runs import GENERATE, Strict, dataset_of, run_view
+from .routes_runs import GENERATE, Strict, dataset_id_of, dataset_of, run_view
 
 router = APIRouter()
 RESULT_STATES = (runs.SELECTING, runs.EXPORTING, runs.DONE)
@@ -107,9 +107,13 @@ def sample_file(user, run_id, name):
     return path
 
 
-def finished(user, everything):
+def finished(user, everything, dataset_id=None):
     ended = sorted(
-        (run for run in runs.list_for(user) if run["state"] in RESULT_STATES), key=lambda run: run["state"] == runs.DONE,
+        (
+            run for run in runs.list_for(user)
+            if run["state"] in RESULT_STATES and (dataset_id is None or dataset_id_of(run) == dataset_id)
+        ),
+        key=lambda run: run["state"] == runs.DONE,
     )
     owned = {dataset["id"]: dataset for dataset in datasets.list_for(user)}
     shown = ended if everything else ended[:FINISHED_SHOWN]
@@ -117,8 +121,10 @@ def finished(user, everything):
 
 
 @router.get("/finished")
-def list_finished(everything: bool = Query(False, alias="all"), user: User = Depends(get_current_active_user)):
-    return answer(lambda: finished(user, everything))
+def list_finished(
+    everything: bool = Query(False, alias="all"), dataset_id: str | None = None, user: User = Depends(get_current_active_user),
+):
+    return answer(lambda: finished(user, everything, dataset_id))
 
 
 @router.get("/runs/{run_id}/result")

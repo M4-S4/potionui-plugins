@@ -1,15 +1,13 @@
 <script>
 	import { onMount, tick, untrack } from 'svelte';
-	import ActionButton from './ActionButton.svelte';
 	import FindingImage from './FindingImage.svelte';
 	import FindingList from './FindingList.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import PresetCards from './PresetCards.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import RunSummary from './RunSummary.svelte';
-	import WorkflowSteps from './WorkflowSteps.svelte';
 	import { FIELD, LABEL } from './field.js';
-	import { createRun, findBaseModels, findPresets, getDataset, getLibraryItem, listItems, listModels, listSources, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
+	import { createRun, findBaseModels, findPresets, getLibraryItem, listModels, listSources, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
 	import { readTiming } from '../lib/estimate.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
@@ -36,9 +34,8 @@
 	import { RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from '../lib/presets.js';
 	import { SHAPE_OPTIONS, startGroups, startOrigin, withOrigin } from '../lib/startFrom.js';
 	import { MODEL_ROLES, SINGLE_FILE_TYPE, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
-	import { datasetSteps } from '../lib/workflow.js';
 
-	let { api, admin, datasetId, onBack, onLaunched } = $props();
+	let { api, admin, dataset, items = $bindable(), active, onLaunched } = $props();
 
 	const [BASE, ...COMPANION_ROLES] = MODEL_ROLES;
 	const host = () => window.__potionui;
@@ -50,10 +47,9 @@
 		}
 	};
 	const fail = (error) => toast(host(), 'error', error.message);
+	const datasetId = $derived(dataset.id);
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 
-	let dataset = $state.raw(null);
-	let items = $state.raw([]);
 	let choices = $state.raw({});
 	let optionChoices = $state.raw(readBaseModels([], null).choices);
 	let companions = $state.raw(readBaseModels([], null).companions);
@@ -74,6 +70,7 @@
 	let refusal = $state('');
 	let loadError = $state('');
 	let busy = $state('');
+	let loaded = $state(false);
 	let kept = $state(false);
 	let start = $state({ later: false, at: '', idleMinutes: 30 });
 
@@ -84,7 +81,7 @@
 	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? family, base?.singleFile), origin));
 	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
 	const options = $derived(form && optionsOf(form));
-	const cards = $derived(dataset ? presetCards(presets, dataset, origin) : []);
+	const cards = $derived(presetCards(presets, dataset, origin));
 	const preset = $derived(presetOf(form, presets, origin));
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
@@ -111,18 +108,18 @@
 		if (baseId) untrack(() => useModel(base));
 	});
 
+	$effect(() => {
+		if (active) untrack(() => loaded && refresh());
+	});
+
 	async function load() {
-		const [found, itemList, startable, ...listed] = await Promise.all([
-			getDataset(api, datasetId),
-			listItems(api, datasetId),
+		const [startable, ...listed] = await Promise.all([
 			listSources(api),
 			...[...MODEL_ROLES.map(({ type }) => type), SINGLE_FILE_TYPE].map((type) => listModels(api, type, admin))
 		]);
-		const refused = [found, itemList, startable, ...listed].find((result) => !result.ok);
+		const refused = [startable, ...listed].find((result) => !result.ok);
 		loadError = refused?.error.message ?? '';
 		if (refused) return;
-		dataset = found.data;
-		items = itemList.data ?? [];
 		sources = startable.data ?? [];
 		const [bases, ...others] = listed.map((result) => modelChoices(result.data));
 		const wholes = others.pop();
@@ -132,6 +129,15 @@
 		await restore();
 		const usable = choices[BASE.role].filter((choice) => !choice.reason);
 		if (!chosen[BASE.role] && usable.length === 1) chosen[BASE.role] = usable[0].id;
+		loaded = true;
+	}
+
+	async function refresh() {
+		const startable = await listSources(api);
+		if (!startable.ok) return fail(startable.error);
+		sources = startable.data ?? [];
+		await offer(family);
+		if (base) await useModel(base);
 	}
 
 	async function offer(asked) {
@@ -295,15 +301,9 @@
 {/snippet}
 
 <section class="flex flex-col gap-4">
-	<div class="flex flex-wrap items-center gap-3">
-		<ActionButton onclick={onBack}>Back to the dataset</ActionButton>
-		<h1 class="min-w-0 flex-1 truncate text-lg font-semibold text-fg">{dataset ? `Train ${dataset.name}` : 'New run'}</h1>
-		{#if dataset}<WorkflowSteps steps={datasetSteps(items, report?.captionStyle, true)} />{/if}
-	</div>
-
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={load} />
-	{:else if dataset}
+	{:else}
 		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
 			<div class="flex min-w-0 flex-col gap-4">
 				{#if report && (report.blocking.length || flagged)}

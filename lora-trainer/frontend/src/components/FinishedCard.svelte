@@ -5,7 +5,6 @@
 	import Notice from './Notice.svelte';
 	import PurgePanel from './PurgePanel.svelte';
 	import SampleImage from './SampleImage.svelte';
-	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
 	import { computeScores, exportRun, getResult, getSample, startLoadTest } from '../lib/client.js';
 	import { homeCheckpoints, previewRow } from '../lib/finished.js';
@@ -15,7 +14,7 @@
 	import { LOAD_TEST_POLL_MS, anotherExportNote, exportName, exportNotes, exportReady, loadTestState } from '../lib/result.js';
 	import { resultView } from '../lib/view.js';
 
-	let { api, card, thumbnails, onOpen, onChanged } = $props();
+	let { api, card, onOpen, onChanged } = $props();
 
 	let result = $state.raw(null);
 	let loadError = $state('');
@@ -82,12 +81,8 @@
 
 <article class="flex flex-col gap-4 rounded-lg border border-line bg-surface-1 p-4">
 	<div class="flex flex-wrap items-center gap-3">
-		{#if card.cover}
-			<Thumbnail {thumbnails} source={card.cover} label="" size="h-14 w-14" />
-		{/if}
 		<div class="flex min-w-0 flex-1 flex-col">
-			<h2 class="truncate font-semibold text-fg">{card.title}</h2>
-			{#if card.subtitle}<span class="text-xs text-fg-muted">{card.subtitle}</span>{/if}
+			<h3 class="truncate font-semibold text-fg">{card.title}</h3>
 			{#if card.when.date}<span class="text-xs text-fg-subtle">{card.when.label} {card.when.date.toLocaleString()}</span>{/if}
 		</div>
 		<span class="rounded-full bg-surface-3 px-2.5 py-0.5 text-xs {card.exported ? 'text-success' : 'text-warning'}">{card.badge}</span>

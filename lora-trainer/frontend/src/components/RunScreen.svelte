@@ -21,7 +21,7 @@
 	import { runStages } from '../lib/stages.js';
 	import { resumeBody, settingsForm } from '../lib/steer.js';
 
-	let { api, runId, onBack, onResult, onOpenDataset } = $props();
+	let { api, runId, onBack, onResult, onOpenDataset, onResults } = $props();
 
 	const TONES = { warning: 'text-warning', danger: 'text-danger' };
 	const SECOND = 1000;
@@ -112,7 +112,8 @@
 
 <section class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-center gap-3">
-		<ActionButton onclick={onBack}>All datasets and runs</ActionButton>
+		<ActionButton onclick={onBack}>All datasets</ActionButton>
+		{#if run?.dataset_id}<ActionButton onclick={() => onResults(run.dataset_id)}>Back to the dataset</ActionButton>{/if}
 		{#if summary}
 			<div class="flex min-w-0 flex-1 flex-col">
 				<h1 class="truncate text-lg font-semibold text-fg">{summary.state}</h1>

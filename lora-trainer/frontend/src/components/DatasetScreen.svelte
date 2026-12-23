@@ -3,15 +3,12 @@
 	import ActionButton from './ActionButton.svelte';
 	import CaptionPanel from './CaptionPanel.svelte';
 	import ItemCard from './ItemCard.svelte';
-	import LoadFailure from './LoadFailure.svelte';
-	import WorkflowSteps from './WorkflowSteps.svelte';
 	import { POLL_MS, isRunning, nextJob, readJob, readWriter } from '../lib/captions.js';
 	import {
 		addItems,
 		cancelCaptions,
 		getCaptionJob,
 		getCaptionWriter,
-		getDataset,
 		getLibraryItem,
 		listItems,
 		removeItem,
@@ -21,21 +18,17 @@
 		startCaptions,
 		uploadToLibrary
 	} from '../lib/client.js';
-	import { recipeLabel } from '../lib/datasetForm.js';
 	import { confirm, openImagePicker, toast } from '../lib/host.js';
 	import { ACTIVE, EXCLUDED, PROSE, idsToSwitch, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from '../lib/items.js';
 	import { addedNotes, createThumbnails, refsOf } from '../lib/media.js';
-	import { TRAINING, datasetSteps } from '../lib/workflow.js';
+	import { readyToTrain } from '../lib/tabs.js';
 	import { IMAGE_FILES, failedNotes, uploadFiles, uploadLabel } from '../lib/upload.js';
 
-	let { api, datasetId, onBack, onTrain } = $props();
+	let { api, datasetId, items = $bindable(), onTrain } = $props();
 
-	let dataset = $state.raw(null);
-	let items = $state.raw([]);
 	let selected = $state.raw([]);
 	let job = $state.raw(readJob(null));
 	let writer = $state.raw(readWriter(null));
-	let loadError = $state('');
 	let captionBusy = $state(false);
 	let showTemplate = $state(true);
 	let style = $state(PROSE);
@@ -47,25 +40,14 @@
 
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 	const counts = $derived(itemCounts(items, style));
-	const steps = $derived(datasetSteps(items, style));
-	const trainable = $derived(steps.some((step) => step.id === TRAINING && step.current));
+	const trainable = $derived(readyToTrain(items, style));
 	const host = () => window.__potionui;
 	const fail = (error) => toast(host(), 'error', error.message);
 
 	onMount(load);
 
 	async function load() {
-		const [found, listed, current, state] = await Promise.all([
-			getDataset(api, datasetId),
-			listItems(api, datasetId),
-			getCaptionJob(api, datasetId),
-			getCaptionWriter(api)
-		]);
-		const refused = [found, listed].find((result) => !result.ok);
-		loadError = refused?.error.message ?? '';
-		if (refused) return;
-		dataset = found.data;
-		items = listed.data ?? [];
+		const [current, state] = await Promise.all([getCaptionJob(api, datasetId), getCaptionWriter(api)]);
 		writer = readWriter(state.ok ? state.data : null);
 		if (current.ok) follow(current.data);
 	}
@@ -190,22 +172,12 @@
 
 <section class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-center gap-3">
-		<ActionButton onclick={onBack}>All datasets</ActionButton>
-		{#if dataset}
-			<div class="flex min-w-0 flex-1 flex-col">
-				<h1 class="truncate text-lg font-semibold text-fg">{dataset.name}</h1>
-				<p class="text-xs text-fg-muted">
-					{recipeLabel(dataset.recipe)} · {dataset.trigger_word} {dataset.class_word} · {counts.total} images, {counts.active} active, {counts.excluded} excluded
-				</p>
-			</div>
-			<ActionButton variant={trainable ? 'secondary' : 'primary'} onclick={addImages}>Add images</ActionButton>
-			<ActionButton disabled={upload !== null} onclick={() => fileInput?.click()}>Upload from this computer</ActionButton>
-			<input hidden type="file" accept={IMAGE_FILES} multiple bind:this={fileInput} onchange={uploadChosen} />
-			<ActionButton variant={trainable ? 'primary' : 'secondary'} onclick={onTrain}>Train a LoRA with this dataset</ActionButton>
-		{/if}
+		<p class="mr-auto text-sm text-fg-muted">{counts.active} active, {counts.excluded} excluded</p>
+		<ActionButton variant={trainable ? 'secondary' : 'primary'} onclick={addImages}>Add images</ActionButton>
+		<ActionButton disabled={upload !== null} onclick={() => fileInput?.click()}>Upload from this computer</ActionButton>
+		<input hidden type="file" accept={IMAGE_FILES} multiple bind:this={fileInput} onchange={uploadChosen} />
+		{#if trainable}<ActionButton variant="primary" onclick={onTrain}>Go to Training</ActionButton>{/if}
 	</div>
-
-	{#if dataset}<WorkflowSteps {steps} />{/if}
 
 	{#if upload}
 		<div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" role="status">
@@ -214,55 +186,51 @@
 		</div>
 	{/if}
 
-	{#if loadError}
-		<LoadFailure text={loadError} onRetry={load} />
-	{:else if dataset}
-		<CaptionPanel
-			{job}
-			{writer}
-			uncaptioned={counts.uncaptioned}
-			template={job.template}
-			bind:showTemplate
-			bind:style
-			busy={captionBusy}
-			onStart={() => captionJob(startCaptions)}
-			onCancel={() => captionJob(cancelCaptions)}
-		/>
+	<CaptionPanel
+		{job}
+		{writer}
+		uncaptioned={counts.uncaptioned}
+		template={job.template}
+		bind:showTemplate
+		bind:style
+		busy={captionBusy}
+		onStart={() => captionJob(startCaptions)}
+		onCancel={() => captionJob(cancelCaptions)}
+	/>
 
-		{#if selected.length}
-			<div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm">
-				<span class="mr-auto text-fg">{selected.length} selected</span>
-				<ActionButton onclick={() => setSelectedState(ACTIVE)}>Include</ActionButton>
-				<ActionButton onclick={() => setSelectedState(EXCLUDED)}>Exclude</ActionButton>
-				<ActionButton variant="danger" onclick={() => remove(selected)}>Remove</ActionButton>
-				<ActionButton onclick={() => (selected = [])}>Clear selection</ActionButton>
-			</div>
-		{/if}
+	{#if selected.length}
+		<div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm">
+			<span class="mr-auto text-fg">{selected.length} selected</span>
+			<ActionButton onclick={() => setSelectedState(ACTIVE)}>Include</ActionButton>
+			<ActionButton onclick={() => setSelectedState(EXCLUDED)}>Exclude</ActionButton>
+			<ActionButton variant="danger" onclick={() => remove(selected)}>Remove</ActionButton>
+			<ActionButton onclick={() => (selected = [])}>Clear selection</ActionButton>
+		</div>
+	{/if}
 
-		{#if items.length}
-			<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-				{#each items as item, index (item.id)}
-					<ItemCard
-						{item}
-						position={index + 1}
-						{thumbnails}
-						template={job.template}
-						{showTemplate}
-						{style}
-						selected={selected.includes(item.id)}
-						onSelect={() => (selected = toggleSelected(selected, item.id))}
-						onCaption={caption}
-						onVariants={vary}
-						onSwitch={switchState}
-						onRemove={() => remove([item.id])}
-					/>
-				{/each}
-			</ul>
-		{:else}
-			<div class="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
-				<p class="font-medium text-fg">No image yet</p>
-				<p>Add images of the subject from your Library, your History or your Kits, or upload them from this computer.</p>
-			</div>
-		{/if}
+	{#if items.length}
+		<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+			{#each items as item, index (item.id)}
+				<ItemCard
+					{item}
+					position={index + 1}
+					{thumbnails}
+					template={job.template}
+					{showTemplate}
+					{style}
+					selected={selected.includes(item.id)}
+					onSelect={() => (selected = toggleSelected(selected, item.id))}
+					onCaption={caption}
+					onVariants={vary}
+					onSwitch={switchState}
+					onRemove={() => remove([item.id])}
+				/>
+			{/each}
+		</ul>
+	{:else}
+		<div class="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
+			<p class="font-medium text-fg">No image yet</p>
+			<p>Add images of the subject from your Library, your History or your Kits, or upload them from this computer.</p>
+		</div>
 	{/if}
 </section>

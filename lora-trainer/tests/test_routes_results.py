@@ -363,6 +363,18 @@ def test_the_finished_trainings_show_the_last_five_unless_all_are_asked(site, tr
     assert [run["id"] for run in every["runs"]] == [run["id"] for run in made[::-1]]
 
 
+def test_the_finished_trainings_of_one_dataset_leave_out_the_others(site, world):
+    at(runs.DONE)
+    dataset_id = data(site().get(url(world, "result")))["dataset_id"]
+
+    own = data(site().get(FINISHED, params={"dataset_id": dataset_id}))
+    other = data(site().get(FINISHED, params={"dataset_id": "nope"}))
+
+    assert (own["total"], [run["id"] for run in own["runs"]]) == (1, [world.run["id"]])
+    assert own["runs"][0]["dataset"]["id"] == dataset_id
+    assert other == {"total": 0, "runs": []}
+
+
 def test_another_user_sees_none_of_the_finished_trainings_of_a_user(site, world):
     assert data(site(OTHER).get(FINISHED)) == {"total": 0, "runs": []}
 

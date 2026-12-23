@@ -110,14 +110,18 @@ class Presets(Strict):
     memory_preset: Optional[str] = None
 
 
+def dataset_id_of(run):
+    version = dataset_versions.find(run["dataset_version_id"])
+    return version["dataset_id"] if version else None
+
+
 def run_view(run):
     position = queue.position(run["id"]) if run["state"] == runs.QUEUED else None
-    return {**{name: run[name] for name in RUN_FIELDS}, "queue_position": position}
+    return {**{name: run[name] for name in RUN_FIELDS}, "queue_position": position, "dataset_id": dataset_id_of(run)}
 
 
 def dataset_of(owned, run):
-    version = dataset_versions.find(run["dataset_version_id"])
-    dataset = owned.get(version["dataset_id"]) if version else None
+    dataset = owned.get(dataset_id_of(run))
     return {name: dataset[name] for name in DATASET_FIELDS} if dataset else None
 
 

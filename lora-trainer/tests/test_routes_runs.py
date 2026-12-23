@@ -32,6 +32,7 @@ VIEW_KEYS = {
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", "config", "created_at", "updated_at", "queued_at", "started_at", "finished_at",
     "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "finished_step", "queue_position",
+    "dataset_id",
 }
 CHECKPOINT_KEYS = {"id", "step", "path", "samples", "identity_score", "created_at"}
 SECRET = "/srv/models/base.safetensors"
@@ -182,7 +183,7 @@ def test_the_view_leaves_out_the_events_offset_and_the_model_hash(site):
     view = data(site().get(f"{RUNS}/{run['id']}"))
 
     assert "events_offset" not in view and "base_model_sha256" not in view
-    assert {key: view[key] for key in VIEW_KEYS - {"queue_position"}} == {key: run[key] for key in VIEW_KEYS - {"queue_position"}}
+    assert {key: view[key] for key in VIEW_KEYS - {"queue_position", "dataset_id"}} == {key: run[key] for key in VIEW_KEYS - {"queue_position", "dataset_id"}}
 
 
 def test_the_queue_position_is_given_to_queued_runs_only(site):

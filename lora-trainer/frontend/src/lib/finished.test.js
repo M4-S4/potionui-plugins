@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HOME_CHECKPOINTS, finishedCard, homeCheckpoints, previewRow, readFinished, showAllLabel } from './finished.js';
 
-const DATASET = { id: 'd1', name: 'Portrait Ana', recipe: 'character', trigger_word: 'kzeya', class_word: 'woman', cover: { kind: 'library', item_id: 'i1' } };
-const run = (id, state, extra = {}) => ({ id, state, step: 1800, config: { training: { max_steps: 1800 } }, updated_at: '2026-12-18 21:40:00.000000', finished_at: null, dataset: DATASET, ...extra });
+const run = (id, state, extra = {}) => ({ id, state, step: 1800, config: { training: { max_steps: 1800 } }, updated_at: '2026-12-18 21:40:00.000000', finished_at: null, ...extra });
 
 test('the finished trainings read keep the total, the runs and how many more there are', () => {
 	const read = readFinished({ total: 7, runs: [run('r1', 'selecting'), null, { id: 3 }, run('r2', 'done')] });
@@ -14,14 +13,12 @@ test('the finished trainings read keep the total, the runs and how many more the
 	assert.deepEqual(readFinished(undefined), { total: 0, runs: [], more: 0 });
 });
 
-test('a finished card names its dataset, its trigger and whether it waits for an export', () => {
+test('a finished card names its number of steps and whether it waits for an export', () => {
 	const waiting = finishedCard(run('r1', 'selecting'));
-	assert.equal(waiting.title, 'Portrait Ana');
-	assert.equal(waiting.subtitle, 'Character · kzeya woman');
+	assert.equal(waiting.title, '1800 steps');
 	assert.equal(waiting.badge, 'To export');
 	assert.equal(waiting.toExport, true);
 	assert.equal(waiting.exported, false);
-	assert.deepEqual(waiting.cover, DATASET.cover);
 	assert.equal(waiting.when.label, 'Finished');
 	assert.ok(waiting.when.date instanceof Date);
 
@@ -32,10 +29,7 @@ test('a finished card names its dataset, its trigger and whether it waits for an
 	assert.equal(exported.exported, true);
 
 	assert.equal(finishedCard(run('r3', 'exporting')).badge, 'Exporting');
-	const orphan = finishedCard(run('r4', 'selecting', { dataset: null }));
-	assert.equal(orphan.title, 'Dataset deleted');
-	assert.equal(orphan.subtitle, '');
-	assert.equal(orphan.cover, null);
+	assert.equal(finishedCard(run('r4', 'selecting', { config: null })).title, 'Training');
 });
 
 const RESULT = {

@@ -37,7 +37,7 @@
 	} from '../lib/result.js';
 	import { resultActions, runSummary } from '../lib/runs.js';
 
-	let { api, runId, onBack, onRun, onOpenDataset } = $props();
+	let { api, runId, onBack, onRun, onOpenDataset, onResults } = $props();
 
 	const TONES = { success: 'text-success', accent: 'text-accent', muted: 'text-fg-muted', subtle: 'text-fg-subtle' };
 	const SMALL_BUTTON =
@@ -162,7 +162,8 @@
 
 <section class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-center gap-3">
-		<ActionButton onclick={onBack}>All datasets and runs</ActionButton>
+		<ActionButton onclick={onBack}>All datasets</ActionButton>
+		{#if data?.dataset_id}<ActionButton onclick={() => onResults(data.dataset_id)}>Back to the dataset</ActionButton>{/if}
 		<ActionButton onclick={onRun}>Back to the run</ActionButton>
 		{#if summary}
 			<div class="flex min-w-0 flex-1 flex-col">
