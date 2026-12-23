@@ -350,7 +350,7 @@ def test_the_load_test_fills_the_sdxl_preset_the_core_ships(adapter, tmp_path):
 def test_a_whole_run_trains_draws_samples_and_reuses_its_caches(adapter, checkpoint, make_run):  # noqa: F811
     changes = {
         "family": "sdxl", "samples.every_steps": 4, "samples.steps": 2, "samples.cfg": 2.0, "checkpoints.every_steps": 4,
-        "weights.denoiser.format": "fp16", "noise.uniform_ratio": 1.0,
+        "weights.denoiser.format": "fp16", "noise.uniform_ratio": 1.0, "buckets.area": 64 * 64,
         **{f"weights.{role}.path": str(checkpoint) for role in ("denoiser", "text_encoder", "vae")},
     }
     run_dir = make_run(**{key.replace(".", "__"): value for key, value in changes.items()})
