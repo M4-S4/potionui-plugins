@@ -115,6 +115,14 @@ class OptimizerConfig:
 
 
 @dataclass(frozen=True)
+class LoraFile:
+    model_id: str
+    sha256: str
+    strength: float
+    path: str | None = None
+
+
+@dataclass(frozen=True)
 class Training:
     batch_size: int
     grad_accumulation: int
@@ -125,6 +133,7 @@ class Training:
     preservation: float = 0.0
     preservation_every: int = 1
     preservation_area: int | None = None
+    training_lora: LoraFile | None = None
 
 
 @dataclass(frozen=True)
@@ -149,14 +158,6 @@ class Checkpoints:
 
 
 @dataclass(frozen=True)
-class SpeedLora:
-    model_id: str
-    sha256: str
-    strength: float
-    path: str | None = None
-
-
-@dataclass(frozen=True)
 class Samples:
     every_steps: int
     steps: int
@@ -167,7 +168,7 @@ class Samples:
     profile: str | None = None
     at_start: bool = True
     side: int | None = None
-    speed_lora: SpeedLora | None = None
+    speed_lora: LoraFile | None = None
 
 
 @dataclass(frozen=True)
@@ -354,6 +355,7 @@ _DENOISER = _section(
     DenoiserWeights,
     {"model_id": _text, "sha256": _sha256, "format": _text, "path": _absolute_path},
 )
+_LORA_FILE = _section(LoraFile, {"model_id": _text, "sha256": _sha256, "strength": _POSITIVE_REAL, "path": _absolute_path})
 _COMPONENT = _section(ComponentWeights, {"model_id": _text, "sha256": _sha256, "path": _absolute_path})
 
 SECTIONS = {
@@ -429,6 +431,7 @@ SECTIONS = {
             "preservation": _NON_NEGATIVE_REAL,
             "preservation_every": _POSITIVE_WHOLE,
             "preservation_area": _POSITIVE_WHOLE,
+            "training_lora": _LORA_FILE,
         },
         _check_limits,
     ),
@@ -461,9 +464,7 @@ SECTIONS = {
             "profile": _text,
             "at_start": _flag,
             "side": _POSITIVE_WHOLE,
-            "speed_lora": _section(
-                SpeedLora, {"model_id": _text, "sha256": _sha256, "strength": _POSITIVE_REAL, "path": _absolute_path},
-            ),
+            "speed_lora": _LORA_FILE,
         },
         _check_sample_pairs,
     ),

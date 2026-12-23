@@ -21,7 +21,10 @@ from src.plugin_api.limits import LimitStatus
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
 from .test_run_config import strings
-from .weight_support import catalogue, int8_file, moss_file, sdxl_file  # noqa: F401
+from .weight_support import (  # noqa: F401
+    anima_file, catalogue, flux3_file, ideogram_file, int8_file, klein_file, krea2_file, minimax_h3_image_file, moss_file, qwen_image21_file, sdxl_file,
+    z_image_file,
+)
 
 VALIDATED = "0.4.0"
 SIDE = 64
@@ -321,7 +324,9 @@ def test_a_run_created_on_a_smaller_card_keeps_blocks_in_the_memory_of_the_serve
 
 def test_a_base_model_in_a_format_without_a_measured_preset_is_refused_from_what_its_file_holds(world, monkeypatch):
     world.fill()
-    monkeypatch.setattr(MossImageAdapter, "memory_presets", ())
+    preset = MossImageAdapter.memory_presets[0]
+    unweighed = {name: value for name, value in preset["measured"].items() if name != "weights_mib"}
+    monkeypatch.setattr(MossImageAdapter, "memory_presets", ({**preset, "measured": unweighed},))
     world.catalogue.add("full", "diffusion_model", build=moss_file, visible_to=(OWNER,))
 
     error = refused(Invalid, preflight, world, request={"models": {**MODELS, "denoiser": "full"}})
@@ -378,7 +383,7 @@ def test_a_user_who_may_not_train_is_refused(world):
 def test_an_unknown_family_is_refused(world):
     world.fill()
 
-    assert refused(Invalid, preflight, world, request={**REQUEST, "family": "sdxl"}).code == "invalid_family"
+    assert refused(Invalid, preflight, world, request={**REQUEST, "family": "unheard_of"}).code == "invalid_family"
 
 
 def test_a_bad_option_or_model_is_a_request_error_and_not_a_finding(world):
@@ -431,7 +436,7 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
     assert (bf16["model_id"], bf16["format"], bf16["memory_preset"]) == ("bf16", "bf16", "moss-image-bf16")
     assert (bf16["needs"]["estimated"], bf16["needs"]["steps_per_second"]) == (True, None)
     assert [int8] == [
-        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "memory_preset": "moss-int8-12gb", "refusal": None, "needs": INT8_NEEDS},
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "memory_preset": "moss-int8-12gb", "refusal": None, "note": None, "needs": INT8_NEEDS},
     ]
 
 
@@ -506,7 +511,76 @@ def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unkn
     asked = [MODELS["denoiser"]]
 
     assert refused(Forbidden, base_models, world, asked, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
-    assert refused(Invalid, base_models, world, asked, family="sdxl").code == "invalid_family"
+    assert refused(Invalid, base_models, world, asked, family="unheard_of").code == "invalid_family"
+
+
+UNTRIED = {
+    "z_image": z_image_file, "flux3_klein": flux3_file, "anima": anima_file, "qwen_image21": qwen_image21_file, "krea2": krea2_file,
+    "ideogram4": ideogram_file, "sdxl": sdxl_file,
+}
+TRAINING_LORA = get("minimax_h3_image").training_lora
+
+
+@pytest.mark.parametrize("family", UNTRIED)
+def test_a_family_never_trained_on_a_card_is_offered_with_computed_memory_and_a_note_that_says_so(world, family):
+    kind = "checkpoint" if get(family).single_file else "diffusion_model"
+    world.catalogue.add("new", kind, "4" * 64, build=UNTRIED[family], visible_to=(OWNER,))
+
+    (model,) = base_models(world, ["new"])["models"]
+
+    assert (model["family"], model["refusal"]) == (family, None)
+    assert model["memory_preset"] == f"{family.replace('_', '-')}-{model['format']}"
+    assert (model["needs"]["estimated"], model["needs"]["steps_per_second"], model["needs"]["pixels"]) == (True, None, 1048576)
+    assert model["needs"]["vram_mib"] >= get(family).working_mib + gpu_guard.HEADROOM_MIB
+    assert model["note"].startswith(planning.NEVER_TRAINED) and "base file" in model["note"]
+
+
+@pytest.mark.parametrize("family", UNTRIED)
+def test_a_run_of_a_family_never_trained_on_a_card_is_created_with_its_computed_memory_settings(world, family):
+    kind = "checkpoint" if get(family).single_file else "diffusion_model"
+    world.catalogue.add("new", kind, "4" * 64, build=UNTRIED[family], visible_to=(OWNER,))
+    _, added = world.fill()
+    for item in added:
+        dataset_items.set_caption(world.owner, item["id"], '{"high_level_description": "a smile", "compositional_deconstruction": {"background": "a park"}}', style=get(family).caption_style)
+    models = {"denoiser": "new"} if get(family).single_file else {**MODELS, "denoiser": "new"}
+
+    run = create(world, request={"models": models})
+
+    preset = run["config"]["memory_preset"]
+    assert run["config"]["family"] == family
+    assert (preset["offloaded_blocks"], preset["compile"], preset["decode_on_cpu"], preset["text_encoder_on_cpu"]) == (0, "off", True, True)
+    assert preset["measured"]["estimated"] is True and "steps_per_second" not in preset["measured"]
+    assert "training_lora" not in run["config"]["training"]
+
+
+@pytest.fixture
+def h3(world):
+    world.catalogue.add("h3", "diffusion_model", "4" * 64, build=minimax_h3_image_file, visible_to=(OWNER,))
+    return world
+
+
+def test_a_family_that_needs_a_training_lora_is_refused_by_name_until_the_file_is_on_the_server(h3):
+    (missing,) = base_models(h3, ["h3"])["models"]
+    h3.catalogue.add("adapter", "lora", TRAINING_LORA["sha256"])
+    (found,) = base_models(h3, ["h3"])["models"]
+
+    assert (missing["family"], missing["memory_preset"]) == ("minimax_h3_image", None)
+    assert TRAINING_LORA["file"] in missing["refusal"]
+    assert (found["memory_preset"], found["refusal"]) == ("minimax-h3-image-int8_convrot", None)
+
+
+def test_a_run_of_a_family_that_needs_a_training_lora_carries_the_file_and_is_refused_without_it(h3):
+    h3.fill()
+    request = {"models": {**MODELS, "denoiser": "h3"}}
+
+    error = refused(Invalid, create, h3, request=request)
+    h3.catalogue.add("adapter", "lora", TRAINING_LORA["sha256"])
+    run = create(h3, request=request)
+
+    assert error.code == "training_lora_not_available" and TRAINING_LORA["file"] in error.message
+    assert run["config"]["training"]["training_lora"] == {"model_id": "adapter", "sha256": TRAINING_LORA["sha256"], "strength": 1.0}
+    assert run["config"]["samples"]["steps"] == 6
+    assert run["config"]["dataset"]["caption_dropout"] == 0.0
 
 
 TWIN_BYTES = b"twin weights"

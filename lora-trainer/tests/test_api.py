@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend import PLUGIN_ID, PLUGIN_VERSION, gpu_guard
 from backend.api import router
+from engine.core_versions import FAMILIES
 from src.plugin_api import AccountType, User, get_current_active_user
 
 from .conftest import store_settings
@@ -13,7 +14,6 @@ from .conftest import store_settings
 STATUS_URL = f"/api/plugins/{PLUGIN_ID}/status"
 VALIDATED = "0.4.0"
 UNVALIDATED = "9.9.9"
-FAMILIES = ("moss_image", "flux2_klein")
 TRAINERS = "group-trainers"
 FORCE = "force_unvalidated_core"
 ALLOWED_GROUP = "allowed_group"

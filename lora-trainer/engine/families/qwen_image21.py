@@ -18,7 +18,7 @@ class QwenImage21Adapter(FlowAdapter):
     block_lists = (BLOCKS,)
     settings = "config"
     adapter_version = "1"
-    validated_core_versions = VALIDATED_CORE_VERSIONS.get(family, ())
+    validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
         latent_channels=64, latent_factor=16, latent_bytes=4, text_width=4096, text_bytes=4, template_tokens=8,
     )

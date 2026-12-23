@@ -7,7 +7,7 @@ from .conftest import PLUGIN_ROOT
 CORE_FREE = ("config", "errors", "protocol")
 TORCH_ONLY = (
     "checkpoint", "export", "lora", "memory", "noise", "optim", "families", "families.moss_image", "families.moss_image_io",
-    "sampling", "loop", "data", "cache", "speed_lora",
+    "sampling", "loop", "data", "cache", "speed_lora", "training_lora",
 )
 
 

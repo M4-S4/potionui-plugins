@@ -76,9 +76,9 @@ export function readBaseModels(choices, data) {
 	const models = choices
 		.filter((choice) => offered.has(choice.id))
 		.map((choice) => {
-			const { memory_preset: preset, needs, family, single_file: single, refusal } = offered.get(choice.id);
+			const { memory_preset: preset, needs, family, single_file: single, refusal, note } = offered.get(choice.id);
 			const known = isObject(needs) ? needs : null;
-			const read = { ...choice, family: filled(family) ? family : null, singleFile: single === true };
+			const read = { ...choice, family: filled(family) ? family : null, singleFile: single === true, note: filled(note) ? note : '' };
 			return filled(preset) ? { ...read, preset, needs: known, reason: '' } : { ...read, preset: null, needs: known, reason: filled(refusal) ? refusal : NO_PRESET };
 		});
 	return {

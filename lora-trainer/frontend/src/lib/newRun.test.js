@@ -64,8 +64,8 @@ test('base models keep the order and names of the core, only those the server of
 		family: 'moss_image',
 		families: [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'twin' }],
 		models: [
-			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', singleFile: false, preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
-			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', singleFile: false, preset: null, needs: null, reason: NO_PRESET }
+			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', singleFile: false, note: '', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
+			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', singleFile: false, note: '', preset: null, needs: null, reason: NO_PRESET }
 		],
 		choices: {
 			resolution: [512, 768, 1024],
@@ -157,7 +157,7 @@ test('a base model answer that cannot be read offers nothing', () => {
 		NOTHING
 	);
 	assert.deepEqual(readBaseModels(core, { companions: { vae: { files: ['ae.safetensors', 3, ''], recommended_ids: [null, 'v1'] } } }).companions.vae, { files: ['ae.safetensors'], recommended: ['v1'] });
-	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, singleFile: false, preset: null, needs: null, reason: NO_PRESET }]);
+	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, singleFile: false, note: '', preset: null, needs: null, reason: NO_PRESET }]);
 });
 
 test('the recommended encoders come first, in the order of the core, and are marked', () => {
@@ -341,6 +341,12 @@ test('a base model the card is too small for gives the reason of the server', ()
 	const read = readBaseModels([{ id: 'm1', label: 'a' }], { models: [{ model_id: 'm1', memory_preset: null, refusal: 'The card is too small.' }] });
 
 	assert.deepEqual([read.models[0].preset, read.models[0].reason], [null, 'The card is too small.']);
+});
+
+test('a base model keeps the note of the server about it', () => {
+	const read = readBaseModels([{ id: 'm1', label: 'a' }, { id: 'm2', label: 'b' }], { models: [{ model_id: 'm1', note: 'Never trained yet.' }, { model_id: 'm2', note: null }] });
+
+	assert.deepEqual(read.models.map((model) => model.note), ['Never trained yet.', '']);
 });
 
 test('a base model says whether a single file holds it all', () => {

@@ -25,7 +25,7 @@ class Ideogram4Adapter(FlowAdapter):
     architecture = "ideogram-4.6"
     block_lists = (BLOCKS,)
     adapter_version = "1"
-    validated_core_versions = VALIDATED_CORE_VERSIONS.get(family, ())
+    validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
         latent_channels=128, latent_factor=16, latent_bytes=4, text_width=TEXT_LAYERS * 4096, text_bytes=2, template_tokens=8,
     )

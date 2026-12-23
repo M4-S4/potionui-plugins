@@ -73,8 +73,8 @@ def test_a_file_missing_a_block_or_a_projection_is_refused_naming_it(adapter, tm
     assert words in refusal(adapter, write_header_file(tmp_path / "gap.safetensors", entries))
 
 
-def test_z_image_is_an_engine_family_not_yet_offered_and_reads_int8_and_bf16(adapter, tmp_path):
-    assert "z_image" not in FAMILIES and adapter.memory_presets == ()
+def test_z_image_is_offered_without_a_measured_memory_preset_and_reads_int8_and_bf16(adapter, tmp_path):
+    assert "z_image" in FAMILIES and adapter.memory_presets == ()
     for stored in (BF16, INT8_CONVROT):
         assert adapter_for(load_edited(tmp_path, ("family", "z_image"), ("weights.denoiser.format", stored))) is adapter
 

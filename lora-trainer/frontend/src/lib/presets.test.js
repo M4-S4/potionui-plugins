@@ -46,6 +46,7 @@ test('the cards are shown without options before a model is chosen, and name the
 	assert.deepEqual(empty.map(({ id, options }) => [id, options]), [['quick', null], [RECOMMENDED, null], ['trigger_only', null]]);
 	assert.match(empty[1].note, /Not measured yet/);
 	assert.match(presetCards([], { ...DATASET, recipe: 'character' }, null)[1].note, /our tests/);
+	assert.match(presetCards([], { ...DATASET, recipe: 'character' }, null, true)[1].note, /Not tried yet with this model/);
 	assert.match(empty[2].note, /"ann".*"woman"/);
 	assert.equal(presetCards(presets, DATASET, null)[0].options.max_steps, 600);
 });

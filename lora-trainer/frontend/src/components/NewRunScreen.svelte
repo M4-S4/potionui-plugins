@@ -3,6 +3,7 @@
 	import FindingImage from './FindingImage.svelte';
 	import FindingList from './FindingList.svelte';
 	import LoadFailure from './LoadFailure.svelte';
+	import Notice from './Notice.svelte';
 	import PresetCards from './PresetCards.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import RunSummary from './RunSummary.svelte';
@@ -81,7 +82,7 @@
 	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? family, base?.singleFile), origin));
 	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
 	const options = $derived(form && optionsOf(form));
-	const cards = $derived(presetCards(presets, dataset, origin));
+	const cards = $derived(presetCards(presets, dataset, origin, Boolean(base?.note)));
 	const preset = $derived(presetOf(form, presets, origin));
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
@@ -348,6 +349,7 @@
 					{#if base && shownFamily}
 						<p class="text-sm text-fg-muted">Model family: <span class="text-fg">{shownFamily}</span></p>
 					{/if}
+					{#if base?.note}<Notice tone="warning" text={base.note} />{/if}
 					{#if base && companionsUsed.length}
 						<details open={companionsToSet}>
 							<summary class="cursor-pointer text-sm text-fg-muted">

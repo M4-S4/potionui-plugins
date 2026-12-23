@@ -8,7 +8,7 @@ from backend import dataset_items, dataset_versions, datasets, paths, run_config
 from backend.errors import Invalid
 from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
-from engine.config import ABSOLUTE_PATH_PATTERN, ROOT_RULES, load_config
+from engine.config import ABSOLUTE_PATH_PATTERN, LORA_KINDS, ROOT_RULES, load_config
 from engine.errors import EngineError
 from engine.families import get
 
@@ -117,7 +117,7 @@ def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chos
 
 
 def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
-    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, recipe_settings={})
+    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, recipe_settings={}, lora_kinds=LORA_KINDS)
 
     assert run_config.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 
@@ -580,3 +580,16 @@ def test_write_gives_the_engine_the_present_path_of_the_speed_lora(stored_run, c
 
     assert load_config(run_dir / run_config.CONFIG_FILE).samples.speed_lora.path == str(path)
     assert "path" not in stored["config"]["samples"]["speed_lora"]
+
+
+def test_write_gives_the_engine_the_present_path_of_the_training_lora(stored_run, catalogue):  # noqa: F811
+    run, run_dir, _ = stored_run
+    wanted = get("minimax_h3_image").training_lora["sha256"]
+    path = catalogue.add("adapter", "lora", wanted)
+    adapter = {"model_id": "adapter", "sha256": wanted, "strength": 1.0}
+    stored = {**run, "config": {**run["config"], "training": {**run["config"]["training"], "training_lora": adapter}}}
+
+    run_config.write(stored, run_dir)
+
+    assert load_config(run_dir / run_config.CONFIG_FILE).training.training_lora.path == str(path)
+    assert "path" not in stored["config"]["training"]["training_lora"]

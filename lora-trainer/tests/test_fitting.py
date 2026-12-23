@@ -10,6 +10,7 @@ FORMAT = "int8_convrot"
 WEIGHTS = 5000
 NEED = 9000 + gpu_guard.HEADROOM_MIB
 BLOCK = 100
+WORKING = 4000
 BLOCKS = 40
 PRESET = {
     "id": "small-12gb", "format": FORMAT, "vram_gb": [11.5, 16], "ram_gb_min": 24, "offloaded_blocks": 0, "compile": "blocks",
@@ -22,7 +23,10 @@ PRESET = {
 
 
 def adapter(presets=(PRESET,), blocks=BLOCKS):
-    return SimpleNamespace(family="moss_image", label="MOSS-Image", memory_presets=presets, block_bytes=lambda path: [BLOCK * MIB] * blocks)
+    return SimpleNamespace(
+        family="moss_image", label="MOSS-Image", memory_presets=presets, block_bytes=lambda path: [BLOCK * MIB] * blocks,
+        weight_bytes=lambda path: path.stat().st_size, working_mib=WORKING, ram_gb_min=24, resolutions=(512, 1024),
+    )
 
 
 def weights(tmp_path, mib):
@@ -89,4 +93,32 @@ def test_a_format_nobody_measured_has_no_preset_when_no_weights_were_weighed():
     unweighed = {**PRESET, "measured": {name: value for name, value in PRESET["measured"].items() if name != "weights_mib"}}
 
     assert choose(24576, None, "bf16", presets=(unweighed,)) is None
-    assert choose(24576, presets=()) is None
+
+
+def untried(total, tmp_path, mib=WEIGHTS, **options):
+    return choose(total, weights(tmp_path, mib), presets=(), **options)
+
+
+def test_a_family_nobody_measured_needs_its_weights_and_its_working_memory(tmp_path):
+    preset = untried(12282, tmp_path)
+
+    assert gpu_guard.preset_need_mib(preset) == WEIGHTS + WORKING + gpu_guard.HEADROOM_MIB
+    assert (preset["id"], preset["format"], preset["offloaded_blocks"], preset["compile"]) == ("moss-image-int8_convrot", FORMAT, 0, "off")
+    assert (preset["text_encoder_on_cpu"], preset["decode_on_cpu"], preset["gradient_checkpointing"]) == (True, True, "all")
+    assert (preset["measured"]["estimated"], preset["measured"]["pixels"]) == (True, 1048576)
+    assert not {"steps_per_second", "preservation_slowdown", "date"} & set(preset["measured"])
+
+
+def test_a_family_nobody_measured_keeps_blocks_in_ram_when_the_card_cannot_hold_the_whole_model(tmp_path):
+    preset = untried(12282, tmp_path, mib=9000, blocks=60)
+
+    assert preset["offloaded_blocks"] > 0
+    assert gpu_guard.preset_need_mib(preset) <= 12282 - fitting.DESKTOP_MIB
+    assert preset["id"] == f"moss-image-int8_convrot-{preset['offloaded_blocks']}-blocks-in-ram"
+
+
+def test_a_family_nobody_measured_decodes_on_a_large_card_and_is_refused_on_one_too_small(tmp_path):
+    assert untried(24576, tmp_path)["decode_on_cpu"] is False
+    with pytest.raises(Invalid) as caught:
+        untried(6144, tmp_path, blocks=3)
+    assert caught.value.code == "card_too_small"

@@ -4,6 +4,13 @@ from copy import deepcopy
 from .errors import Invalid
 from .gpu_guard import MIB_PER_GB, RENDER_PEAK, RUN_PEAK, preset_need_mib
 
+if __name__.count(".") >= 2:
+    from ..engine.config import ALL_BLOCKS, COMPILE_OFF, LORA_COMPUTES
+else:
+    from engine.config import ALL_BLOCKS, COMPILE_OFF, LORA_COMPUTES
+
+_COMPUTE_FLOAT32, COMPUTE_MODEL = LORA_COMPUTES
+
 FORMAT = "format"
 MEASURED = "measured"
 ESTIMATED = "estimated"
@@ -14,6 +21,8 @@ DESKTOP_MIB = 1536
 STAGED_BLOCKS = 2
 DECODING_MIB = 4096
 MIB = 1024 * 1024
+CARD_GB = 12
+COMPUTED_VRAM_GB = (0, 16)
 CARD_TOO_SMALL = "card_too_small"
 
 
@@ -29,7 +38,35 @@ def _heavier(preset, mib, name):
     return {**fitted, "id": name}
 
 
+def _name(adapter, denoiser_format):
+    return f"{adapter.family.replace('_', '-')}-{denoiser_format}"
+
+
+def _computed(adapter, denoiser_format, path):
+    return {
+        "id": _name(adapter, denoiser_format),
+        FORMAT: denoiser_format,
+        "vram_gb": list(COMPUTED_VRAM_GB),
+        "ram_gb_min": adapter.ram_gb_min,
+        "gradient_checkpointing": ALL_BLOCKS,
+        "offloaded_blocks": 0,
+        "text_encoder_on_cpu": True,
+        "decode_on_cpu": True,
+        "compile": COMPILE_OFF,
+        "lora_compute": COMPUTE_MODEL,
+        MEASURED: {
+            ESTIMATED: True,
+            "card_gb": CARD_GB,
+            "pixels": max(adapter.resolutions) ** 2,
+            RUN_PEAK: math.ceil(adapter.weight_bytes(path) / MIB + adapter.working_mib),
+            "idle_mib": 0,
+        },
+    }
+
+
 def _known(adapter, denoiser_format, path):
+    if not adapter.memory_presets:
+        return _computed(adapter, denoiser_format, path)
     found = next((preset for preset in adapter.memory_presets if preset[FORMAT] == denoiser_format), None)
     if found is not None:
         return deepcopy(found)
@@ -37,7 +74,7 @@ def _known(adapter, denoiser_format, path):
     if weighed is None:
         return None
     more = path.stat().st_size / MIB - weighed[MEASURED][WEIGHTS]
-    preset = _heavier(weighed, more, f"{adapter.family.replace('_', '-')}-{denoiser_format}")
+    preset = _heavier(weighed, more, _name(adapter, denoiser_format))
     ram = weighed["ram_gb_min"] + max(0, math.ceil(more / MIB_PER_GB))
     return {**preset, FORMAT: denoiser_format, "ram_gb_min": ram}
 
@@ -52,7 +89,7 @@ def _offloaded(adapter, preset, path, room):
         if freed >= missing:
             fitted = _heavier(preset, staged - freed, f"{preset['id']}-{count}-blocks-in-ram")
             ram = preset["ram_gb_min"] + math.ceil(freed / MIB_PER_GB)
-            return {**fitted, "offloaded_blocks": count, "compile": "off", "ram_gb_min": ram}
+            return {**fitted, "offloaded_blocks": count, "compile": COMPILE_OFF, "ram_gb_min": ram}
     needed = math.ceil((missing - freed + room + DESKTOP_MIB) / MIB_PER_GB)
     raise Invalid(
         CARD_TOO_SMALL,

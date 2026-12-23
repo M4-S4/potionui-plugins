@@ -22,7 +22,7 @@ class Flux3KleinAdapter(FlowAdapter):
     architecture = "flux-3-image-klein"
     block_lists = BLOCK_LISTS
     adapter_version = "1"
-    validated_core_versions = VALIDATED_CORE_VERSIONS.get(family, ())
+    validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
         latent_channels=128, latent_factor=16, latent_bytes=4, text_width=20480, text_bytes=4,
         template_tokens=TEMPLATE_TOKENS + TEXT_PADDING - 1,

@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 from safetensors.torch import load_file
 
-from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
+from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora, training_lora
 from .cache import TensorCache, fingerprint
 from .captions import class_text
 from .config import COMPILE_BLOCKS, load_config
@@ -214,6 +214,7 @@ class Run:
         self.blocks = ()
         self.layers = ()
         self.injection = None
+        self.training_lora = None
         self.optimizer = None
         self.scheduler = None
         self.batches = ()
@@ -361,7 +362,7 @@ class Run:
         logger.info("periods: checkpoints every %d steps, samples every %d steps", checkpoint_every, sample_every)
 
     def release_models(self):
-        self.encoder = self.vae = self.module = self.injection = self.optimizer = self.scheduler = None
+        self.encoder = self.vae = self.module = self.injection = self.training_lora = self.optimizer = self.scheduler = None
         self.blocks = ()
         self.layers = ()
         release(self.device)
@@ -387,9 +388,7 @@ class Run:
         logger.info("text cache: %d of %d entries to compute", len(missing), len(entries))
         self.count(0, len(missing))
         if missing:
-            placed = text_encoder_device(config, self.device)
-            logger.info("text encoder on %s", placed.type)
-            self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), placed)
+            self.encoder = self.placed_encoder()
             for done, text in enumerate(missing, 1):
                 self.check_commands()
                 entries[text] = self.encoded(self.encoder, text)
@@ -399,6 +398,20 @@ class Run:
             release(self.device)
         self.contexts = entries
         self.check_commands()
+
+    def placed_encoder(self):
+        adapter = self.adapter
+        encoder = adapter.load_text_encoder(self.config.weights.text_encoder.path)
+        blocks = adapter.text_blocks(encoder)
+        if blocks is None:
+            placed = text_encoder_device(self.config, self.device)
+            logger.info("text encoder on %s", placed.type)
+            return adapter.move(encoder, placed)
+        with memory.set_aside(blocks, len(blocks)):
+            adapter.move(encoder, self.device)
+        memory.offload_blocks(blocks, len(blocks), self.device)
+        logger.info("text encoder on %s, its %d blocks offloaded to the processor", self.device.type, len(blocks))
+        return encoder
 
     def cache_latents(self):
         self.enter("caching_latents")
@@ -478,6 +491,7 @@ class Run:
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(derived_seed(config.seed, LORA_SEED))
             self.injection = self.injected(module)
+        self.training_lora = self.attached_training_lora(module)
         preset = config.memory_preset
         blocks = adapter.blocks(module)
         self.blocks = tuple(blocks)
@@ -497,6 +511,10 @@ class Run:
         elif config.lora.init is not None:
             self.injection.load_state_dict(checkpoint.load_init(config.lora.init))
         self.module = module
+
+    def attached_training_lora(self, module):
+        found = self.config.training.training_lora
+        return None if found is None else training_lora.attach(module, load_file(found.path, device=CPU), found.strength)
 
     def offload(self, blocks):
         count = self.config.memory_preset.offloaded_blocks
@@ -771,7 +789,8 @@ class Run:
         listening = self.module.register_forward_pre_hook(self.end_if_asked)
         detach = self.attach_speed_lora()
         try:
-            self.draw(jobs, directory, uncond, side)
+            with contextlib.nullcontext() if self.training_lora is None else self.training_lora.disabled():
+                self.draw(jobs, directory, uncond, side)
         finally:
             detach()
             listening.remove()

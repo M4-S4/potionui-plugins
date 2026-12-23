@@ -162,4 +162,4 @@ def test_the_presets_are_refused_to_who_cannot_train_and_for_a_family_that_is_no
     with pytest.raises(Forbidden):
         estimates.presets_for(make_user(OUTSIDER), dataset["id"], MOSS, None)
     with pytest.raises(Invalid):
-        estimates.presets_for(make_user(OWNER), dataset["id"], "sdxl", None)
+        estimates.presets_for(make_user(OWNER), dataset["id"], "unheard_of", None)

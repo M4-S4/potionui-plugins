@@ -21,6 +21,10 @@ else:
 
 PREFLIGHT_RUN_ID = "preflight"
 FAMILY = "family"
+NEVER_TRAINED = (
+    "No LoRA of this model family was trained on a graphics card yet: its memory is computed from the size of the file, its time is unknown, "
+    "and its settings were not tried."
+)
 
 
 def _engine():
@@ -201,8 +205,14 @@ def _offered(engine, user, model_ids):
             yield model_id, path, *read
 
 
+def _note(adapter):
+    if adapter.memory_presets:
+        return None
+    return f"{NEVER_TRAINED} {adapter.base_note}"
+
+
 def _model(model_id, path, adapter, layout):
-    refusal = None
+    refusal = run_config.missing_training_lora(adapter)
     try:
         preset = fitting.choose(adapter, layout.format, path, gpu_guard.total_mib())
     except Invalid as error:
@@ -212,8 +222,9 @@ def _model(model_id, path, adapter, layout):
         FAMILY: adapter.family,
         run_config.FORMAT: layout.format,
         "single_file": adapter.single_file,
-        "memory_preset": preset and preset["id"],
+        "memory_preset": preset["id"] if preset and not refusal else None,
         "refusal": refusal,
+        "note": _note(adapter),
         "needs": preset and _needs(preset),
     }
 

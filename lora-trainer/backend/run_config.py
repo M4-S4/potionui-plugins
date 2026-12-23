@@ -41,6 +41,7 @@ SAMPLES_AT_START = "samples_at_start"
 SAMPLE_SIDE = "sample_side"
 SPEED_LORA = "speed_lora"
 SPEED_LORA_GONE = ("speed_lora_not_available", "The speed LoRA file of this sample quality is no longer on the server.")
+TRAINING_LORA = "training_lora"
 LEARNING_RATE = "learning_rate"
 ANCHOR_WEIGHT = "anchor_weight"
 RANK_FLOOR = "rank_floor"
@@ -131,10 +132,27 @@ def profiles(adapter) -> dict:
     return {name: profile for name, profile in adapter.sample_profiles.items() if SPEED_LORA not in profile or _speed_lora(profile)}
 
 
+def missing_training_lora(adapter):
+    wanted = adapter.training_lora
+    if wanted is None or weights.speed_lora(wanted["sha256"]):
+        return None
+    return f"{adapter.label} trains only with the training LoRA {wanted['file']}. Add this file to the LoRAs of the server, then come back."
+
+
+def _training_lora(adapter):
+    wanted = adapter.training_lora
+    if wanted is None:
+        return {}
+    refusal = missing_training_lora(adapter)
+    if refusal is not None:
+        raise Invalid("training_lora_not_available", refusal)
+    return {TRAINING_LORA: {**weights.speed_lora(wanted["sha256"]), "strength": wanted["strength"]}}
+
+
 def choices(adapter) -> dict:
     return {
         RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)),
-        SAMPLE_SIDE: list(adapter.resolutions), LORA_KIND: list(LORA_KINDS),
+        SAMPLE_SIDE: list(adapter.resolutions), LORA_KIND: list(adapter.lora_kinds),
     }
 
 
@@ -175,7 +193,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         CAPTION_DROPOUT: (recipe.caption_dropout, partial(
             _real, accepts=lambda share: 0 <= share < 1, expected="a number from 0 to less than 1",
         )),
-        LORA_KIND: (LORA_KINDS[0], partial(_choice, options=offered[LORA_KIND])),
+        LORA_KIND: (offered[LORA_KIND][0], partial(_choice, options=offered[LORA_KIND])),
     }
     unknown = sorted(set(raw) - set(rules))
     if unknown:
@@ -284,6 +302,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours, init=None, pres
             **({"loss_mask": options[FACE_WEIGHT]} if options[FACE_WEIGHT] != 1 else {}),
             **({PRESERVATION: options[PRESERVATION]} if options[PRESERVATION] else {}),
             **({PRESERVATION_EVERY: options[PRESERVATION_EVERY]} if options[PRESERVATION] and options[PRESERVATION_EVERY] != 1 else {}),
+            **_training_lora(adapter),
         },
         "memory_preset": {key: value for key, value in preset.items() if key not in (FORMAT, LORA_COMPUTE)},
         "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
@@ -300,12 +319,14 @@ def compose(adapter, recipe, dataset, options, found, max_hours, init=None, pres
     }
 
 
-def document(run, weight_paths, version_dir, speed_path=None, init_path=None) -> dict:
+def document(run, weight_paths, version_dir, speed_path=None, init_path=None, training_path=None) -> dict:
     full = deepcopy(run["config"])
     if init_path is not None:
         full["lora"][INIT]["path"] = str(Path(init_path).absolute())
     if speed_path is not None:
         full["samples"][SPEED_LORA]["path"] = str(Path(speed_path).absolute())
+    if training_path is not None:
+        full["training"][TRAINING_LORA]["path"] = str(Path(training_path).absolute())
     full["run_id"] = run["id"]
     for role, path in weight_paths.items():
         full["weights"][role]["path"] = str(Path(path).absolute())
@@ -344,10 +365,12 @@ def version_folder(version_id):
 def located(run) -> dict:
     chosen = run["config"]["weights"]
     weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
-    speed = run["config"]["samples"].get(SPEED_LORA)
-    speed_path = None if speed is None else weights.locate(speed["model_id"], speed["sha256"])
+    speed_path, training_path = (
+        None if chosen is None else weights.locate(chosen["model_id"], chosen["sha256"])
+        for chosen in (run["config"]["samples"].get(SPEED_LORA), run["config"]["training"].get(TRAINING_LORA))
+    )
     init_path = paths.run_dir(paths.roots(), run["id"]) / INIT_FILE if INIT in run["config"]["lora"] else None
-    return document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path, init_path)
+    return document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path, init_path, training_path)
 
 
 def write(run, run_dir) -> None:

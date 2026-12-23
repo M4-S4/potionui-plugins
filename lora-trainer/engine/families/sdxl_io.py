@@ -84,6 +84,11 @@ def accepts(path):
     _checked(path)
 
 
+def denoiser_bytes(path):
+    _name, unet = _checked(path)
+    return sum(end - start for start, end in (entry["data_offsets"] for entry in unet.values()))
+
+
 def _stage_keys(depth):
     yield from ENDS
     for index in range(depth):

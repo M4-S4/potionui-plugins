@@ -60,7 +60,7 @@ async def test_before_any_start_the_state_is_idle_and_comes_with_the_typing_temp
     async with site() as client:
         answer = (await client.get(captions_url(dataset))).json()
 
-    assert answer == {"success": True, "data": {**IDLE, "template": "zxq woman, ", "styles": ["prose"]}}
+    assert answer == {"success": True, "data": {**IDLE, "template": "zxq woman, ", "styles": ["prose", "tags", "json"]}}
 
 
 async def test_a_started_job_writes_the_captions_and_reports_its_progress(site, dataset, library):

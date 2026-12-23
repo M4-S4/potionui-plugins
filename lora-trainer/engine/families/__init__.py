@@ -7,11 +7,10 @@ from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 
 from ..config import CAPTION_STYLES, LORA_KINDS
+from ..core_versions import FAMILIES
 from ..errors import EngineError
 from . import headers
 
-FAMILIES = ("moss_image", "flux2_klein")
-ENGINE_FAMILIES = (*FAMILIES, "z_image", "flux3_klein", "anima", "qwen_image21", "krea2", "ideogram4", "sdxl")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
@@ -106,6 +105,10 @@ class FamilyAdapter:
     stored_blocks: tuple = ()
     companion_sha256: dict = {}
     recipe_settings: dict = {}
+    training_lora: dict | None = None
+    working_mib: int = 4000
+    ram_gb_min: int = 24
+    base_note: str = "Choose the base file of this model, not a Turbo or distilled one."
 
     def accepts(self, path):
         raise NotImplementedError
@@ -116,11 +119,17 @@ class FamilyAdapter:
     def block_bytes(self, path):
         return headers.block_bytes(path, self.stored_blocks)
 
+    def weight_bytes(self, path):
+        return path.stat().st_size
+
     def load_text_encoder(self, path):
         raise NotImplementedError
 
     def encode_captions(self, encoder, texts):
         raise NotImplementedError
+
+    def text_blocks(self, encoder):
+        return None
 
     def load_vae(self, path):
         raise NotImplementedError
@@ -254,16 +263,20 @@ def adapter_for(config):
             f"which trains {', '.join(adapter.lora_kinds)}",
             {"key": "lora.kind"},
         )
+    if adapter.training_lora and config.training.training_lora is None:
+        raise EngineError(
+            "config", f"training.training_lora: the family {config.family} trains only with its training LoRA, {adapter.training_lora['file']}",
+            {"key": "training.training_lora"},
+        )
     return adapter
 
 
 def get(family):
-    known = (*FAMILIES, *(name for name in ENGINE_FAMILIES if name not in FAMILIES))
-    if family not in known:
+    if family not in FAMILIES:
         raise EngineError(
             "config",
-            f"unknown model family {family!r}, known families: {', '.join(known)}",
-            {"family": family, "known": list(known)},
+            f"unknown model family {family!r}, known families: {', '.join(FAMILIES)}",
+            {"family": family, "known": list(FAMILIES)},
         )
     if family not in _INSTANCES:
         importlib.import_module(f"{__name__}.{family}")

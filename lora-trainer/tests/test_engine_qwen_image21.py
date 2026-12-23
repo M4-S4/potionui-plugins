@@ -60,8 +60,8 @@ def test_a_file_missing_a_block_or_a_projection_is_refused_naming_it(adapter, tm
     assert words in refusal(adapter, write_header_file(tmp_path / "gap.safetensors", entries))
 
 
-def test_qwen_image21_is_an_engine_family_not_yet_offered_that_reads_prose(adapter, tmp_path):
-    assert "qwen_image21" not in FAMILIES and adapter.memory_presets == ()
+def test_qwen_image21_is_offered_without_a_measured_memory_preset_and_reads_prose(adapter, tmp_path):
+    assert "qwen_image21" in FAMILIES and adapter.memory_presets == ()
     assert adapter.caption_style == "prose"
     for stored in (BF16, INT8_CONVROT):
         assert adapter_for(load_edited(tmp_path, ("family", "qwen_image21"), ("weights.denoiser.format", stored))) is adapter

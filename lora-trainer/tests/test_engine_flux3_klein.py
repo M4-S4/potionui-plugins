@@ -75,8 +75,8 @@ def test_a_text_encoder_file_without_its_vision_part_is_refused_before_it_is_loa
     assert "needs the Qwen3-VL-4B text encoder file" in caught.value.message
 
 
-def test_the_family_is_in_the_engine_not_yet_offered_and_reads_int8_and_bf16(adapter, tmp_path):
-    assert "flux3_klein" not in FAMILIES and adapter.memory_presets == ()
+def test_the_family_is_offered_without_a_measured_memory_preset_and_reads_int8_and_bf16(adapter, tmp_path):
+    assert "flux3_klein" in FAMILIES and adapter.memory_presets == ()
     assert adapter.layout(flux3_file(tmp_path / "int8.safetensors", dtype="I8")).format == INT8_CONVROT
     for stored in (BF16, INT8_CONVROT):
         assert adapter_for(load_edited(tmp_path, ("family", "flux3_klein"), ("weights.denoiser.format", stored))) is adapter

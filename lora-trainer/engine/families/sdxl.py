@@ -61,7 +61,7 @@ class SdxlAdapter(FlowAdapter):
     block_lists = tuple(f"{place}.{BLOCKS}" for _stage, place, _depth in STAGES)
     stored_blocks = tuple(f"{stage}.{BLOCKS}" for stage, _place, _depth in STAGES)
     adapter_version = "1"
-    validated_core_versions = VALIDATED_CORE_VERSIONS.get(family, ())
+    validated_core_versions = VALIDATED_CORE_VERSIONS[family]
     footprint = Footprint(
         latent_channels=4, latent_factor=LATENT_FACTOR, latent_bytes=4, text_width=CONTEXT_WIDTH, text_bytes=4, template_tokens=78,
     )
@@ -88,6 +88,9 @@ class SdxlAdapter(FlowAdapter):
         from . import sdxl_io
 
         return sdxl_io
+
+    def weight_bytes(self, path):
+        return self.io.denoiser_bytes(path)
 
     def projections(self, blocks, index, has):
         if index == 0:

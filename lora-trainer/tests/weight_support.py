@@ -291,6 +291,34 @@ def krea2_file(path, **options):
     return write_header_file(path, krea2_entries(**options))
 
 
+H3_DIM, H3_INNER, H3_FFN, H3_DEPTH, H3_PATCH = 8, 12, 10, 3, 96
+
+
+def minimax_h3_image_entries(dtype="I8", descriptor=True, prefix="", heads=6, video=False):
+    entries = {
+        f"{prefix}video_patch_proj.weight": ("F32", [H3_DIM, H3_PATCH]),
+        f"{prefix}condition_proj.weight": ("BF16", [H3_DIM, 4]),
+        f"{prefix}final_layer.video_out.weight": ("F32", [heads * H3_PATCH, H3_DIM]),
+        f"{prefix}token_refiner.blocks.0.attn.qkv_proj.weight": ("BF16", [3 * H3_INNER, H3_DIM]),
+    }
+    if video:
+        entries[f"{prefix}audio_patch_proj.weight"] = ("F32", [H3_DIM, 4])
+    projections = {
+        "attn.qkv_proj": [3 * H3_INNER, H3_DIM], "attn.out_proj": [H3_DIM, H3_INNER], "mlp.fc1": [2 * H3_FFN, H3_DIM], "mlp.fc2": [H3_DIM, H3_FFN],
+    }
+    for index in range(H3_DEPTH):
+        for name, shape in projections.items():
+            key = f"{prefix}blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def minimax_h3_image_file(path, **options):
+    return write_header_file(path, minimax_h3_image_entries(**options))
+
+
 IDEOGRAM_DIM, IDEOGRAM_FFN, IDEOGRAM_DEPTH = 8, 12, 3
 
 
