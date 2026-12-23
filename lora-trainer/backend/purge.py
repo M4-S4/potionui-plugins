@@ -10,10 +10,10 @@ NOT_FINAL = ("run_not_final", "Only a run that is done, failed or cancelled can 
 
 def _engine():
     if __name__.count(".") >= 2:
-        from ..engine import checkpoint, loop
+        from ..engine import checkpoint, run_files
     else:
-        from engine import checkpoint, loop
-    return SimpleNamespace(checkpoint=checkpoint, loop=loop)
+        from engine import checkpoint, run_files
+    return SimpleNamespace(checkpoint=checkpoint, run_files=run_files)
 
 
 def _targets(run):
@@ -21,7 +21,7 @@ def _targets(run):
     folder = monitor.folder(run["id"])
     kept = {folder / row["path"] for row in runs.checkpoints_of(run["id"]) if row["id"] == run["chosen_checkpoint_id"]}
     checkpoints = folder / engine.checkpoint.CHECKPOINTS_DIR
-    found = [folder / engine.loop.TEXT_CACHE, folder / engine.loop.LATENT_CACHE, folder / run_config.INIT_FILE]
+    found = [folder / engine.run_files.TEXT_CACHE, folder / engine.run_files.LATENT_CACHE, folder / run_config.INIT_FILE]
     for path in checkpoints.iterdir() if checkpoints.is_dir() else ():
         found.append(path / engine.checkpoint.OPTIMIZER_FILE if path in kept else path)
     return [path for path in found if path.exists()]

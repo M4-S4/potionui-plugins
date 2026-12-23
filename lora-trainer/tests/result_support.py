@@ -6,7 +6,7 @@ import torch
 from backend import dataset_items, dataset_versions, datasets, monitor, paths, run_config, runs
 from engine.checkpoint import CHECKPOINTS_DIR, LORA_FILE, step_name
 from engine.export import save_lora
-from engine.loop import PNG_SUFFIX, SAMPLES_DIR
+from engine.run_files import PNG_SUFFIX, SAMPLES_DIR
 from PIL import Image
 
 from .dataset_support import OWNER, make_user

@@ -2,6 +2,7 @@ import json
 
 HEADLINE = "high_level_description"
 COMPOSITION = "compositional_deconstruction"
+UNCONDITIONAL = ""
 
 
 def structured(text):
@@ -29,3 +30,9 @@ def named(text, trigger, class_word):
 
 def class_text(text, trigger):
     return _edited(text, lambda words: words.removeprefix(f"{trigger} "))
+
+
+def run_texts(config, items):
+    captions = [text for item in items for text in (item.caption, *item.variants)]
+    classes = [class_text(text, config.dataset.trigger) for text in captions] if config.training.preservation else []
+    return dict.fromkeys([*captions, *classes, UNCONDITIONAL, *config.samples.prompts])

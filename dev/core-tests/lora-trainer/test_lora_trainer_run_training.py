@@ -59,7 +59,7 @@ def test_flip_feeds_mirrored_latents_so_the_weights_differ_from_a_run_without_fl
 
 @pytest.mark.parametrize("accumulation", [1, 4])
 def test_the_gradient_of_a_step_is_the_mean_of_its_micro_batches(make_run, monkeypatch, accumulation):
-    loop = importlib.import_module("engine.loop")
+    training = importlib.import_module("engine.training")
     step = torch.optim.AdamW.step
     seen = []
 
@@ -68,7 +68,7 @@ def test_the_gradient_of_a_step_is_the_mean_of_its_micro_batches(make_run, monke
         return step(self, *args, **kwargs)
 
     monkeypatch.setattr(torch.optim.AdamW, "step", stepped)
-    monkeypatch.setattr(loop.Run, "micro_step", lambda self, batch: self.injection.parameters()[0].sum())
+    monkeypatch.setattr(training.Trainer, "micro_step", lambda self, batch: self.injection.parameters()[0].sum())
     assert run(make_run(training__grad_accumulation=accumulation, training__max_steps=1)) == 0
     assert len(seen) == 1
     assert torch.equal(seen[0], torch.ones_like(seen[0]))

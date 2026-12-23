@@ -16,14 +16,14 @@ IMAGE_MODELS = ("image_embedder",)
 
 def _engine():
     if __name__.count(".") >= 2:
-        from ..engine import checkpoint, loop
+        from ..engine import checkpoint, run_files
     else:
-        from engine import checkpoint, loop
-    return SimpleNamespace(checkpoint=checkpoint, loop=loop)
+        from engine import checkpoint, run_files
+    return SimpleNamespace(checkpoint=checkpoint, run_files=run_files)
 
 
 def samples_folder(run_id):
-    return monitor.folder(run_id) / _engine().loop.SAMPLES_DIR
+    return monitor.folder(run_id) / _engine().run_files.SAMPLES_DIR
 
 
 def _unit(vector):
@@ -82,15 +82,19 @@ def stem(row):
 
 
 def samples(run, row):
-    loop = _engine().loop
+    files = _engine().run_files
     name = stem(row)
     seeds = run["config"]["samples"]["seeds"]
     labels = sorted(
-        label for label in (loop.sample_label(path.name, name) for path in samples_folder(run["id"]).glob(f"{name}-*{loop.PNG_SUFFIX}"))
+        label for label in (files.sample_label(path.name, name) for path in samples_folder(run["id"]).glob(f"{name}-*{files.PNG_SUFFIX}"))
         if label is not None
     )
     return [
-        {"path": f"{loop.SAMPLES_DIR}/{name}-{label}{loop.PNG_SUFFIX}", "prompt_index": label % len(seeds), "seed": loop.sample_seed(seeds, label)}
+        {
+            "path": f"{files.SAMPLES_DIR}/{files.sample_name(name, label)}",
+            "prompt_index": label % len(seeds),
+            "seed": files.sample_seed(seeds, label),
+        }
         for label in labels
     ]
 

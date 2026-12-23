@@ -22,7 +22,7 @@ DEFAULT_TARGETS = "default"
 LORA_KINDS = ("lora", "lokr")
 CAPTION_STYLES = ("prose", "tags", "json")
 AUTO_FACTOR = -1
-LORA_COMPUTES = ("float32", "model")
+COMPUTE_FLOAT32, COMPUTE_MODEL = LORA_COMPUTES = ("float32", "model")
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
@@ -198,11 +198,11 @@ def _join(prefix, name):
     return f"{prefix}.{name}" if prefix else name
 
 
-def _is_real(value):
+def is_real(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _is_whole(value):
+def is_whole(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -216,7 +216,7 @@ def _with(expectation):
 
 def _real(accepts=_accepts_all, expectation=""):
     def read(value, key):
-        if not _is_real(value) or not accepts(value):
+        if not is_real(value) or not accepts(value):
             _fail(key, f"must be a number{_with(expectation)}")
         return float(value)
 
@@ -225,7 +225,7 @@ def _real(accepts=_accepts_all, expectation=""):
 
 def _whole(accepts=_accepts_all, expectation=""):
     def read(value, key):
-        if not _is_whole(value) or not accepts(value):
+        if not is_whole(value) or not accepts(value):
             _fail(key, f"must be an integer{_with(expectation)}")
         return value
 

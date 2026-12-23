@@ -40,10 +40,10 @@ class Job:
 
 def _engine():
     if __name__.count(".") >= 2:
-        from ..engine import loop, protocol
+        from ..engine import protocol, run_files
     else:
-        from engine import loop, protocol
-    return SimpleNamespace(loop=loop, protocol=protocol)
+        from engine import protocol, run_files
+    return SimpleNamespace(protocol=protocol, run_files=run_files)
 
 
 def _monitor():
@@ -53,7 +53,7 @@ def _monitor():
 
 
 def render_dir(run_id, folder):
-    return _monitor().folder(run_id) / _engine().loop.RENDERS_DIR / folder
+    return _monitor().folder(run_id) / _engine().run_files.RENDERS_DIR / folder
 
 
 def busy():

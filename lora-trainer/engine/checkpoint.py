@@ -159,3 +159,10 @@ def generator_state(generator):
 
 def restore_generator(generator, state):
     generator.set_state(torch.frombuffer(bytearray(base64.b64decode(state)), dtype=torch.uint8))
+
+
+def drop_older_optimizers(path):
+    for older in path.parent.iterdir():
+        match = STEP_PATTERN.fullmatch(older.name)
+        if match and int(match.group(1)) < _step_of(path):
+            (older / OPTIMIZER_FILE).unlink(missing_ok=True)

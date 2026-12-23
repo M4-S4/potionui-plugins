@@ -6,7 +6,7 @@ import torch
 from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 
-from ..config import CAPTION_STYLES, LORA_KINDS
+from ..config import CAPTION_STYLES, LORA_KINDS, is_real, is_whole
 from ..core_versions import FAMILIES
 from ..errors import EngineError
 from . import headers
@@ -204,10 +204,6 @@ def register(adapter_class):
     return adapter_class
 
 
-def _number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def _profile_problem(profile):
     if not isinstance(profile, dict):
         return "is not a mapping"
@@ -215,16 +211,16 @@ def _profile_problem(profile):
     if unknown:
         return f"has the unknown key {unknown[0]}"
     steps, cfg, shift = (profile.get(name) for name in SAMPLE_SETTINGS)
-    if not (isinstance(steps, int) and not isinstance(steps, bool) and steps >= 1):
+    if not (is_whole(steps) and steps >= 1):
         return "needs steps, a whole number from 1"
-    if not (_number(cfg) and cfg >= 1):
+    if not (is_real(cfg) and cfg >= 1):
         return "needs cfg, a number from 1"
-    if not (_number(shift) and shift > 0):
+    if not (is_real(shift) and shift > 0):
         return "needs shift, a number above 0"
     measured = profile.get(PROFILE_MEASURED)
     if measured is not None and not (
         isinstance(measured, dict) and set(measured) == set(MEASURE_KEYS)
-        and _number(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
+        and is_real(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
     ):
         return f"needs a measure with exactly {', '.join(MEASURE_KEYS)} and seconds_per_image above 0"
     speed = profile.get(PROFILE_SPEED_LORA)
@@ -239,7 +235,7 @@ def _speed_lora(speed):
     digest = speed["sha256"]
     named = isinstance(speed["file"], str) and speed["file"]
     hashed = isinstance(digest, str) and len(digest) == SHA256_HEX and all(char in "0123456789abcdef" for char in digest)
-    return bool(named) and hashed and _number(speed["strength"]) and speed["strength"] > 0
+    return bool(named) and hashed and is_real(speed["strength"]) and speed["strength"] > 0
 
 
 def sample_settings(profile):

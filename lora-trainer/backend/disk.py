@@ -39,10 +39,10 @@ class Estimate:
 
 def _engine():
     if __name__.count(".") >= 2:
-        from ..engine import loop, lora, sampling
+        from ..engine import captions, lora, sampling
     else:
-        from engine import loop, lora, sampling
-    return SimpleNamespace(loop=loop, lora=lora, sampling=sampling)
+        from engine import captions, lora, sampling
+    return SimpleNamespace(captions=captions, lora=lora, sampling=sampling)
 
 
 def _matrices(targets, rank):
@@ -77,14 +77,9 @@ def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
     steps = config.training.max_steps
     if not steps:
         raise ValueError("the disk estimate needs a step limit: training.max_steps is 0")
-    loop = _engine().loop
-    captions = [text for item in items for text in (item.caption, *item.variants)]
-    if config.training.preservation:
-        captions += [loop.class_text(text, config.dataset.trigger) for text in captions]
-    texts = dict.fromkeys(captions + [loop.UNCONDITIONAL] + list(config.samples.prompts))
     text_cache = sum(
         CACHE_FILE_BYTES + (footprint.template_tokens + len(text.encode("utf-8"))) * footprint.text_width * footprint.text_bytes
-        for text in texts
+        for text in _engine().captions.run_texts(config, items)
     )
     flips = 2 if config.dataset.flip else 1
     factor = footprint.latent_factor
