@@ -16,7 +16,7 @@ from src.platform.runtime.native.text_encoders import tokenization
 from src.platform.runtime.native.text_encoders.qwen3 import Qwen3Model
 from src.platform.runtime.native.vae.causal_3d_v2 import AutoEncoderCausal3D_2_2
 from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
-from test_lora_trainer_support import engine  # noqa: F401
+from test_lora_trainer_support import SMALL_VOCABULARY, LightEncoder, engine, with_small_vocabulary  # noqa: F401
 from test_lora_trainer_tiny_run import cache_files, checkpoint_steps, denoiser_128, events, finished, lora_weights, make_run, of_type, run  # noqa: F401
 from tests.platform.runtime.native._quant_layouts import convrot_descriptor, descriptor_blob, reference_quantize_convrot
 
@@ -209,13 +209,14 @@ def test_the_latents_are_scaled_as_the_core_scales_them_and_decode_gives_the_pic
 
 def text_encoder_file(path, vision=True):
     module = filled(Qwen3Model.from_config(
-        {"hidden_size": TEXT, "intermediate_size": 32, "num_layers": 2, "num_hidden_layers": 2, "vocab_size": 151936}, disable_weight_init,
+        {"hidden_size": TEXT, "intermediate_size": 32, "num_layers": 2, "num_hidden_layers": 2, "vocab_size": SMALL_VOCABULARY}, disable_weight_init,
     ), 0.02)
     tower = {"model.visual.patch_embed.proj.bias": torch.zeros(4, dtype=torch.bfloat16)} if vision else {}
     return write(path, {key: value.to(torch.bfloat16) for key, value in module.state_dict().items()} | tower)
 
 
-def test_the_text_encoder_gives_each_caption_with_the_turn_the_disk_estimate_counts(adapter, tmp_path):
+def test_the_text_encoder_gives_each_caption_with_the_turn_the_disk_estimate_counts(adapter, tmp_path, monkeypatch):
+    monkeypatch.setattr(tokenization, "QwenImage21Tokenizer", with_small_vocabulary(tokenization.QwenImage21Tokenizer))
     encoder = adapter.load_text_encoder(text_encoder_file(tmp_path / "te.safetensors"))
     words = len(tokenization.QwenImage21Tokenizer()._tok("a red cat")["input_ids"])
 
@@ -245,11 +246,11 @@ def test_the_load_test_fills_the_qwen_image_preset_the_core_ships(adapter, tmp_p
     assert not [name for name in form if name in bound.stripped or name in bound.admin_pinned]
 
 
-def test_a_whole_run_trains_draws_samples_and_reuses_its_caches(make_run, small_autoencoder, tmp_path):  # noqa: F811
+def test_a_whole_run_trains_draws_samples_and_reuses_its_caches(make_run, small_autoencoder, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(importlib.import_module("engine.families.qwen_image21_io"), "load_text_encoder", lambda path: LightEncoder(TEXT))
     changes = {
         "family": "qwen_image21", "samples.every_steps": 4, "samples.cfg": 4.0, "checkpoints.every_steps": 4, "training.preservation": 1.0,
         "weights.denoiser.path": str(write(tmp_path / "dit.safetensors", denoiser_state(False))),
-        "weights.text_encoder.path": str(text_encoder_file(tmp_path / "te.safetensors")),
         "weights.vae.path": str(write(tmp_path / "vae.safetensors", small_autoencoder.state_dict())),
     }
     run_dir = make_run(**{key.replace(".", "__"): value for key, value in changes.items()})
