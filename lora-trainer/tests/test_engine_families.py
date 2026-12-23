@@ -112,9 +112,9 @@ def test_register_accepts_a_sample_profile_with_a_dated_measure(monkeypatch):
 
 def test_an_unknown_family_is_a_config_error_that_names_it_and_lists_the_known_ones():
     with pytest.raises(EngineError) as caught:
-        get("sdxl")
+        get("unheard_of")
     assert caught.value.error_class == "config"
-    assert "sdxl" in caught.value.message
+    assert "unheard_of" in caught.value.message
     assert "moss_image" in caught.value.message
 
 

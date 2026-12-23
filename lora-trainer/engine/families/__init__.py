@@ -6,11 +6,11 @@ import torch
 from torch import Tensor
 from torch.nn.utils.rnn import pad_sequence
 
-from ..config import CAPTION_STYLES
+from ..config import CAPTION_STYLES, LORA_KINDS
 from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
-ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein", "anima", "qwen_image21", "krea2", "ideogram4")
+ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein", "anima", "qwen_image21", "krea2", "ideogram4", "sdxl")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
@@ -98,6 +98,7 @@ class FamilyAdapter:
     memory_presets: tuple
     load_test: LoadTestRecipe
     preset_fields: dict = {}
+    lora_kinds: tuple = LORA_KINDS
 
     def accepts(self, path):
         raise NotImplementedError
@@ -230,6 +231,13 @@ def adapter_for(config):
             f"weights.denoiser.format: {found!r} is not a format of the family {config.family}, "
             f"which reads {', '.join(adapter.formats)}",
             {"key": "weights.denoiser.format"},
+        )
+    if config.lora.kind not in adapter.lora_kinds:
+        raise EngineError(
+            "config",
+            f"lora.kind: PotionUI cannot load a {config.lora.kind} of the family {config.family}, "
+            f"which trains {', '.join(adapter.lora_kinds)}",
+            {"key": "lora.kind"},
         )
     return adapter
 

@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-DTYPE_BYTES = {"BF16": 2, "F32": 4, "I8": 1, "U8": 1, "F8_E4M3": 1}
+DTYPE_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "I8": 1, "U8": 1, "F8_E4M3": 1}
 DIM, FFN, DEPTH = 8, 12, 2
 PUBLISHED = {"dim": 3072, "ffn_dim": 8192, "depth": 42}
 SIGNATURE = "shared_block_modulation.weight"
@@ -317,3 +317,33 @@ def ideogram_entries(dtype="BF16", descriptor=True, prefix="", older=False, spli
 
 def ideogram_file(path, **options):
     return write_header_file(path, ideogram_entries(**options))
+
+
+SDXL_DIM, SDXL_CONTEXT, SDXL_FFN = 8, 2048, 16
+SDXL_DEPTHS = {
+    "input_blocks.4.1": 2, "input_blocks.5.1": 2, "input_blocks.7.1": 10, "input_blocks.8.1": 10, "middle_block.1": 10,
+    "output_blocks.0.1": 10, "output_blocks.1.1": 10, "output_blocks.2.1": 10,
+    "output_blocks.3.1": 2, "output_blocks.4.1": 2, "output_blocks.5.1": 2,
+}
+SDXL_BLOCK = {
+    **{f"attn1.{name}": [SDXL_DIM, SDXL_DIM] for name in ("to_q", "to_k", "to_v", "to_out.0")},
+    "attn2.to_q": [SDXL_DIM, SDXL_DIM], "attn2.to_k": [SDXL_DIM, SDXL_CONTEXT], "attn2.to_v": [SDXL_DIM, SDXL_CONTEXT],
+    "attn2.to_out.0": [SDXL_DIM, SDXL_DIM], "ff.net.0.proj": [2 * SDXL_FFN, SDXL_DIM], "ff.net.2": [SDXL_DIM, SDXL_FFN],
+}
+
+
+def sdxl_entries(dtype="F16", channels=4, sizes=2816):
+    unet = {"input_blocks.0.0.weight": [320, channels, 3, 3], "label_emb.0.0.weight": [1280, sizes]}
+    for stage, depth in SDXL_DEPTHS.items():
+        unet |= {f"{stage}.{end}.weight": [SDXL_DIM, SDXL_DIM] for end in ("proj_in", "proj_out")}
+        unet |= {f"{stage}.transformer_blocks.{index}.{name}.weight": shape for index in range(depth) for name, shape in SDXL_BLOCK.items()}
+    others = {
+        "first_stage_model.decoder.conv_in.weight": [8, 4, 3, 3],
+        "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight": [16, 768],
+        "conditioner.embedders.1.model.token_embedding.weight": [16, 1280],
+    }
+    return {key: (dtype, shape) for key, shape in {**{f"model.diffusion_model.{key}": shape for key, shape in unet.items()}, **others}.items()}
+
+
+def sdxl_file(path, **options):
+    return write_header_file(path, sdxl_entries(**options))
