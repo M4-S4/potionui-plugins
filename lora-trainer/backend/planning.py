@@ -6,7 +6,9 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, run_config, runs, settings, weights
+from src.plugin_api import generate_ulid
+
+from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, run_config, runs, settings, source, weights
 from . import preflight as checks
 from .captions import TMP_DIR
 from .errors import Forbidden, Invalid
@@ -105,7 +107,8 @@ def _plan(user, app, dataset_id, request):
     found = weights.resolve(user, request.get("models"))
     family = _family(request, engine.families.FAMILIES, _family_of(engine, found[weights.DENOISER]["path"]))
     adapter = engine.families.get(family)
-    options = run_config.settle(recipe, adapter, dataset, request.get("options"))
+    origin = source.find(user, request.get(source.START_FROM), family, found[weights.DENOISER]["sha256"])
+    options = run_config.settle(recipe, adapter, dataset, source.options(origin, request.get("options")))
     layouts = []
     findings = [
         *checks.check_core(compat.core_version(app), settings.force_unvalidated_core()),
@@ -114,12 +117,12 @@ def _plan(user, app, dataset_id, request):
         *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), found[weights.DENOISER]["path"]),
         *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options)), adapter.caption_style),
     ]
-    plan = SimpleNamespace(findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None)
+    plan = SimpleNamespace(findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None, origin=origin)
     if not checks.summarize(findings).can_launch:
         return plan
     layout = layouts[0]
     denoiser = {**found[weights.DENOISER], run_config.FORMAT: layout.format}
-    plan.config = run_config.compose(adapter, recipe, dataset, options, {**found, weights.DENOISER: denoiser}, settings.max_run_hours())
+    plan.config = run_config.compose(adapter, recipe, dataset, options, {**found, weights.DENOISER: denoiser}, settings.max_run_hours(), source.init(origin))
     plan.version = dataset_versions.freeze(user, dataset_id, adapter.caption_style)
     version_dir = paths.version_dir(paths.roots(), dataset_id, plan.version["id"])
     weight_paths = {role: entry["path"] for role, entry in found.items()}
@@ -228,9 +231,9 @@ def create(user, app, dataset_id, request, start=None) -> dict:
         raise Invalid("preflight_failed", "The run cannot start. See the findings.", items=blocking)
     denoiser = plan.found[weights.DENOISER]
     start = start or {}
-    run = runs.insert(
-        user.id, plan.version["id"], denoiser["model_id"], denoiser["sha256"], plan.config,
-        start_after=start.get("at"), idle_minutes=start.get("idle_minutes"),
-    )
-    paths.run_dir(paths.roots(), run["id"]).mkdir(parents=True, exist_ok=True)
-    return run
+    run_id = generate_ulid()
+    with source.prepared(plan.origin, run_id):
+        return runs.insert(
+            user.id, plan.version["id"], denoiser["model_id"], denoiser["sha256"], plan.config,
+            start_after=start.get("at"), idle_minutes=start.get("idle_minutes"), run_id=run_id,
+        )

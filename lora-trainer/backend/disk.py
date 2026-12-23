@@ -96,6 +96,8 @@ def estimate_run_bytes(config, items, targets, footprint) -> Estimate:
     each = lora_file_bytes(targets, config.lora.rank) + TRAINER_STATE_FIXED_BYTES + TRAINER_STATE_ITEM_BYTES * len(items)
     kept = count if config.checkpoints.keep_optimizer else 1
     checkpoints = count * each + kept * optimizer_file_bytes(targets, config.lora.rank, config.optimizer.name)
+    if config.lora.init is not None:
+        checkpoints += lora_file_bytes(targets, config.lora.rank)
     samples = 0
     if config.samples.every_steps:
         renders = math.ceil(steps / config.samples.every_steps) + config.samples.at_start

@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import dataset_versions, datasets, merge, monitor, planning, queue, run_config, runs
+from . import dataset_versions, datasets, merge, monitor, planning, queue, run_config, runs, source
 from .errors import Conflict
 from .routes_common import answer
 
@@ -63,10 +63,16 @@ class Models(Strict):
     vae: str
 
 
+class StartFrom(Strict):
+    run_id: str
+    checkpoint_id: str
+
+
 class Plan(Strict):
     models: Models
     options: Dict[str, Any] = {}
     family: Optional[str] = None
+    start_from: Optional[StartFrom] = None
 
 
 class Start(Strict):
@@ -227,6 +233,11 @@ def preflight(dataset_id: str, body: Plan, request: Request, user: User = Depend
 @router.post("/base-models")
 def base_models(body: Candidates, user: User = Depends(get_current_active_user)):
     return answer(lambda: planning.base_models(user, body.model_dump()))
+
+
+@router.get("/sources")
+def list_sources(user: User = Depends(get_current_active_user)):
+    return answer(lambda: source.offered(user))
 
 
 @router.post("/runs", dependencies=GENERATE)

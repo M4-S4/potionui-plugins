@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import re
 import shutil
@@ -105,6 +106,16 @@ def load_lora(path):
     if not found.is_file():
         raise EngineError("config", f"checkpoint {Path(path).name} has no LoRA file", {"path": str(path)})
     return load_file(found, device="cpu")
+
+
+def load_init(init):
+    path = Path(init.path or "")
+    if not path.is_file():
+        raise EngineError("config", "the LoRA this run starts from is missing", {"path": str(path)})
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != init.sha256:
+            raise EngineError("config", "the LoRA this run starts from is not the file chosen at its creation", {"path": str(path)})
+    return load_file(path, device="cpu")
 
 
 def steps_of(path):

@@ -118,6 +118,7 @@ export function uploadToLibrary(api, file, onPercent, signal) {
 }
 
 export const findBaseModels = (api, modelIds, companions = {}) => plugin(api, 'POST', '/base-models', { model_ids: modelIds, ...companions });
+export const listSources = (api) => plugin(api, 'GET', '/sources');
 export const listRuns = (api) => plugin(api, 'GET', '/runs');
 export const listFinished = (api, everything) => plugin(api, 'GET', everything ? '/finished?all=true' : '/finished');
 export const createRun = (api, fields) => plugin(api, 'POST', '/runs', fields);

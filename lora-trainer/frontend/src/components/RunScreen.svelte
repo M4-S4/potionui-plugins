@@ -15,6 +15,7 @@
 	import { confirm, toast } from '../lib/host.js';
 	import { createSampleImages } from '../lib/media.js';
 	import { createPoller } from '../lib/poller.js';
+	import { originNote } from '../lib/startFrom.js';
 	import { RUN_POLL_MS, cancelMessage, isLive, resultLabel, runActions, runSummary, waitText } from '../lib/runs.js';
 	import { openRunSignal } from '../lib/socket.js';
 	import { runStages } from '../lib/stages.js';
@@ -153,6 +154,9 @@
 
 		{#if stages.stages.length}
 			<StageList plan={stages} />
+		{/if}
+		{#if originNote(run?.config)}
+			<p class="text-xs text-fg-muted">{originNote(run.config)}</p>
 		{/if}
 		{#if sampleProfileNote(run?.config?.samples)}
 			<p class="text-xs text-fg-muted">{sampleProfileNote(run.config.samples)}</p>

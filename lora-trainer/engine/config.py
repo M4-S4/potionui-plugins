@@ -73,6 +73,14 @@ class Buckets:
 
 
 @dataclass(frozen=True)
+class Init:
+    run_id: str
+    step: int
+    sha256: str
+    path: str | None = None
+
+
+@dataclass(frozen=True)
 class Lora:
     rank: int
     alpha: float
@@ -82,6 +90,7 @@ class Lora:
     kind: str = LORA_KINDS[0]
     factor: int = AUTO_FACTOR
     compute: str = LORA_COMPUTES[0]
+    init: Init | None = None
 
 
 @dataclass(frozen=True)
@@ -380,6 +389,7 @@ SECTIONS = {
             "kind": _choice(LORA_KINDS),
             "factor": _whole(lambda number: number == AUTO_FACTOR or number >= 2, f"{AUTO_FACTOR} or >= 2"),
             "compute": _choice(LORA_COMPUTES),
+            "init": _section(Init, {"run_id": _text, "step": _POSITIVE_WHOLE, "sha256": _sha256, "path": _absolute_path}),
         },
         _check_lora,
     ),

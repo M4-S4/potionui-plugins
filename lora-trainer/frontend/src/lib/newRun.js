@@ -241,7 +241,7 @@ export function optionsOf(form) {
 }
 
 function keyOf(plan, form, items) {
-	return JSON.stringify([plan?.family ?? null, plan?.models, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
+	return JSON.stringify([plan?.family ?? null, plan?.models, plan?.start_from ?? null, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
 }
 
 function diskOf(data) {
@@ -256,7 +256,7 @@ export function checked(plan, data, items = []) {
 		form,
 		key: keyOf(plan, form, items),
 		canLaunch: data?.can_launch === true && form !== null,
-		request: { ...(plan.family ? { family: plan.family } : {}), models: plan.models, options: data?.options },
+		request: { ...(plan.family ? { family: plan.family } : {}), models: plan.models, ...(plan.start_from ? { start_from: plan.start_from } : {}), options: data?.options },
 		disk: diskOf(data)
 	};
 }
@@ -292,17 +292,18 @@ function parsed(text) {
 }
 
 export function checkRecord(plan, data, check) {
-	return JSON.stringify({ chosen: plan.models, family: plan.family ?? null, data, key: check.key });
+	return JSON.stringify({ chosen: plan.models, family: plan.family ?? null, start_from: plan.start_from ?? null, data, key: check.key });
 }
 
 export function restoreCheck(text, items) {
 	const record = parsed(text);
 	if (!isObject(record) || !isObject(record.chosen)) return null;
-	const plan = planOf(record.chosen, record.family);
-	if (!plan) return null;
+	const models = planOf(record.chosen, record.family);
+	if (!models) return null;
+	const plan = record.start_from ? { ...models, start_from: record.start_from } : models;
 	const check = checked(plan, record.data, items);
 	if (check.key !== record.key) return null;
-	return { chosen: plan.models, family: plan.family ?? null, check, report: groupFindings(record.data, items) };
+	return { chosen: plan.models, family: plan.family ?? null, startFrom: record.start_from?.checkpoint_id ?? '', check, report: groupFindings(record.data, items) };
 }
 
 export function familyLabel(families, family) {

@@ -112,6 +112,14 @@ Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB ca
 
 Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the 900 steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
 
+### Start from
+
+**Start from**, under the models of New run, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
+
+The new run keeps the rank, the alpha and the adapter of that LoRA; they cannot be changed. Everything else is new: the optimizer, the order of the images, the seed, and the steps, which count from 1. The learning rate rises over the first 50 steps by default, because the optimizer knows nothing yet about a LoRA that already learned; this value was not measured. **Samples before training** then shows what the LoRA drew before the new steps.
+
+The run works on its own copy of the LoRA, so the first run can be cleaned up afterwards. Another base model, even of the same family, is refused, and so is a LoRA that was not trained here. To train a run further on the same images with nothing else changed, use **Add steps** on its Result screen: it goes on exactly from where the run stopped.
+
 ### All the options
 
 | Option | Default | Range |
@@ -258,7 +266,7 @@ It is not offered when the training state was removed by **Clean up**, when the 
 
 ### Clean up
 
-**Clean up** deletes every checkpoint but the last exported one, the optimizer state, and the text and image caches of the run, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the list and can no longer be exported.
+**Clean up** deletes every checkpoint but the last exported one, the optimizer state, the text and image caches of the run and its copy of the LoRA it started from, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the list and can no longer be exported.
 
 ## Assistant and MCP
 

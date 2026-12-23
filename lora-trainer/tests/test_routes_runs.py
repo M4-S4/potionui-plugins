@@ -22,7 +22,7 @@ from .run_support import CONFIG, at, create, walk
 BASE = f"/api/plugins/{PLUGIN_ID}"
 RUNS = f"{BASE}/runs"
 MODELS = {"denoiser": "denoiser-1", "text_encoder": "encoder-1", "vae": "vae-1"}
-PLAN = {"models": MODELS, "options": {"rank": 8}, "family": "moss_image"}
+PLAN = {"models": MODELS, "options": {"rank": 8}, "family": "moss_image", "start_from": None}
 NEW_RUN = {**PLAN, "dataset_id": ULID}
 PREFLIGHT = f"{BASE}/datasets/{ULID}/preflight"
 FIRST_CHECKPOINT, SECOND_CHECKPOINT = (10, "checkpoints/step-10"), (20, "checkpoints/step-20")
@@ -121,7 +121,7 @@ def test_a_preflight_hands_the_body_to_planning_and_answers_its_report(site, pla
 def test_a_preflight_without_options_or_family_hands_their_defaults_to_planning(site, plans):
     data(site().post(PREFLIGHT, json={"models": MODELS}))
 
-    assert plans.calls[0][3] == {"models": MODELS, "options": {}, "family": None}
+    assert plans.calls[0][3] == {"models": MODELS, "options": {}, "family": None, "start_from": None}
 
 
 def test_a_failed_preflight_comes_through_with_its_findings(site, monkeypatch):

@@ -426,6 +426,21 @@ test('a check of a plan with a model family sends the family, goes stale when th
 	assert.equal('family' in launchBody('d1', checked(PLAN, ANSWER)), false);
 });
 
+test('a check of a run started from a LoRA sends it, goes stale when it changes and comes back with it', () => {
+	const from = (id) => ({ ...PLAN, start_from: { run_id: 'r1', checkpoint_id: id } });
+	const check = checked(from('c1'), ANSWER);
+	const restored = restoreCheck(checkRecord(from('c1'), ANSWER, check), []);
+
+	assert.deepEqual(launchBody('d1', check).start_from, { run_id: 'r1', checkpoint_id: 'c1' });
+	assert.equal(isStale(check, from('c2'), check.form), true);
+	assert.equal(isStale(check, PLAN, check.form), true);
+	assert.equal(isStale(check, from('c1'), check.form), false);
+	assert.equal(restored.startFrom, 'c1');
+	assert.equal(launchReady(restored.check, from('c1'), restored.check.form), true);
+	assert.equal(restoreCheck(checkRecord(PLAN, ANSWER, checked(PLAN, ANSWER)), []).startFrom, '');
+	assert.equal('start_from' in launchBody('d1', checked(PLAN, ANSWER)), false);
+});
+
 test('the family of the base model is named only when the server trains more than one', () => {
 	const families = [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'Twin' }];
 

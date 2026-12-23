@@ -22,8 +22,12 @@ def _engine():
     return SimpleNamespace(checkpoint=checkpoint)
 
 
+def lora_file(folder, row):
+    return folder / row["path"] / _engine().checkpoint.LORA_FILE
+
+
 def exportable(folder, row):
-    return (folder / row["path"] / _engine().checkpoint.LORA_FILE).is_file()
+    return lora_file(folder, row).is_file()
 
 
 def _name(row):

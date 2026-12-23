@@ -72,6 +72,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - **Caption dropout.** New run has a field for the share of the steps trained without the caption, and **Also train at** now sits with the main options.
 - **Training time.** The time shown before a launch follows the sizes the run trains at.
 - **Add steps.** A finished run can train further from where it stopped, from its Result screen, without starting over.
+- **Start from.** A new run can start from a LoRA you already trained instead of the base model alone, on the same dataset or another one. The effect on quality was not measured.
 
 ### What changed in 0.3.0
 

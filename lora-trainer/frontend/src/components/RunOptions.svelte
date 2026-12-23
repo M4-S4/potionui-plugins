@@ -2,7 +2,9 @@
 	import { boundNote, extraSides, fitToSteps, isExtra, qualityNote, toggleExtra, withResolution } from '../lib/newRun.js';
 	import { FIELD, LABEL } from './field.js';
 
-	let { form = $bindable(), choices } = $props();
+	let { form = $bindable(), choices, fixed = [] } = $props();
+
+	const FIXED_NOTE = 'As in the LoRA this run starts from.';
 
 	const NUMBERS = [
 		['rank', 'Rank'],
@@ -44,11 +46,11 @@
 
 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 	{#each NUMBERS as [name, label] (name)}
-		{@const note = boundNote(name, lowered, form)}
+		{@const note = fixed.includes(name) ? FIXED_NOTE : boundNote(name, lowered, form)}
 		<div class="flex flex-col gap-1">
 			<label class={LABEL}>
 				{label}
-				<input class={FIELD} type="number" step="any" bind:value={form[name]} onchange={name === STEPS ? fit : undefined} />
+				<input class={FIELD} type="number" step="any" bind:value={form[name]} disabled={fixed.includes(name)} onchange={name === STEPS ? fit : undefined} />
 			</label>
 			{#if note}
 				<span class="truncate text-xs text-fg-muted" title={note}>{note}</span>
@@ -110,7 +112,7 @@
 		<input class="mt-1" type="checkbox" bind:checked={form.samples_at_start} />
 		<span class="flex flex-col gap-0.5">
 			Samples before training
-			<span class="text-xs text-fg-muted">Draws the sample prompts with the base model alone, to compare with the trained steps. Untick it to save one round of samples.</span>
+			<span class="text-xs text-fg-muted">Draws the sample prompts with {fixed.length ? 'the LoRA this run starts from' : 'the base model alone'}, to compare with the trained steps. Untick it to save one round of samples.</span>
 		</span>
 	</label>
 	<label class="flex items-start gap-2 text-sm text-fg sm:col-span-2 lg:col-span-4">
@@ -137,13 +139,13 @@
 		<div class="flex flex-col gap-1 sm:max-w-xs">
 			<label class={LABEL}>
 				Adapter
-				<select class={FIELD} bind:value={form.lora_kind}>
+				<select class={FIELD} bind:value={form.lora_kind} disabled={fixed.includes('lora_kind')}>
 					{#each choices.lora_kind as kind (kind)}
 						<option value={kind}>{KIND_LABELS[kind] ?? kind}</option>
 					{/each}
 				</select>
 			</label>
-			<span class="text-xs text-fg-muted">{KIND_HELP}</span>
+			<span class="text-xs text-fg-muted">{fixed.includes('lora_kind') ? FIXED_NOTE : KIND_HELP}</span>
 		</div>
 	</fieldset>
 	<label class="{LABEL} sm:col-span-2 lg:col-span-4">

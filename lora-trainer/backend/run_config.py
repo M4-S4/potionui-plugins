@@ -20,6 +20,7 @@ else:
     from engine.families import sample_settings
 
 CONFIG_FILE = "config.yaml"
+INIT_FILE = "init.safetensors"
 MAX_STEPS = "max_steps"
 RANK_LIMIT = 128
 ALPHA_LIMIT = 128
@@ -49,6 +50,8 @@ PRESERVATION_EVERY_LIMIT = 100
 EXTRA_RESOLUTIONS = "extra_resolutions"
 CAPTION_DROPOUT = "caption_dropout"
 LORA_KIND = "lora_kind"
+WARMUP_STEPS = "warmup_steps"
+INIT = "init"
 LORA_COMPUTE = "lora_compute"
 WEIGHT_LIMIT = 1000
 PROMPT = "prompt"
@@ -152,7 +155,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         MAX_STEPS: (max_steps, _kept),
         RESOLUTION: (resolution, _kept),
         SCHEDULER: (recipe.scheduler, partial(_choice, options=offered[SCHEDULER])),
-        "warmup_steps": (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
+        WARMUP_STEPS: (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
         "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
         CHECKPOINT_EVERY: (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
         SAMPLE_EVERY: (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
@@ -229,7 +232,7 @@ def _preset(adapter, denoiser_format):
     raise Invalid(*NO_PRESET)
 
 
-def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
+def compose(adapter, recipe, dataset, options, found, max_hours, init=None) -> dict:
     denoiser_format = found[weights.DENOISER][FORMAT]
     chosen = {role: {"model_id": found[role]["model_id"], "sha256": found[role]["sha256"]} for role in weights.ROLES}
     chosen[weights.DENOISER][FORMAT] = denoiser_format
@@ -260,6 +263,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             **({ANCHOR_WEIGHT: options[ANCHOR_WEIGHT]} if options[ANCHOR_WEIGHT] else {}),
             **({"rank_by_sigma": options[RANK_FLOOR]} if options[RANK_FLOOR] else {}),
             **({"kind": options[LORA_KIND]} if options[LORA_KIND] != LORA_KINDS[0] else {"compute": compute} if compute else {}),
+            **({INIT: init} if init else {}),
         },
         "noise": deepcopy(adapter.noise),
         "optimizer": {
@@ -267,7 +271,7 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
             "lr": options[LEARNING_RATE],
             "weight_decay": recipe.weight_decay,
             SCHEDULER: options[SCHEDULER],
-            "warmup_steps": options["warmup_steps"],
+            WARMUP_STEPS: options[WARMUP_STEPS],
         },
         "training": {
             "batch_size": recipe.batch_size,
@@ -294,8 +298,10 @@ def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
     }
 
 
-def document(run, weight_paths, version_dir, speed_path=None) -> dict:
+def document(run, weight_paths, version_dir, speed_path=None, init_path=None) -> dict:
     full = deepcopy(run["config"])
+    if init_path is not None:
+        full["lora"][INIT]["path"] = str(Path(init_path).absolute())
     if speed_path is not None:
         full["samples"][SPEED_LORA]["path"] = str(Path(speed_path).absolute())
     full["run_id"] = run["id"]
@@ -338,7 +344,8 @@ def located(run) -> dict:
     weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
     speed = run["config"]["samples"].get(SPEED_LORA)
     speed_path = None if speed is None else weights.locate(speed["model_id"], speed["sha256"])
-    return document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path)
+    init_path = paths.run_dir(paths.roots(), run["id"]) / INIT_FILE if INIT in run["config"]["lora"] else None
+    return document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path, init_path)
 
 
 def write(run, run_dir) -> None:

@@ -116,7 +116,7 @@ def confirm(user_id, **arguments):
 def test_the_plan_runs_the_check_on_the_running_core_and_gives_a_launch_token_only_when_the_run_can_start(launcher):
     planned = answer(tools.PlanTool, OWNER, dataset_id=DATASET, models=MODELS, options={"max_steps": 1800})
 
-    assert launcher.checks == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"max_steps": 1800}, "family": None})]
+    assert launcher.checks == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"max_steps": 1800}, "family": None, "start_from": None})]
     assert launcher.checks[0][1] is not None
     assert planned["can_launch"] is True and planned["launch_token"] and planned["token_expires_in_s"] == tools.TOKEN_SECONDS
     launcher.can_launch = False
@@ -134,7 +134,7 @@ def test_the_start_preview_launches_nothing_and_the_confirmed_start_launches_the
     assert preview.success and preview.preview.action == "Start a LoRA training run" and launcher.created[1:] == []
     assert any("1800" in item for item in preview.preview.items)
     assert started.success and json.loads(started.data)["id"] == "RUN"
-    assert launcher.created == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"rank": 8}, "family": None})]
+    assert launcher.created == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"rank": 8}, "family": None, "start_from": None})]
     assert not again.success and again.error.startswith("launch_token_invalid")
 
 
@@ -148,4 +148,4 @@ def test_a_token_of_another_user_an_expired_token_or_a_refused_launch_starts_not
 
     theirs = answer(tools.PlanTool, OTHER, dataset_id=DATASET, models=MODELS)["launch_token"]
     assert confirm(OTHER, launch_token=theirs).error.startswith("preflight_failed")
-    assert launcher.created == [(OTHER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {}, "family": None})]
+    assert launcher.created == [(OTHER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {}, "family": None, "start_from": None})]

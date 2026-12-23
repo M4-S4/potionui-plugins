@@ -7,7 +7,7 @@
 	import Notice from './Notice.svelte';
 	import RunOptions from './RunOptions.svelte';
 	import { FIELD, LABEL } from './field.js';
-	import { createRun, findBaseModels, getDataset, getLibraryItem, listItems, listModels, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
+	import { createRun, findBaseModels, getDataset, getLibraryItem, listItems, listModels, listSources, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
 	import { createThumbnails } from '../lib/media.js';
@@ -18,6 +18,7 @@
 		companionChoices,
 		companionNote,
 		familyLabel,
+		fitToSteps,
 		isStale,
 		launchBody,
 		launchReady,
@@ -33,6 +34,7 @@
 		trainingChoices
 	} from '../lib/newRun.js';
 	import { isPreserving, withPreservation } from '../lib/preservation.js';
+	import { SHAPE_OPTIONS, startGroups, startOrigin, withOrigin } from '../lib/startFrom.js';
 	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
 
 	let { api, admin, datasetId, onBack, onLaunched } = $props();
@@ -61,6 +63,8 @@
 	let lists = [];
 	let chosen = $state(Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, ''])));
 	let form = $state(null);
+	let sources = $state.raw([]);
+	let startFrom = $state('');
 	let wanted = $state.raw({});
 	let check = $state.raw(null);
 	let report = $state.raw(null);
@@ -71,7 +75,9 @@
 	let start = $state({ later: false, at: '', idleMinutes: 30 });
 
 	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
-	const plan = $derived(planOf(chosen, base?.family ?? family));
+	const startChoices = $derived(startGroups(sources, chosen[BASE.role], (date) => date.toLocaleString()));
+	const origin = $derived(startOrigin(sources, chosen[BASE.role], startFrom));
+	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? family), origin));
 	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
 	const quality = $derived(optionChoices.sample_quality.find((offered) => offered.value === form?.sample_quality) ?? null);
 	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps, sampleSeconds(form, quality?.measure), form ?? wanted));
@@ -87,16 +93,18 @@
 	});
 
 	async function load() {
-		const [found, itemList, ...listed] = await Promise.all([
+		const [found, itemList, startable, ...listed] = await Promise.all([
 			getDataset(api, datasetId),
 			listItems(api, datasetId),
+			listSources(api),
 			...MODEL_ROLES.map(({ type }) => listModels(api, type, admin))
 		]);
-		const refused = [found, itemList, ...listed].find((result) => !result.ok);
+		const refused = [found, itemList, startable, ...listed].find((result) => !result.ok);
 		loadError = refused?.error.message ?? '';
 		if (refused) return;
 		dataset = found.data;
 		items = itemList.data ?? [];
+		sources = startable.data ?? [];
 		lists = listed.map((result) => modelChoices(result.data));
 		await offer(null);
 		for (const { role } of COMPANION_ROLES) {
@@ -132,7 +140,9 @@
 		const restored = restoreCheck(savedChecks.read(storage(), datasetId), items);
 		if (restored?.family && restored.family !== family) await offer(restored.family);
 		if (!restored || !MODEL_ROLES.every(({ role }) => choices[role]?.some((choice) => choice.id === restored.chosen[role]))) return;
+		if (restored.startFrom && !startOrigin(sources, restored.chosen[BASE.role], restored.startFrom)) return;
 		Object.assign(chosen, restored.chosen);
+		startFrom = restored.startFrom;
 		check = restored.check;
 		form = check.form;
 		report = restored.report;
@@ -177,6 +187,11 @@
 	function train(on) {
 		if (form) form = withPreservation(form, on);
 		else wanted = withPreservation({}, on);
+	}
+
+	function chooseStart(id) {
+		startFrom = id;
+		if (form && origin) form = fitToSteps({ ...form, ...origin.options }).form;
 	}
 
 	async function runCheck() {
@@ -243,6 +258,22 @@
 					</label>
 				{/each}
 			</div>
+			{#if startChoices.length}
+				<label class="{LABEL} sm:max-w-md">
+					Start from
+					<select class={FIELD} value={origin ? startFrom : ''} onchange={(event) => chooseStart(event.currentTarget.value)}>
+						<option value="">The base model alone</option>
+						{#each startChoices as run (run.id)}
+							<optgroup label={run.label}>
+								{#each run.checkpoints as checkpoint (checkpoint.id)}
+									<option value={checkpoint.id}>{checkpoint.label}</option>
+								{/each}
+							</optgroup>
+						{/each}
+					</select>
+					<span class="text-xs text-fg-subtle">{origin ? 'The run trains this LoRA further on this dataset, with its rank, alpha and adapter. Its steps count from 1.' : 'Or a LoRA you already trained on this base model, to train it further on this dataset.'}</span>
+				</label>
+			{/if}
 			{#if shownFamily}
 				<p class="text-sm text-fg-muted">Model family: <span class="text-fg">{shownFamily}</span></p>
 			{/if}
@@ -278,7 +309,7 @@
 			<details class="rounded-lg border border-line bg-surface-1 p-4">
 				<summary class="cursor-pointer text-md font-semibold text-fg">Advanced options</summary>
 				<div class="pt-3">
-					<RunOptions bind:form choices={optionChoices} />
+					<RunOptions bind:form choices={optionChoices} fixed={origin ? SHAPE_OPTIONS : []} />
 				</div>
 			</details>
 		{/if}

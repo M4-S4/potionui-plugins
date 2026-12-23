@@ -483,6 +483,8 @@ class Run:
             self.scheduler.load_state_dict(trainer_state["scheduler"])
             self.apply_learning_rate()
             self.resumed = None
+        elif config.lora.init is not None:
+            self.injection.load_state_dict(checkpoint.load_init(config.lora.init))
         self.module = module
 
     def offload(self, blocks):

@@ -133,10 +133,10 @@ def _move(cursor, row, target, interrupted_by=None, error=None):
     return _write(cursor, row["id"], changes)
 
 
-def insert(owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config, start_after=None, idle_minutes=None):
+def insert(owner_user_id, dataset_version_id, base_model_id, base_model_sha256, config, start_after=None, idle_minutes=None, run_id=None):
     from src.plugin_api import db
 
-    run_id = generate_ulid()
+    run_id = run_id or generate_ulid()
     now = _now()
     with LOCK, db.get_cursor() as cursor:
         cursor.execute(
