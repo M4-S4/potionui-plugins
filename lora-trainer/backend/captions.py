@@ -27,6 +27,7 @@ SEPARATORS = r"[\s,:;.\-]*"
 CAPTION_BREAK = re.compile(r"\n\s*\n")
 LIST_MARK = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+")
 MAX_CAPTIONS = 1 + dataset_items.MAX_VARIANTS
+INSTRUCTIONS = {dataset_items.PROSE: "caption_instruction", dataset_items.TAGS: "tag_instruction"}
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class Job:
     total: int
+    style: str = dataset_items.PROSE
     state: str = RUNNING
     done: int = 0
     failed: int = 0
@@ -42,7 +44,7 @@ class Job:
     task: asyncio.Task | None = field(default=None, repr=False)
 
     def view(self):
-        return {"state": self.state, "total": self.total, "done": self.done, "failed": self.failed, "error": self.error}
+        return {"state": self.state, "style": self.style, "total": self.total, "done": self.done, "failed": self.failed, "error": self.error}
 
 
 JOBS = {}
@@ -132,34 +134,40 @@ def _image(user, ref, storage):
         raise _refused("media_unreadable", UNREADABLE_MESSAGE) from None
 
 
-async def caption_item(user, dataset, item):
+def _texts(dataset, reply, style):
+    if style != dataset_items.PROSE:
+        return [text for text in [_clean(dataset, reply)] if text]
+    chunks = (_clean(dataset, LIST_MARK.sub("", chunk)) for chunk in CAPTION_BREAK.split(reply))
+    return list(dict.fromkeys(text for text in chunks if text))[:MAX_CAPTIONS]
+
+
+async def caption_item(user, dataset, item, style=dataset_items.PROSE):
     from src.plugin_api import prompts
 
     storage = paths.storage_dir().resolve()
     path, temporary = await asyncio.to_thread(_image, user, json.loads(item["media_ref"]), storage)
     try:
         media = [{"value": path.relative_to(storage).as_posix(), "media_type": dataset_items.IMAGE}]
-        reply = await prompts.write_prompt_for_preset(user.id, RECIPES[dataset["recipe"]].caption_instruction, media=media)
+        reply = await prompts.write_prompt_for_preset(user.id, getattr(RECIPES[dataset["recipe"]], INSTRUCTIONS[style]), media=media)
     finally:
         if temporary:
             path.unlink(missing_ok=True)
-    chunks = (_clean(dataset, LIST_MARK.sub("", chunk)) for chunk in CAPTION_BREAK.split(reply["text"]))
-    texts = list(dict.fromkeys(text for text in chunks if text))[:MAX_CAPTIONS]
+    texts = _texts(dataset, reply["text"], style)
     if not texts:
         raise _refused("empty_reply", EMPTY_MESSAGE)
     return texts
 
 
-def _uncaptioned(item):
-    return item["state"] == dataset_items.ACTIVE and not item["caption"]
+def _uncaptioned(item, style):
+    return item["state"] == dataset_items.ACTIVE and not dataset_items.caption_for(item, style)
 
 
-def _pending(user, item_id):
+def _pending(user, item_id, style):
     try:
         item = datasets.child(user, dataset_items.TABLE, item_id, "item")
     except TrainerError:
         return None
-    return item if _uncaptioned(item) else None
+    return item if _uncaptioned(item, style) else None
 
 
 async def _run(user, dataset, item_ids, job):
@@ -170,18 +178,19 @@ async def _run(user, dataset, item_ids, job):
             if job.stopping:
                 job.state = CANCELLED
                 return
-            item = _pending(user, item_id)
+            item = _pending(user, item_id, job.style)
             if item is not None:
                 try:
-                    text, *variants = await caption_item(user, dataset, item)
+                    text, *variants = await caption_item(user, dataset, item, job.style)
                 except PromptWriteRefused as refused:
                     if refused.code not in ONE_FILE_CODES:
                         raise
                     job.failed += 1
                     continue
-                if _pending(user, item_id) is not None:
-                    dataset_items.set_caption(user, item_id, text)
-                    dataset_items.set_variants(user, item_id, variants)
+                if _pending(user, item_id, job.style) is not None:
+                    dataset_items.set_caption(user, item_id, text, job.style)
+                    if job.style == dataset_items.PROSE:
+                        dataset_items.set_variants(user, item_id, variants)
             job.done += 1
         job.state = DONE
     except PromptWriteRefused as refused:
@@ -193,7 +202,8 @@ async def _run(user, dataset, item_ids, job):
         job.state, job.error = FAILED, {"code": UNEXPECTED_CODE, "message": UNEXPECTED_MESSAGE}
 
 
-async def start(user, dataset_id):
+async def start(user, dataset_id, style=dataset_items.PROSE):
+    dataset_items.check_style(style, tuple(INSTRUCTIONS))
     dataset = datasets.own(user, dataset_id)
     current = JOBS.get(dataset_id)
     if current is not None and current.state == RUNNING:
@@ -201,8 +211,8 @@ async def start(user, dataset_id):
     writer = writer_state(user)
     if not writer["available"]:
         raise Conflict("captioning_unavailable", writer["message"])
-    item_ids = [item["id"] for item in dataset_items.list_for(user, dataset_id) if _uncaptioned(item)]
-    job = Job(total=len(item_ids))
+    item_ids = [item["id"] for item in dataset_items.list_for(user, dataset_id) if _uncaptioned(item, style)]
+    job = Job(total=len(item_ids), style=style)
     JOBS[dataset_id] = job
     job.task = asyncio.get_running_loop().create_task(_run(user, dataset, item_ids, job))
     return job.view()

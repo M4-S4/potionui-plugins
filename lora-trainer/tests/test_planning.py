@@ -583,10 +583,16 @@ def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of
     assert not blocked["can_launch"]
     assert {code for code, item_id in blocking(blocked) if item_id} == {"empty_caption"}
     for number, item in enumerate(added):
-        dataset_items.set_caption(twin.owner, item["id"], f"tag{number}, smile", style="tags")
+        dataset_items.set_caption(twin.owner, item["id"], f"1girl, solo, smile, park, daylight, upper body, tag{number}", style="tags")
+        dataset_items.set_variants(twin.owner, item["id"], ["zxq in prose"])
+    checked = preflight(twin, request=asked)
 
     run = create(twin, request=asked)
 
     folder = paths.version_dir(paths.roots(), twin.dataset["id"], run["dataset_version_id"])
     written = json.loads((folder / dataset_versions.CAPTIONS_FILE).read_text(encoding="utf-8"))
-    assert [entry["caption"] for entry in written["items"]] == [f"tag{number}, smile" for number in range(len(added))]
+    assert [entry["caption"] for entry in written["items"]] == [
+        f"1girl, solo, smile, park, daylight, upper body, tag{number}" for number in range(len(added))
+    ]
+    assert checked["caption_style"] == "tags"
+    assert not {"similar_captions", "captions_alike", "trigger_in_caption"} & {finding["code"] for finding in checked["findings"]}

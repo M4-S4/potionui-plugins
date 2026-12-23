@@ -358,7 +358,8 @@ test('excluding, removing, recaptioning or changing the variants of an image aft
 
 	assert.equal(launchReady(check, PLAN, check.form, items), true);
 	assert.equal(launchReady(check, PLAN, check.form, items.map((item) => ({ ...item }))), true);
-	assert.equal(launchReady(check, PLAN, check.form, items.map((item) => ({ ...item, variants: [] }))), true);
+	assert.equal(launchReady(check, PLAN, check.form, items.map((item) => ({ ...item, variants: [], styled_captions: {} }))), true);
+	assert.equal(launchReady(check, PLAN, check.form, [items[0], { ...items[1], styled_captions: { tags: 'smile' } }]), false);
 	for (const changed of [
 		[items[0], { ...items[1], state: 'excluded' }],
 		[items[0]],
@@ -391,6 +392,7 @@ test('a launch refused by the checks shows the blocking findings it lists, any o
 
 	assert.deepEqual(refusedFindings({ code: 'preflight_failed', message: 'See the findings.', status: 400, items: blocking }, items), {
 		canLaunch: false,
+		captionStyle: 'prose',
 		blocking: ['Add images'],
 		warnings: [],
 		images: [{ itemId: 'b', position: 2, blocking: ['Write a caption'], warnings: [], partners: [], captionPartners: [], caption: true }]

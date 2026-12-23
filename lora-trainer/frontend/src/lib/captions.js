@@ -1,3 +1,5 @@
+import { PROSE } from './items.js';
+
 export const POLL_MS = 1500;
 const IDLE = 'idle';
 const RUNNING = 'running';
@@ -8,6 +10,18 @@ const RESUMABLE = [CANCELLED, FAILED];
 const NO_WRITER = 'Captions cannot be written automatically on this server';
 const NOTHING_TO_CAPTION = 'Every active image already has a caption';
 const STOPPED = 'Captioning stopped on an error';
+const STYLES = {
+	[PROSE]: { label: 'Prose', placeholder: 'Describe the pose, framing, clothing, setting and light' },
+	tags: { label: 'Tags', placeholder: '1girl, smile, upper body, park, daylight' }
+};
+
+export function styleLabel(style) {
+	return STYLES[style]?.label ?? style;
+}
+
+export function stylePlaceholder(style) {
+	return STYLES[style]?.placeholder ?? '';
+}
 
 function count(value) {
 	return Number.isInteger(value) && value > 0 ? value : 0;
@@ -17,6 +31,11 @@ function text(value) {
 	return typeof value === 'string' ? value : '';
 }
 
+function readStyles(value) {
+	const styles = Array.isArray(value) ? value.filter((style) => typeof style === 'string') : [];
+	return styles.length ? styles : [PROSE];
+}
+
 export function readJob(data) {
 	return {
 		state: text(data?.state) || IDLE,
@@ -24,13 +43,15 @@ export function readJob(data) {
 		done: count(data?.done),
 		failed: count(data?.failed),
 		error: text(data?.error?.message),
-		template: text(data?.template)
+		template: text(data?.template),
+		style: text(data?.style) || PROSE,
+		styles: readStyles(data?.styles)
 	};
 }
 
 export function nextJob(previous, data) {
 	const next = readJob(data);
-	return { ...next, template: next.template || previous.template };
+	return { ...next, template: next.template || previous.template, styles: data?.styles ? next.styles : previous.styles };
 }
 
 export function readWriter(data) {
@@ -52,8 +73,8 @@ export function isFailed(job) {
 	return job.state === FAILED;
 }
 
-export function canResume(job, uncaptioned) {
-	return RESUMABLE.includes(job.state) && uncaptioned > 0;
+export function canResume(job, uncaptioned, style = PROSE) {
+	return job.style === style && RESUMABLE.includes(job.state) && uncaptioned > 0;
 }
 
 export function startBlocker(writer, uncaptioned) {
@@ -73,5 +94,6 @@ const LINES = {
 };
 
 export function jobLine(job) {
-	return LINES[job.state]?.(job) ?? '';
+	const line = LINES[job.state]?.(job) ?? '';
+	return line && job.styles.length > 1 ? `${styleLabel(job.style)}. ${line}` : line;
 }

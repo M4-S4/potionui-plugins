@@ -12,7 +12,7 @@ from .dataset_support import ADMIN, OTHER, OWNER, make_user
 from .test_captions import BLIND, fill, remote, storage, stored, writer  # noqa: F401
 
 BASE = f"http://test/api/plugins/{PLUGIN_ID}"
-IDLE = {"state": "idle", "total": 0, "done": 0, "failed": 0, "error": None}
+IDLE = {"state": "idle", "style": "prose", "total": 0, "done": 0, "failed": 0, "error": None}
 
 
 @pytest.fixture
@@ -60,7 +60,7 @@ async def test_before_any_start_the_state_is_idle_and_comes_with_the_typing_temp
     async with site() as client:
         answer = (await client.get(captions_url(dataset))).json()
 
-    assert answer == {"success": True, "data": {**IDLE, "template": "zxq woman, "}}
+    assert answer == {"success": True, "data": {**IDLE, "template": "zxq woman, ", "styles": ["prose"]}}
 
 
 async def test_a_started_job_writes_the_captions_and_reports_its_progress(site, dataset, library):
@@ -71,8 +71,32 @@ async def test_a_started_job_writes_the_captions_and_reports_its_progress(site, 
         finished = (await client.get(captions_url(dataset))).json()["data"]
 
     assert (started["state"], started["total"]) == ("running", 3)
-    assert {key: finished[key] for key in IDLE} == {"state": "done", "total": 3, "done": 3, "failed": 0, "error": None}
+    assert {key: finished[key] for key in IDLE} == {"state": "done", "style": "prose", "total": 3, "done": 3, "failed": 0, "error": None}
     assert stored(dataset) == {item["id"]: f"caption {number}" for number, item in enumerate(items, start=1)}
+
+
+async def test_a_job_and_a_suggestion_follow_the_style_asked_and_an_unknown_one_is_refused(site, dataset, library):
+    item = fill(dataset, library, 1)[0]
+    async with site() as client:
+        await client.post(captions_url(dataset), params={"style": "tags"})
+        await captions.JOBS[dataset["id"]].task
+        listed = (await client.get(f"{BASE}/datasets/{dataset['id']}/items")).json()["data"][0]
+        suggested = (await client.post(f"{BASE}/items/{item['id']}/caption", params={"style": "tags"})).json()["data"]
+        refused(await client.post(captions_url(dataset), params={"style": "haiku"}), 400, "invalid_caption_style")
+        refused(await client.post(f"{BASE}/items/{item['id']}/caption", params={"style": "json"}), 400, "invalid_caption_style")
+
+    assert (listed["caption"], listed["styled_captions"]) == ("", {"tags": "caption 1"})
+    assert suggested == {"text": "caption 2", "full": "zxq woman, caption 2", "variants": []}
+
+
+async def test_the_page_is_offered_each_style_read_by_a_family_once(site, dataset, monkeypatch):
+    from engine import families
+
+    monkeypatch.setattr(families, "FAMILIES", ("moss_image", "z_image", "anima"))
+    async with site() as client:
+        answer = (await client.get(captions_url(dataset))).json()
+
+    assert answer["data"]["styles"] == ["prose", "tags"]
 
 
 async def test_a_second_start_is_refused_and_a_cancel_stops_after_the_call_in_flight(site, dataset, library, writer):  # noqa: F811

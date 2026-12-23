@@ -71,6 +71,7 @@ def forward_without_padding(module, x, sigma, cond):
 class FlowAdapter(FamilyAdapter):
     architecture: str
     block_lists: tuple
+    settings = "params"
 
     @property
     def io(self):
@@ -127,7 +128,7 @@ class FlowAdapter(FamilyAdapter):
 
     def latent_shape(self, module, batch, height, width):
         factor = self.footprint.latent_factor
-        return (batch, module.params.in_channels, height // factor, width // factor)
+        return (batch, getattr(module, self.settings).in_channels, height // factor, width // factor)
 
     def _module_paths(self, module):
         return self._paths(
@@ -139,8 +140,9 @@ class FlowAdapter(FamilyAdapter):
             blocks = _submodule(module, name)
             if not isinstance(blocks, nn.ModuleList) or not len(blocks):
                 raise _contract_error(f"has no non-empty block list {name!r}", {"attribute": name})
-        if not hasattr(getattr(module, "params", None), "in_channels"):
-            raise _contract_error("has no setting 'params.in_channels'", {"attribute": "params.in_channels"})
+        if not hasattr(getattr(module, self.settings, None), "in_channels"):
+            attribute = f"{self.settings}.in_channels"
+            raise _contract_error(f"has no setting {attribute!r}", {"attribute": attribute})
         for parent, name in self._module_paths(module):
             if not isinstance(getattr(module.get_submodule(parent), name, None), nn.Module):
                 raise _contract_error(f"has no projection {parent}.{name}", {"attribute": f"{parent}.{name}"})
@@ -178,8 +180,7 @@ class FlowAdapter(FamilyAdapter):
         guided = uncond is not None and abs(cfg - 1.0) >= UNGUIDED_EPSILON
 
         def velocity(x, sigma, conditioning):
-            placed = Conditioning(conditioning.context.to(device, dtype), conditioning.mask.to(device))
-            return self.forward(module, x.to(dtype), sigma.to(dtype), placed).to(TRAJECTORY_DTYPE)
+            return self.forward(module, x.to(dtype), sigma.to(dtype), conditioning.to(device, dtype)).to(TRAJECTORY_DTYPE)
 
         with torch.no_grad():
             noise = torch.randn(shape, generator=torch.Generator().manual_seed(seed)).to(device, dtype)

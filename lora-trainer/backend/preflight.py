@@ -230,6 +230,7 @@ def check_images(
     buckets,
     embed_images: Callable,
     detect_faces: Callable,
+    compare_captions: bool = True,
 ) -> List[Finding]:
     data = _engine_data()
     findings = _count_findings(len(images), recipe)
@@ -246,7 +247,8 @@ def check_images(
             readable.append(image)
             findings.extend(_picture_findings(image, picture, recipe, buckets, data))
         findings.extend(_caption_findings(image, trigger))
-    findings.extend(_similarity_findings(images, recipe))
+    if compare_captions:
+        findings.extend(_similarity_findings(images, recipe))
     if readable:
         findings.extend(_duplicate_findings(readable, recipe, embed_images))
         if recipe.likeness == FACE:

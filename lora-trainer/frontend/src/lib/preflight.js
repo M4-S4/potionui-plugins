@@ -1,3 +1,5 @@
+import { PROSE } from './items.js';
+
 export const MODEL_ROLES = [
 	{ role: 'denoiser', type: 'diffusion_model', label: 'Base model', empty: 'None of the base models you can use can be trained here.' },
 	{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder', empty: 'You can use no text encoder of the model library.' },
@@ -59,5 +61,6 @@ export function groupFindings(result, items) {
 		addPartner(image.partners, items, finding.detail?.duplicate_of);
 		addPartner(image.captionPartners, items, finding.detail?.similar_to);
 	}
-	return { canLaunch: result?.can_launch === true, blocking, warnings, images: [...images.values()].sort(order) };
+	const captionStyle = filled(result?.caption_style) ? result.caption_style : PROSE;
+	return { canLaunch: result?.can_launch === true, captionStyle, blocking, warnings, images: [...images.values()].sort(order) };
 }

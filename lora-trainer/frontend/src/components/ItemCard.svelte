@@ -1,18 +1,20 @@
 <script>
 	import CaptionVariants from './CaptionVariants.svelte';
 	import { FIELD } from './field.js';
-	import { ACTIVE, captionChanged, imageLabel } from '../lib/items.js';
+	import { stylePlaceholder } from '../lib/captions.js';
+	import { ACTIVE, PROSE, captionChanged, captionOf, imageLabel } from '../lib/items.js';
 
-	let { item, position, thumbnails, template, showTemplate, selected, onSelect, onCaption, onVariants, onSwitch, onRemove } = $props();
+	let { item, position, thumbnails, template, showTemplate, style, selected, onSelect, onCaption, onVariants, onSwitch, onRemove } = $props();
 
 	let src = $state(null);
 	let draft = $state('');
 
 	const active = $derived(item.state === ACTIVE);
 	const label = $derived(imageLabel(position));
+	const stored = $derived(captionOf(item, style));
 
 	$effect(() => {
-		draft = item.caption;
+		if (style) draft = stored;
 	});
 
 	$effect(() => {
@@ -26,7 +28,7 @@
 	});
 
 	function save() {
-		if (captionChanged(item, draft)) onCaption(item, draft);
+		if (captionChanged(item, draft, style)) onCaption(item, draft);
 	}
 </script>
 
@@ -49,8 +51,10 @@
 		{#if showTemplate}
 			<span class="truncate font-mono text-xs text-fg-subtle">{template}</span>
 		{/if}
-		<textarea class="{FIELD} min-h-20 flex-1 resize-y" aria-label="Caption of {label}" placeholder="Describe the pose, framing, clothing, setting and light" bind:value={draft} onblur={save}></textarea>
-		<CaptionVariants {item} {label} {onVariants} />
+		<textarea class="{FIELD} min-h-20 flex-1 resize-y" aria-label="Caption of {label}" placeholder={stylePlaceholder(style)} bind:value={draft} onblur={save}></textarea>
+		{#if style === PROSE}
+			<CaptionVariants {item} {label} {onVariants} />
+		{/if}
 		<div class="flex gap-2 text-xs">
 			<button type="button" class="text-fg-muted hover:text-fg" onclick={() => onSwitch(item)}>{active ? 'Exclude' : 'Include'}</button>
 			<button type="button" class="ml-auto text-fg-muted hover:text-danger" onclick={() => onRemove(item)}>Remove</button>

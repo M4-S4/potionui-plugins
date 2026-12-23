@@ -19,7 +19,7 @@ from .cache import TensorCache, fingerprint
 from .config import COMPILE_BLOCKS, load_config
 from .data import bucket_size, epoch_batches, face_weights, load_pixels, read_dataset
 from .errors import EngineError, classify
-from .families import Conditioning, adapter_for
+from .families import adapter_for, pack
 from .lora import inject, rank_mask
 from .protocol import (
     CHECKPOINT, DONE, FAILED, MEMORY, PERIODS, SAMPLE, STOP, STOPPED, YIELD, YIELDED, Control, EventWriter, Heartbeat, LossLog,
@@ -387,13 +387,12 @@ class Run:
             self.encoder = adapter.move(adapter.load_text_encoder(config.weights.text_encoder.path), placed)
             for done, text in enumerate(missing, 1):
                 self.check_commands()
-                conditioning = adapter.encode_captions(self.encoder, [text])
-                entries[text] = {"context": conditioning.context[0][conditioning.mask[0]].cpu()}
+                entries[text] = self.encoded(self.encoder, text)
                 store.put(keys[text], entries[text])
                 self.count(done, len(missing))
             self.encoder = None
             release(self.device)
-        self.contexts = {text: entry["context"] for text, entry in entries.items()}
+        self.contexts = entries
         self.check_commands()
 
     def cache_latents(self):
@@ -677,14 +676,7 @@ class Run:
         return choices[torch.randint(len(choices), (1,), generator=self.generators["augment"]).item()]
 
     def conditioning(self, texts):
-        rows = [self.contexts[text] for text in texts]
-        length = max(row.shape[0] for row in rows)
-        context = rows[0].new_zeros((len(rows), length, rows[0].shape[-1]))
-        mask = torch.zeros((len(rows), length), dtype=torch.bool)
-        for index, row in enumerate(rows):
-            context[index, : row.shape[0]] = row
-            mask[index, : row.shape[0]] = True
-        return Conditioning(context.to(self.device, self.dtype), mask.to(self.device))
+        return pack([self.contexts[text] for text in texts]).to(self.device, self.dtype)
 
     def report(self, loss, lr):
         self.loss_ema = loss if self.loss_ema is None else EMA_DECAY * self.loss_ema + (1 - EMA_DECAY) * loss
@@ -807,12 +799,15 @@ class Run:
             index += 1
         return f"{FREE_LABEL}-{index}"
 
+    def encoded(self, encoder, text):
+        (row,) = self.adapter.encode_captions(encoder, [text]).rows()
+        return {name: tensor.cpu() for name, tensor in row.items()}
+
     def encode_prompt(self, prompt):
         if prompt in self.contexts:
             return
         encoder = self.adapter.move(self.adapter.load_text_encoder(self.config.weights.text_encoder.path), torch.device(CPU))
-        conditioning = self.adapter.encode_captions(encoder, [prompt])
-        self.contexts[prompt] = conditioning.context[0][conditioning.mask[0]].cpu()
+        self.contexts[prompt] = self.encoded(encoder, prompt)
         del encoder
         release(self.device)
 

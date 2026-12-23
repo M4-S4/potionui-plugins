@@ -52,7 +52,7 @@ An image can be excluded from the next runs without being removed from the datas
 
 Training puts the trigger word and the class word at the start of every caption by itself. At each step it picks one of the captions of the image at random, when the image has variants.
 
-Each image can also keep one caption per style, beside its prose caption: `tags` (comma-separated tags) and `json` (a structured description). Every model family reads one style, and a run trains on the captions of that style; the Check and the frozen version of the dataset use them too. The families offered today all read prose. A caption in another style is set through the item route with `style`; the page edits prose only for now.
+Each image can also keep one caption per style, beside its prose caption: `tags` (comma-separated tags) and `json` (a structured description). Every model family reads one style, and a run trains on the captions of that style; the Check and the frozen version of the dataset use them too. The families offered today all read prose, so the page shows prose captions only. Once a family that reads tags is offered, the Captions panel gets a **Prose** and a **Tags** button: each shows, edits, counts and writes the captions of its own style, and **Write captions automatically** then asks the language model for one line of tags. Caption variants belong to the prose caption; a run on another style trains on its one caption. The findings on similar captions look at prose captions only, since tags repeat by nature.
 
 ## The Check
 

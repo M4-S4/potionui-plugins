@@ -17,7 +17,7 @@ ACTIVE = datasets.ACTIVE_ITEM
 STATES = (ACTIVE, "excluded")
 IMAGE = "image"
 TABLE = datasets.ITEMS_TABLE
-PROSE = CAPTION_STYLES[0]
+PROSE, TAGS, _ = CAPTION_STYLES
 STYLED = "styled_captions"
 
 
@@ -103,9 +103,13 @@ def caption_for(item, style):
     return item["caption"] if style == PROSE else styled_of(item).get(style, "")
 
 
+def check_style(style, known=CAPTION_STYLES):
+    if style not in known:
+        raise Invalid("invalid_caption_style", f"The caption style must be one of {', '.join(known)}")
+
+
 def set_caption(user, item_id, caption, style=PROSE):
-    if style not in CAPTION_STYLES:
-        raise Invalid("invalid_caption_style", f"The caption style must be one of {', '.join(CAPTION_STYLES)}")
+    check_style(style)
     text = caption.strip() if isinstance(caption, str) else None
     if text is None or len(text) > MAX_CAPTION:
         raise Invalid("invalid_caption", f"A caption is a text of at most {MAX_CAPTION} characters")
@@ -116,6 +120,10 @@ def set_caption(user, item_id, caption, style=PROSE):
 
 def variants_of(item):
     return json.loads(item["variants"]) if item.get("variants") else []
+
+
+def variants_for(item, style):
+    return variants_of(item) if style == PROSE else []
 
 
 def set_variants(user, item_id, variants):

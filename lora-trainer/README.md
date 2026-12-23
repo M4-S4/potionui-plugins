@@ -70,6 +70,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 - **Add steps.** A finished run can train further from where it stopped, from its Result screen, without starting over.
 - **Start from.** A new run can start from a LoRA you already trained instead of the base model alone, on the same dataset or another one. The effect on quality was not measured.
+- **Captions typed quickly.** A caption you type while another change of the same image is being saved is no longer erased.
 
 ### What changed in 0.3.1
 

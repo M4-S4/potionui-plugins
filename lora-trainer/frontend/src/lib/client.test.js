@@ -76,13 +76,13 @@ const ROUTES = [
 	['deleteDataset', () => deleteDataset, ['d1'], 'plugin', 'DELETE', '/datasets/d1', undefined],
 	['listItems', () => listItems, ['d1'], 'plugin', 'GET', '/datasets/d1/items', undefined],
 	['addItems', () => addItems, ['d1', [{ kind: 'library', item_id: 'u1' }]], 'plugin', 'POST', '/datasets/d1/items', { refs: [{ kind: 'library', item_id: 'u1' }] }],
-	['setCaption', () => setCaption, ['i?1', 'a smile'], 'plugin', 'PATCH', '/items/i%3F1', { caption: 'a smile' }],
+	['setCaption', () => setCaption, ['i?1', 'a smile', 'tags'], 'plugin', 'PATCH', '/items/i%3F1', { caption: 'a smile', style: 'tags' }],
 	['setVariants', () => setVariants, ['i1', ['sitting']], 'plugin', 'PATCH', '/items/i1', { variants: ['sitting'] }],
 	['setItemState', () => setItemState, ['i1', 'excluded'], 'plugin', 'PATCH', '/items/i1', { state: 'excluded' }],
 	['removeItem', () => removeItem, ['i1'], 'plugin', 'DELETE', '/items/i1', undefined],
 	['getCaptionWriter', () => getCaptionWriter, [], 'plugin', 'GET', '/captions/writer', undefined],
 	['getCaptionJob', () => getCaptionJob, ['d1'], 'plugin', 'GET', '/datasets/d1/captions', undefined],
-	['startCaptions', () => startCaptions, ['d1'], 'plugin', 'POST', '/datasets/d1/captions', undefined],
+	['startCaptions', () => startCaptions, ['d1', 'tags'], 'plugin', 'POST', '/datasets/d1/captions?style=tags', undefined],
 	['cancelCaptions', () => cancelCaptions, ['d1'], 'plugin', 'DELETE', '/datasets/d1/captions', undefined],
 	['runPreflight', () => runPreflight, ['d1', { models: { vae: 'v' } }], 'plugin', 'POST', '/datasets/d1/preflight', { models: { vae: 'v' } }],
 	['listModels', () => listModels, ['text encoder'], 'app', 'GET', '/api/models?model_type=text%20encoder&limit=500&include_tags=false', undefined],
@@ -136,7 +136,7 @@ test('a JSON body goes with its content type, a request without one sends no hea
 	const api = fakeApi();
 
 	await setCaption(api, 'i1', 'x');
-	await startCaptions(api, 'd1');
+	await startCaptions(api, 'd1', 'prose');
 
 	assert.deepEqual(api.calls[0].headers, { 'Content-Type': 'application/json' });
 	assert.equal(api.calls[1].headers, undefined);

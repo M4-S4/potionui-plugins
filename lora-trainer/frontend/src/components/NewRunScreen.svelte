@@ -160,7 +160,7 @@
 	}
 
 	function caption(item, text) {
-		return changed(setCaption(api, item.id, text));
+		return changed(setCaption(api, item.id, text, report.captionStyle));
 	}
 
 	function vary(item, texts) {
@@ -226,7 +226,7 @@
 		const findings = refusedFindings(result.error, items);
 		if (findings) {
 			check = null;
-			report = findings;
+			report = { ...findings, captionStyle: report.captionStyle };
 		}
 	}
 </script>
@@ -359,7 +359,7 @@
 						<h3 class="text-sm font-semibold text-fg">Images to look at ({report.images.length})</h3>
 						<ul class="flex flex-col gap-2">
 							{#each report.images as entry (entry.itemId)}
-								<FindingImage {entry} {items} {thumbnails} onCaption={caption} onVariants={vary} onSwitch={switchState} onRemove={remove} />
+								<FindingImage {entry} {items} {thumbnails} style={report.captionStyle} onCaption={caption} onVariants={vary} onSwitch={switchState} onRemove={remove} />
 							{/each}
 						</ul>
 					</div>

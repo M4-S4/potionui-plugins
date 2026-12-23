@@ -31,6 +31,11 @@ def _engine():
     return SimpleNamespace(data=data, families=families)
 
 
+def caption_styles():
+    known = _engine().families
+    return list(dict.fromkeys(known.get(name).caption_style for name in known.FAMILIES))
+
+
 @contextmanager
 def _scratch():
     root = paths.roots().datasets.parent / TMP_DIR
@@ -76,7 +81,8 @@ def _copies(user, items, folder, style):
             path = target
         except (media.MediaRefError, OSError):
             path = None
-        images.append(checks.ImageInput(item["id"], path, dataset_items.caption_for(item, style), tuple(dataset_items.variants_of(item))))
+        caption, variants = dataset_items.caption_for(item, style), dataset_items.variants_for(item, style)
+        images.append(checks.ImageInput(item["id"], path, caption, tuple(variants)))
     return images
 
 
@@ -87,7 +93,9 @@ def _image_findings(user, dataset, recipe, buckets, style):
     with _scratch() as folder:
         images = _copies(user, items, folder, style)
         with gpu_guard.own():
-            return checks.check_images(images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces)
+            return checks.check_images(
+                images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces, style == dataset_items.PROSE,
+            )
 
 
 def _space_findings(user, free_bytes, needed_bytes):
@@ -117,7 +125,10 @@ def _plan(user, app, dataset_id, request):
         *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), found[weights.DENOISER]["path"]),
         *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options)), adapter.caption_style),
     ]
-    plan = SimpleNamespace(findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None, origin=origin)
+    plan = SimpleNamespace(
+        findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None, origin=origin,
+        caption_style=adapter.caption_style,
+    )
     if not checks.summarize(findings).can_launch:
         return plan
     layout = layouts[0]
@@ -221,6 +232,7 @@ def preflight(user, app, dataset_id, request) -> dict:
         "options": plan.options,
         "estimate": _estimate(plan.estimate),
         "free_bytes": plan.free_bytes,
+        "caption_style": plan.caption_style,
     }
 
 

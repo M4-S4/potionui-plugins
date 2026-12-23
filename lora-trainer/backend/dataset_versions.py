@@ -97,8 +97,8 @@ def _find_faces(entries, staging, recipe):
         return
 
 
-def _variants(entry):
-    variants = dataset_items.variants_of(entry["item"])
+def _variants(entry, style):
+    variants = dataset_items.variants_for(entry["item"], style)
     return [variants] if variants else []
 
 
@@ -106,8 +106,8 @@ def _face(entry):
     return [{FACE: entry[FACE]}] if FACE in entry else []
 
 
-def _caption_entry(entry):
-    variants = dataset_items.variants_of(entry["item"])
+def _caption_entry(entry, style):
+    variants = dataset_items.variants_for(entry["item"], style)
     return {
         "file": entry["file"], "caption": entry["caption"],
         **({"variants": variants} if variants else {}), **({FACE: entry[FACE]} if FACE in entry else {}),
@@ -123,7 +123,7 @@ def _fingerprint(dataset, entries, style):
         "recipe": dataset["recipe"],
         "trigger_word": dataset["trigger_word"],
         "class_word": dataset["class_word"],
-        "items": [[entry["sha256"], entry["caption"], *_variants(entry), *_face(entry)] for entry in entries],
+        "items": [[entry["sha256"], entry["caption"], *_variants(entry, style), *_face(entry)] for entry in entries],
         **_style(style),
     }
     return hashlib.sha256(dataset_items.canonical_json(document).encode("utf-8")).hexdigest()
@@ -145,7 +145,7 @@ def _write_json(path, document):
 def _write_files(staging, dataset, version, entries, style):
     _write_json(staging / CAPTIONS_FILE, {
         "schema": SCHEMA,
-        "items": [_caption_entry(entry) for entry in entries],
+        "items": [_caption_entry(entry, style) for entry in entries],
     })
     _write_json(staging / MANIFEST_FILE, {
         "schema": SCHEMA,

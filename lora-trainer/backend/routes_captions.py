@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from src.plugin_api import User, get_current_active_user
 
-from . import captions, dataset_items, datasets
+from . import captions, dataset_items, datasets, planning
 from .errors import Conflict, TrainerError
 from .routes_common import answer, refusal, refused, wrap
 
@@ -9,16 +9,18 @@ router = APIRouter()
 
 
 def job_view(user, dataset_id):
-    return {**captions.state(user, dataset_id), "template": captions.template(datasets.get(user, dataset_id))}
+    template = captions.template(datasets.get(user, dataset_id))
+    return {**captions.state(user, dataset_id), "template": template, "styles": planning.caption_styles()}
 
 
-async def suggestion(user, item_id):
+async def suggestion(user, item_id, style):
     from src.plugin_api.prompts import PromptWriteRefused
 
+    dataset_items.check_style(style, tuple(captions.INSTRUCTIONS))
     item = dataset_items.owned(user, item_id)
     dataset = datasets.get(user, item["dataset_id"])
     try:
-        text, *variants = await captions.caption_item(user, dataset, item)
+        text, *variants = await captions.caption_item(user, dataset, item, style)
     except PromptWriteRefused as error:
         raise refusal(Conflict.status, error.code, str(error)) from None
     return {"text": text, "full": captions.full_caption(dataset, text), "variants": variants}
@@ -35,9 +37,9 @@ def read_job(dataset_id: str, user: User = Depends(get_current_active_user)):
 
 
 @router.post("/datasets/{dataset_id}/captions")
-async def start_job(dataset_id: str, user: User = Depends(get_current_active_user)):
+async def start_job(dataset_id: str, style: str = dataset_items.PROSE, user: User = Depends(get_current_active_user)):
     try:
-        return wrap(await captions.start(user, dataset_id))
+        return wrap(await captions.start(user, dataset_id, style))
     except TrainerError as error:
         raise refused(error) from None
 
@@ -48,8 +50,8 @@ def cancel_job(dataset_id: str, user: User = Depends(get_current_active_user)):
 
 
 @router.post("/items/{item_id}/caption")
-async def suggest_caption(item_id: str, user: User = Depends(get_current_active_user)):
+async def suggest_caption(item_id: str, style: str = dataset_items.PROSE, user: User = Depends(get_current_active_user)):
     try:
-        return wrap(await suggestion(user, item_id))
+        return wrap(await suggestion(user, item_id, style))
     except TrainerError as error:
         raise refused(error) from None

@@ -2,13 +2,15 @@ import importlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import torch
 from torch import Tensor
+from torch.nn.utils.rnn import pad_sequence
 
 from ..config import CAPTION_STYLES
 from ..errors import EngineError
 
 FAMILIES = ("moss_image",)
-ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein")
+ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein", "anima")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
@@ -25,6 +27,7 @@ MEASURE_KEYS = ("seconds_per_image", "date", "card_gb", "side")
 PROFILE_SPEED_LORA = "speed_lora"
 SPEED_LORA_KEYS = ("file", "sha256", "strength")
 SHA256_HEX = 64
+NO_TOKEN = -1
 _ADAPTERS = {}
 _INSTANCES = {}
 
@@ -33,6 +36,27 @@ _INSTANCES = {}
 class Conditioning:
     context: Tensor
     mask: Tensor
+    tokens: Tensor | None = None
+
+    def rows(self):
+        found = []
+        for index, (context, mask) in enumerate(zip(self.context, self.mask)):
+            row = {"context": context[mask]}
+            if self.tokens is not None:
+                row["tokens"] = self.tokens[index][self.tokens[index] != NO_TOKEN]
+            found.append(row)
+        return found
+
+    def to(self, device, dtype):
+        tokens = None if self.tokens is None else self.tokens.to(device)
+        return Conditioning(self.context.to(device, dtype), self.mask.to(device), tokens)
+
+
+def pack(rows):
+    contexts = [row["context"] for row in rows]
+    mask = pad_sequence([context.new_ones(len(context), dtype=torch.bool) for context in contexts], batch_first=True)
+    tokens = pad_sequence([row["tokens"] for row in rows], batch_first=True, padding_value=NO_TOKEN) if "tokens" in rows[0] else None
+    return Conditioning(pad_sequence(contexts, batch_first=True), mask, tokens)
 
 
 @dataclass(frozen=True)

@@ -22,6 +22,7 @@ class Recipe:
     blur_variance: float
     face_min_score: float
     caption_instruction: str
+    tag_instruction: str
     rank: int
     alpha: float
     learning_rate: float
@@ -62,6 +63,13 @@ CHARACTER = Recipe(
         "Do not describe the face or any permanent feature of the person, do not name the person, "
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
     ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on the character in it. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the pose, the expression, the framing, the clothing, the setting and the light. "
+        "Do not tag the hair, the eyes, the skin or any permanent feature of the character, do not name the character or the series, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
     rank=16,
     alpha=16.0,
     learning_rate=1e-4,
@@ -95,6 +103,13 @@ STYLE = replace(
         "Do not describe the style, the medium, the technique, the palette or the brushwork, do not name an artist, "
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
     ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on its visual style. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the subjects, their pose, their clothing, the setting and the framing. "
+        "Do not tag the style, the medium, the technique, the palette or the artist, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
     flip=True,
     sample_prompts=(
         "{subject}, a lighthouse on a rocky coast at dusk, waves breaking below",
@@ -111,6 +126,13 @@ OBJECT = replace(
         "in other words than the other captions. "
         "Do not describe the shape, the colors, the material, the text or the logo of the object, do not name its brand or model, "
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on the object in it. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the angle, the framing, the setting, the light and what else is in the picture. "
+        "Do not tag the shape, the colors, the material, the text or the logo of the object, do not name its brand or model, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
     ),
     sample_prompts=(
         "{subject} on a wooden kitchen table, soft morning light, close-up",

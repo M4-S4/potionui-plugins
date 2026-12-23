@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EXCLUDED, captionChanged, idsToSwitch, imageLabel, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from './items.js';
+import { EXCLUDED, captionChanged, captionOf, idsToSwitch, imageLabel, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from './items.js';
 
 const item = (id, state = 'active', caption = '') => ({ id, state, caption });
 
@@ -57,4 +57,15 @@ test('a change of state over the selection only touches the selected items in an
 	assert.deepEqual(idsToSwitch(items, ['1', '2', '4'], EXCLUDED), ['1', '4']);
 	assert.deepEqual(idsToSwitch(items, ['1', '2', 'gone'], 'active'), ['2']);
 	assert.equal(EXCLUDED, 'excluded');
+});
+
+test('a caption of another style is read, compared and counted apart from the prose one', () => {
+	const tagged = { id: 'a', state: 'active', caption: 'A smile in a park', styled_captions: { tags: 'smile, park' } };
+	const plain = { id: 'b', state: 'active', caption: 'A close view' };
+
+	assert.deepEqual([captionOf(tagged), captionOf(tagged, 'tags'), captionOf(plain, 'tags')], ['A smile in a park', 'smile, park', '']);
+	assert.equal(captionChanged(tagged, ' smile, park ', 'tags'), false);
+	assert.equal(captionChanged(tagged, 'smile', 'tags'), true);
+	assert.equal(itemCounts([tagged, plain]).uncaptioned, 0);
+	assert.equal(itemCounts([tagged, plain], 'tags').uncaptioned, 1);
 });

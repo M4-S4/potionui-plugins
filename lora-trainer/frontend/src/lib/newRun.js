@@ -241,7 +241,7 @@ export function optionsOf(form) {
 }
 
 function keyOf(plan, form, items) {
-	return JSON.stringify([plan?.family ?? null, plan?.models, plan?.start_from ?? null, optionsOf(form), items.map(({ id, state, caption, variants }) => [id, state, caption, variants ?? []])]);
+	return JSON.stringify([plan?.family ?? null, plan?.models, plan?.start_from ?? null, optionsOf(form), items.map(({ id, state, caption, variants, styled_captions }) => [id, state, caption, variants ?? [], styled_captions ?? {}])]);
 }
 
 function diskOf(data) {

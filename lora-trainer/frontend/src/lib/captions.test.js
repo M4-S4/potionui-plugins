@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canResume, isFailed, isRunning, jobLine, jobPercent, nextJob, readJob, readWriter, startBlocker } from './captions.js';
+import { canResume, isFailed, isRunning, jobLine, jobPercent, nextJob, readJob, readWriter, startBlocker, styleLabel, stylePlaceholder } from './captions.js';
 
 const job = (fields) => readJob({ state: 'idle', total: 0, done: 0, failed: 0, error: null, template: 'ann woman, ', ...fields });
 
@@ -11,10 +11,12 @@ test('the job of the server is read with its error message and the caption templ
 		done: 2,
 		failed: 1,
 		error: 'The model went away',
-		template: 'ann woman, '
+		template: 'ann woman, ',
+		style: 'prose',
+		styles: ['prose']
 	});
-	assert.deepEqual(readJob(null), { state: 'idle', total: 0, done: 0, failed: 0, error: '', template: '' });
-	assert.deepEqual(readJob({ state: 'running', total: -1, done: 2.5, failed: '1' }), { state: 'running', total: 0, done: 0, failed: 0, error: '', template: '' });
+	assert.deepEqual(readJob(null), { state: 'idle', total: 0, done: 0, failed: 0, error: '', template: '', style: 'prose', styles: ['prose'] });
+	assert.deepEqual(readJob({ state: 'running', total: -1, done: 2.5, failed: '1' }), { state: 'running', total: 0, done: 0, failed: 0, error: '', template: '', style: 'prose', styles: ['prose'] });
 });
 
 test('the progress counts the images captioned and those that failed', () => {
@@ -68,4 +70,27 @@ test('a job answer without the template keeps the template already known', () =>
 
 	assert.deepEqual(nextJob(known, { state: 'running', total: 4, done: 0, failed: 0, error: null }), { ...job({ state: 'running', total: 4 }) });
 	assert.equal(nextJob(known, { state: 'running', template: 'bob man, ' }).template, 'bob man, ');
+});
+
+test('the styles the server offers are kept through the answers that leave them out, and name the captions of a job once there are several', () => {
+	const known = job({ styles: ['prose', 'tags'] });
+	const next = nextJob(known, { state: 'running', style: 'tags', total: 4, done: 1 });
+
+	assert.deepEqual(next.styles, ['prose', 'tags']);
+	assert.equal(jobLine(next), 'Tags. Writing captions: 1 of 4 images');
+	assert.equal(jobLine(job({ state: 'running', total: 4, done: 1 })), 'Writing captions: 1 of 4 images');
+	assert.equal(jobLine(known), '');
+});
+
+test('a stopped job is resumed only in the style it was writing', () => {
+	const stopped = job({ state: 'cancelled', style: 'tags', total: 4 });
+
+	assert.equal(canResume(stopped, 2, 'tags'), true);
+	assert.equal(canResume(stopped, 2, 'prose'), false);
+});
+
+test('each style has a name and an example of its captions, and an unknown one shows its own name', () => {
+	assert.deepEqual([styleLabel('prose'), styleLabel('tags'), styleLabel('haiku')], ['Prose', 'Tags', 'haiku']);
+	assert.match(stylePlaceholder('tags'), /^1girl, /);
+	assert.equal(stylePlaceholder('haiku'), '');
 });

@@ -22,7 +22,7 @@
 	} from '../lib/client.js';
 	import { recipeLabel } from '../lib/datasetForm.js';
 	import { confirm, openImagePicker, toast } from '../lib/host.js';
-	import { ACTIVE, EXCLUDED, idsToSwitch, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from '../lib/items.js';
+	import { ACTIVE, EXCLUDED, PROSE, idsToSwitch, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from '../lib/items.js';
 	import { addedNotes, createThumbnails, refsOf } from '../lib/media.js';
 	import { IMAGE_FILES, failedNotes, uploadFiles, uploadLabel } from '../lib/upload.js';
 
@@ -36,6 +36,7 @@
 	let loadError = $state('');
 	let captionBusy = $state(false);
 	let showTemplate = $state(true);
+	let style = $state(PROSE);
 	let upload = $state.raw(null);
 	let fileInput = $state(null);
 	let uploading = null;
@@ -43,7 +44,7 @@
 	let closed = false;
 
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
-	const counts = $derived(itemCounts(items));
+	const counts = $derived(itemCounts(items, style));
 	const host = () => window.__potionui;
 	const fail = (error) => toast(host(), 'error', error.message);
 
@@ -95,7 +96,7 @@
 
 	async function captionJob(call) {
 		captionBusy = true;
-		const result = await call(api, datasetId);
+		const result = await call(api, datasetId, style);
 		captionBusy = false;
 		if (result.ok) follow(result.data);
 		else fail(result.error);
@@ -144,7 +145,7 @@
 	}
 
 	function caption(item, text) {
-		return changed(setCaption(api, item.id, text));
+		return changed(setCaption(api, item.id, text, style));
 	}
 
 	function vary(item, texts) {
@@ -216,6 +217,7 @@
 			uncaptioned={counts.uncaptioned}
 			template={job.template}
 			bind:showTemplate
+			bind:style
 			busy={captionBusy}
 			onStart={() => captionJob(startCaptions)}
 			onCancel={() => captionJob(cancelCaptions)}
@@ -240,6 +242,7 @@
 						{thumbnails}
 						template={job.template}
 						{showTemplate}
+						{style}
 						selected={selected.includes(item.id)}
 						onSelect={() => (selected = toggleSelected(selected, item.id))}
 						onCaption={caption}

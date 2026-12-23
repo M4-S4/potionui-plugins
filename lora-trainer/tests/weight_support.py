@@ -208,3 +208,31 @@ def flux3_entries(dtype="BF16", split=False, distilled=False, descriptor=True, p
 
 def flux3_file(path, **options):
     return write_header_file(path, flux3_entries(**options))
+
+
+ANIMA_DIM, ANIMA_FFN, ANIMA_TEXT, ANIMA_DEPTH = 8, 32, 4, 3
+
+
+def anima_entries(dtype="BF16", descriptor=True, prefix="", depth=ANIMA_DEPTH):
+    dim, ffn, text = ANIMA_DIM, ANIMA_FFN, ANIMA_TEXT
+    projections = {
+        **{f"self_attn.{name}": [dim, dim] for name in ("q_proj", "k_proj", "v_proj", "output_proj")},
+        "cross_attn.q_proj": [dim, dim], "cross_attn.k_proj": [dim, text], "cross_attn.v_proj": [dim, text], "cross_attn.output_proj": [dim, dim],
+        "mlp.layer1": [ffn, dim], "mlp.layer2": [dim, ffn],
+    }
+    entries = {
+        f"{prefix}llm_adapter.embed.weight": ("BF16", [32128, text]),
+        f"{prefix}llm_adapter.blocks.0.cross_attn.q_proj.weight": ("BF16", [text, text]),
+        f"{prefix}x_embedder.proj.1.weight": ("BF16", [dim, 68]),
+    }
+    for index in range(depth):
+        for name, shape in projections.items():
+            key = f"{prefix}blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def anima_file(path, **options):
+    return write_header_file(path, anima_entries(**options))
