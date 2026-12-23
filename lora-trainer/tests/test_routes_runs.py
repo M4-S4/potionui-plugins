@@ -124,6 +124,12 @@ def test_a_preflight_without_options_or_family_hands_their_defaults_to_planning(
     assert plans.calls[0][3] == {"models": MODELS, "options": {}, "family": None, "start_from": None}
 
 
+def test_a_plan_with_a_base_model_alone_hands_only_that_model_to_planning(site, plans):
+    data(site().post(PREFLIGHT, json={"models": {"denoiser": "whole-1"}}))
+
+    assert plans.calls[0][-1]["models"] == {"denoiser": "whole-1"}
+
+
 def test_a_failed_preflight_comes_through_with_its_findings(site, monkeypatch):
     def failing(user, app, dataset_id, request, start=None):
         raise Invalid("preflight_failed", "The dataset is not ready", items=FINDINGS)
@@ -405,7 +411,7 @@ def test_the_base_models_route_hands_the_asked_ids_to_planning_and_answers_its_l
     {"model_ids": "denoiser-1"},
     {"model_ids": [3]},
     {"model_ids": [""]},
-    {"model_ids": ["m"] * 501},
+    {"model_ids": ["m"] * 1001},
     {"model_ids": ["denoiser-1"], "extra": True},
     {"model_ids": [], "text_encoder_ids": "te-1"},
     {"model_ids": [], "vae_ids": [""]},
@@ -416,8 +422,8 @@ def test_the_base_models_route_refuses_a_body_that_is_not_a_bounded_list_of_ids(
     assert offers.calls == []
 
 
-def test_the_base_models_route_takes_five_hundred_ids(site, offers):
-    data(site().post(BASE_MODELS, json={"model_ids": ["m"] * 500}))
+def test_the_base_models_route_takes_a_full_page_of_each_kind_of_base_model(site, offers):
+    data(site().post(BASE_MODELS, json={"model_ids": ["m"] * 1000}))
 
 
 STEERED = {

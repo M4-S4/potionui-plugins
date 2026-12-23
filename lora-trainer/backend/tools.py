@@ -214,7 +214,8 @@ class PlanTool(LoraTrainerTool):
             "Run the Check of a new LoRA Trainer run without starting it: dataset images, base model, graphics card, disk "
             "and plan limits. Returns can_launch, the findings (blocking ones explain what to fix), the settled options and "
             "the disk estimate. When can_launch is true it also returns launch_token, valid 10 minutes and once, for "
-            "lora_trainer_start. Model ids come from list_models: a diffusion model the trainer reads, its text encoder and VAE."
+            "lora_trainer_start. Model ids come from list_models: a diffusion model the trainer reads, its text encoder and "
+            "VAE, or a checkpoint that holds all three, given alone as the denoiser."
         )
 
     @property
@@ -227,7 +228,7 @@ class PlanTool(LoraTrainerTool):
                 MODELS: {
                     "type": "object",
                     "properties": {"denoiser": model, "text_encoder": model, "vae": model},
-                    "required": ["denoiser", "text_encoder", "vae"],
+                    "required": ["denoiser"],
                     "description": "Model ids of the base model files",
                 },
                 OPTIONS: {"type": "object", "description": "Run options to change, such as max_steps or rank; omit for the recipe defaults"},

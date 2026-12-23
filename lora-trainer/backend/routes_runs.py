@@ -59,8 +59,8 @@ class Strict(BaseModel):
 
 class Models(Strict):
     denoiser: str
-    text_encoder: str
-    vae: str
+    text_encoder: Optional[str] = None
+    vae: Optional[str] = None
 
 
 class StartFrom(Strict):
@@ -99,7 +99,7 @@ class Resume(Strict):
 
 
 class Candidates(Strict):
-    model_ids: List[Annotated[str, Field(min_length=1)]] = Field(max_length=CANDIDATES_LIMIT)
+    model_ids: List[Annotated[str, Field(min_length=1)]] = Field(max_length=2 * CANDIDATES_LIMIT)
     family: Optional[str] = None
     text_encoder_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
     vae_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
@@ -129,7 +129,7 @@ def event_view(event):
 
 
 def plan_of(body):
-    return body.model_dump(include=set(Plan.model_fields))
+    return {**body.model_dump(include=set(Plan.model_fields)), "models": body.models.model_dump(exclude_none=True)}
 
 
 def start_of(body):

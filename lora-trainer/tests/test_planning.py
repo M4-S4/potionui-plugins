@@ -15,12 +15,13 @@ from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
 from engine import families
 from engine.families import Layout, get
 from engine.families.moss_image import MossImageAdapter
+from engine.families.sdxl import SdxlAdapter
 from src.plugin_api.limits import LimitStatus
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
 from .test_run_config import strings
-from .weight_support import catalogue, int8_file, moss_file  # noqa: F401
+from .weight_support import catalogue, int8_file, moss_file, sdxl_file  # noqa: F401
 
 VALIDATED = "0.4.0"
 SIDE = 64
@@ -403,8 +404,8 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
 
     assert found["family"] == "moss_image"
     assert found["models"] == [
-        {"model_id": "bf16", "family": "moss_image", "format": "bf16", "memory_preset": None, "needs": None},
-        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
+        {"model_id": "bf16", "family": "moss_image", "format": "bf16", "single_file": False, "memory_preset": None, "needs": None},
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
     ]
 
 
@@ -596,3 +597,49 @@ def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of
     ]
     assert checked["caption_style"] == "tags"
     assert not {"similar_captions", "captions_alike", "trigger_in_caption"} & {finding["code"] for finding in checked["findings"]}
+
+
+class OfferedSdxl(SdxlAdapter):
+    memory_presets = ({**MossImageAdapter.memory_presets[0], "id": "sdxl-12gb", "format": "fp16"},)
+
+
+@pytest.fixture
+def sdxl(world, monkeypatch):
+    monkeypatch.setattr(families, "FAMILIES", ("moss_image", "sdxl"))
+    monkeypatch.setitem(families._INSTANCES, "sdxl", OfferedSdxl())
+    monkeypatch.setitem(compat.VALIDATED_CORE_VERSIONS, "sdxl", (VALIDATED,))
+    world.catalogue.add("whole", "checkpoint", "4" * 64, build=sdxl_file, visible_to=(OWNER,))
+    world.fill()
+    return world
+
+
+def test_a_checkpoint_is_offered_as_a_single_file_only_to_a_family_that_trains_on_one(sdxl):
+    sdxl.catalogue.add("moss-as-checkpoint", "checkpoint", build=int8_file, visible_to=(OWNER,))
+    sdxl.catalogue.add("sdxl-as-dit", "diffusion_model", build=sdxl_file, visible_to=(OWNER,))
+
+    found = base_models(sdxl, ["whole", "moss-as-checkpoint", "sdxl-as-dit", MODELS["denoiser"]])
+
+    assert [(model["model_id"], model["family"], model["single_file"]) for model in found["models"]] == [
+        ("whole", "sdxl", True), (MODELS["denoiser"], "moss_image", False),
+    ]
+
+
+def test_a_run_planned_with_a_checkpoint_alone_takes_its_text_encoder_and_vae_from_it(sdxl):
+    asked = {"models": {"denoiser": "whole"}}
+
+    report = preflight(sdxl, request=asked)
+    run = create(sdxl, request=asked)
+
+    assert report["can_launch"], report["findings"]
+    assert (run["config"]["family"], run["base_model_id"]) == ("sdxl", "whole")
+    assert {role: entry["model_id"] for role, entry in run["config"]["weights"].items()} == dict.fromkeys(MODELS, "whole")
+
+
+@pytest.mark.parametrize("asked, reason", [
+    ({"models": {"denoiser": "whole"}, "family": "moss_image"}, "MOSS-Image does not train on a checkpoint file"),
+    ({"models": MODELS, "family": "sdxl"}, "SDXL trains on one checkpoint file that holds its text encoder and its VAE"),
+])
+def test_a_family_asked_for_a_base_model_of_the_other_kind_is_a_blocking_finding(sdxl, asked, reason):
+    report = preflight(sdxl, request=asked)
+
+    assert [finding["message"] for finding in report["findings"] if finding["severity"] == "blocking"] == [f"The base model cannot be trained on: {reason}"]

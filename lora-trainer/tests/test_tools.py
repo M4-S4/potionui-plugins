@@ -121,7 +121,7 @@ def test_the_plan_runs_the_check_on_the_running_core_and_gives_a_launch_token_on
     assert planned["can_launch"] is True and planned["launch_token"] and planned["token_expires_in_s"] == tools.TOKEN_SECONDS
     launcher.can_launch = False
     assert "launch_token" not in answer(tools.PlanTool, OWNER, dataset_id=DATASET, models=MODELS)
-    assert call(tools.PlanTool, OWNER, dataset_id=DATASET, models={"denoiser": "den"}).error.startswith("invalid_plan")
+    assert call(tools.PlanTool, OWNER, dataset_id=DATASET, models={"vae": "vae"}).error.startswith("invalid_plan")
 
 
 def test_the_start_preview_launches_nothing_and_the_confirmed_start_launches_the_planned_run_once(launcher):

@@ -101,6 +101,7 @@ class FamilyAdapter:
     load_test: LoadTestRecipe
     preset_fields: dict = {}
     lora_kinds: tuple = LORA_KINDS
+    single_file: bool = False
     companion_sha256: dict = {}
     recipe_settings: dict = {}
 

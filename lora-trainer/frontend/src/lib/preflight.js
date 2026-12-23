@@ -1,5 +1,6 @@
 import { PROSE } from './items.js';
 
+export const SINGLE_FILE_TYPE = 'checkpoint';
 export const MODEL_ROLES = [
 	{ role: 'denoiser', type: 'diffusion_model', label: 'Base model', empty: 'None of the base models you can use can be trained here.' },
 	{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder', empty: 'You can use no text encoder of the model library.' },
@@ -16,9 +17,10 @@ export function modelChoices(data) {
 	return models.filter((model) => filled(model?.id)).map((model) => ({ id: model.id, label: filled(model.filename) ? model.filename : model.id }));
 }
 
-export function planOf(chosen, family = null) {
-	if (!MODEL_ROLES.every(({ role }) => filled(chosen[role]))) return null;
-	const models = Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]]));
+export function planOf(chosen, family = null, singleFile = false) {
+	const roles = singleFile ? MODEL_ROLES.slice(0, 1) : MODEL_ROLES;
+	if (!roles.every(({ role }) => filled(chosen[role]))) return null;
+	const models = Object.fromEntries(roles.map(({ role }) => [role, chosen[role]]));
 	return filled(family) ? { family, models } : { models };
 }
 

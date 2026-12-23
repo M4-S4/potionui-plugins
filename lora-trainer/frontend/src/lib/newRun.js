@@ -87,9 +87,9 @@ export function readBaseModels(choices, data) {
 	const models = choices
 		.filter((choice) => offered.has(choice.id))
 		.map((choice) => {
-			const { memory_preset: preset, needs, family } = offered.get(choice.id);
+			const { memory_preset: preset, needs, family, single_file: single } = offered.get(choice.id);
 			const known = isObject(needs) ? needs : null;
-			const read = { ...choice, family: filled(family) ? family : null };
+			const read = { ...choice, family: filled(family) ? family : null, singleFile: single === true };
 			return filled(preset) ? { ...read, preset, needs: known, reason: '' } : { ...read, preset: null, needs: known, reason: NO_PRESET };
 		});
 	return {
@@ -303,7 +303,7 @@ export function checkRecord(plan, data, check) {
 export function restoreCheck(text, items) {
 	const record = parsed(text);
 	if (!isObject(record) || !isObject(record.chosen)) return null;
-	const models = planOf(record.chosen, record.family);
+	const models = planOf(record.chosen, record.family, Object.keys(record.chosen).length === 1);
 	if (!models) return null;
 	const plan = record.start_from ? { ...models, start_from: record.start_from } : models;
 	const check = checked(plan, record.data, items);

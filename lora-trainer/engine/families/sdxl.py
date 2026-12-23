@@ -78,6 +78,7 @@ class SdxlAdapter(FlowAdapter):
     precision = BF16
     formats = tuple(FILE_FORMATS.values())
     lora_kinds = (KIND_LORA,)
+    single_file = True
     memory_presets = ()
     load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)
 

@@ -56,16 +56,24 @@ def _family(request, known, fallback=None):
     return family
 
 
-def _reads(adapter, path):
+def _layout(adapter, path, single):
+    if adapter.single_file and not single:
+        raise ValueError(f"{adapter.label} trains on one checkpoint file that holds its text encoder and its VAE")
+    if single and not adapter.single_file:
+        raise ValueError(f"{adapter.label} does not train on a checkpoint file")
+    return adapter.layout(path)
+
+
+def _reads(adapter, path, single):
     try:
-        return adapter.layout(path)
+        return _layout(adapter, path, single)
     except Exception:
         return None
 
 
-def _family_of(engine, path):
+def _family_of(engine, path, single):
     for family in engine.families.FAMILIES:
-        if _reads(engine.families.get(family), path) is not None:
+        if _reads(engine.families.get(family), path, single) is not None:
             return family
     return engine.families.FAMILIES[0]
 
@@ -113,7 +121,8 @@ def _plan(user, app, dataset_id, request):
     engine = _engine()
     recipe = RECIPES[dataset["recipe"]]
     found = weights.resolve(user, request.get("models"))
-    family = _family(request, engine.families.FAMILIES, _family_of(engine, found[weights.DENOISER]["path"]))
+    single = weights.alone(request["models"])
+    family = _family(request, engine.families.FAMILIES, _family_of(engine, found[weights.DENOISER]["path"], single))
     adapter = engine.families.get(family)
     origin = source.find(user, request.get(source.START_FROM), family, found[weights.DENOISER]["sha256"])
     options = run_config.settle(recipe, adapter, dataset, source.options(origin, request.get("options")))
@@ -122,7 +131,7 @@ def _plan(user, app, dataset_id, request):
         *checks.check_core(compat.core_version(app), settings.force_unvalidated_core()),
         *checks.check_family(family, compat.training_status(app)),
         *checks.check_gpu(gpu_guard.free_mib()),
-        *checks.check_weights(lambda path: layouts.append(adapter.layout(path)), found[weights.DENOISER]["path"]),
+        *checks.check_weights(lambda path: layouts.append(_layout(adapter, path, single)), found[weights.DENOISER]["path"]),
         *_image_findings(user, dataset, recipe, Buckets(**run_config.buckets(adapter, options)), adapter.caption_style),
     ]
     plan = SimpleNamespace(
@@ -183,8 +192,8 @@ def _needs(preset):
 
 def _offered(engine, user, model_ids):
     adapters = [engine.families.get(family) for family in engine.families.FAMILIES]
-    for model_id, path in weights.denoisers(user, model_ids):
-        read = next(((adapter, layout) for adapter in adapters if (layout := _reads(adapter, path)) is not None), None)
+    for model_id, path, single in weights.denoisers(user, model_ids):
+        read = next(((adapter, layout) for adapter in adapters if (layout := _reads(adapter, path, single)) is not None), None)
         if read is not None:
             yield model_id, *read
 
@@ -195,6 +204,7 @@ def _model(model_id, adapter, layout):
         "model_id": model_id,
         FAMILY: adapter.family,
         run_config.FORMAT: layout.format,
+        "single_file": adapter.single_file,
         "memory_preset": preset and preset["id"],
         "needs": preset and _needs(preset),
     }

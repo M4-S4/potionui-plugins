@@ -64,8 +64,8 @@ test('base models keep the order and names of the core, only those the server of
 		family: 'moss_image',
 		families: [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'twin' }],
 		models: [
-			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
-			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', preset: null, needs: null, reason: NO_PRESET }
+			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', singleFile: false, preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
+			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', singleFile: false, preset: null, needs: null, reason: NO_PRESET }
 		],
 		choices: {
 			resolution: [512, 768, 1024],
@@ -179,7 +179,7 @@ test('a base model answer that cannot be read offers nothing', () => {
 		NOTHING
 	);
 	assert.deepEqual(readBaseModels(core, { companions: { vae: { files: ['ae.safetensors', 3, ''], recommended_ids: [null, 'v1'] } } }).companions.vae, { files: ['ae.safetensors'], recommended: ['v1'] });
-	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, preset: null, needs: null, reason: NO_PRESET }]);
+	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, singleFile: false, preset: null, needs: null, reason: NO_PRESET }]);
 });
 
 test('the recommended encoders come first, in the order of the core, and are marked', () => {
@@ -437,6 +437,20 @@ test('a check of a plan with a model family sends the family, goes stale when th
 	assert.equal(launchReady(restored.check, twin, restored.check.form, items), true);
 	assert.equal(restoreCheck(checkRecord(PLAN, ANSWER, checked(PLAN, ANSWER, items)), items).family, null);
 	assert.equal('family' in launchBody('d1', checked(PLAN, ANSWER)), false);
+});
+
+test('a check of a base model in a single file comes back with that file alone', () => {
+	const whole = { family: 'sdxl', models: { denoiser: 'm1' } };
+	const restored = restoreCheck(checkRecord(whole, ANSWER, checked(whole, ANSWER)), []);
+
+	assert.deepEqual(restored.chosen, { denoiser: 'm1' });
+	assert.equal(launchReady(restored.check, whole, restored.check.form), true);
+});
+
+test('a base model says whether a single file holds it all', () => {
+	const read = readBaseModels([{ id: 'm1', label: 'a' }, { id: 'm2', label: 'b' }], { models: [{ model_id: 'm1', single_file: true }, { model_id: 'm2' }] });
+
+	assert.deepEqual(read.models.map((model) => model.singleFile), [true, false]);
 });
 
 test('a check of a run started from a LoRA sends it, goes stale when it changes and comes back with it', () => {

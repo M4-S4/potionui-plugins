@@ -26,6 +26,11 @@ test('a plan names one model for each role, and none until all three are chosen'
 	assert.equal(planOf({ denoiser: 'd', text_encoder: 't' }), null);
 });
 
+test('a plan of a base model in a single file names that file alone', () => {
+	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: '' }, 'sdxl', true), { family: 'sdxl', models: { denoiser: 'd' } });
+	assert.equal(planOf({ denoiser: '', text_encoder: 't', vae: 'v' }, 'sdxl', true), null);
+});
+
 test('a plan names the model family when one is known', () => {
 	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: 'v' }, 'twin'), { family: 'twin', models: { denoiser: 'd', text_encoder: 't', vae: 'v' } });
 	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: 'v' }, ''), { models: { denoiser: 'd', text_encoder: 't', vae: 'v' } });
