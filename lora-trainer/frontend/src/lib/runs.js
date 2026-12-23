@@ -99,6 +99,15 @@ export function isLive(run) {
 	return LIVE.includes(run?.state);
 }
 
+export function isEngaged(run) {
+	return RUNNING.includes(run?.state);
+}
+
+export function stepShare(run) {
+	const total = run?.config?.training?.max_steps;
+	return Number.isInteger(total) && total > 0 && Number.isInteger(run.step) ? Math.min(1, Math.max(0, run.step / total)) : 0;
+}
+
 export function runActions(run) {
 	const state = run?.state;
 	const running = RUNNING.includes(state);

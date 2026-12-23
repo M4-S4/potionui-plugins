@@ -1,13 +1,16 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import FindingImage from './FindingImage.svelte';
 	import FindingList from './FindingList.svelte';
 	import LoadFailure from './LoadFailure.svelte';
-	import Notice from './Notice.svelte';
+	import PresetCards from './PresetCards.svelte';
 	import RunOptions from './RunOptions.svelte';
+	import RunSummary from './RunSummary.svelte';
+	import WorkflowSteps from './WorkflowSteps.svelte';
 	import { FIELD, LABEL } from './field.js';
-	import { createRun, findBaseModels, getDataset, getLibraryItem, listItems, listModels, listSources, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
+	import { createRun, findBaseModels, findPresets, getDataset, getLibraryItem, listItems, listModels, listSources, removeItem, runPreflight, setCaption, setItemState, setVariants } from '../lib/client.js';
+	import { readTiming } from '../lib/estimate.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { replaceItem, switchedState, withoutItems } from '../lib/items.js';
 	import { createThumbnails } from '../lib/media.js';
@@ -22,25 +25,22 @@
 		isStale,
 		launchBody,
 		launchReady,
-		needLines,
 		optionsOf,
 		preselected,
 		readBaseModels,
 		refusedFindings,
 		restoreCheck,
-		sampleSeconds,
 		savedChecks,
-		startOf,
-		trainingChoices
+		startOf
 	} from '../lib/newRun.js';
-	import { isPreserving, withPreservation } from '../lib/preservation.js';
+	import { RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from '../lib/presets.js';
 	import { SHAPE_OPTIONS, startGroups, startOrigin, withOrigin } from '../lib/startFrom.js';
-	import { MODEL_ROLES, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
+	import { MODEL_ROLES, SINGLE_FILE_TYPE, groupFindings, modelChoices, planOf } from '../lib/preflight.js';
+	import { datasetSteps } from '../lib/workflow.js';
 
 	let { api, admin, datasetId, onBack, onLaunched } = $props();
 
 	const [BASE, ...COMPANION_ROLES] = MODEL_ROLES;
-	const NEED_TONES = { muted: 'text-fg-muted', warning: 'text-warning' };
 	const host = () => window.__potionui;
 	const storage = () => {
 		try {
@@ -65,31 +65,50 @@
 	let form = $state(null);
 	let sources = $state.raw([]);
 	let startFrom = $state('');
-	let wanted = $state.raw({});
+	let presets = $state.raw([]);
+	let timing = $state.raw(null);
+	let card = $state.raw(null);
+	let findings = $state(null);
 	let check = $state.raw(null);
 	let report = $state.raw(null);
 	let refusal = $state('');
 	let loadError = $state('');
-	let busy = $state(false);
+	let busy = $state('');
 	let kept = $state(false);
 	let start = $state({ later: false, at: '', idleMinutes: 30 });
 
 	const base = $derived(choices[BASE.role]?.find((model) => model.id === chosen[BASE.role]) ?? null);
+	const baseId = $derived(base?.id);
 	const startChoices = $derived(startGroups(sources, chosen[BASE.role], (date) => date.toLocaleString()));
 	const origin = $derived(startOrigin(sources, chosen[BASE.role], startFrom));
-	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? family), origin));
+	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? family, base?.singleFile), origin));
 	const shownFamily = $derived(familyLabel(families, base?.family ?? family));
-	const quality = $derived(optionChoices.sample_quality.find((offered) => offered.value === form?.sample_quality) ?? null);
-	const needs = $derived(needLines(base?.needs, freeVramMib, form?.max_steps, sampleSeconds(form, quality?.measure), form ?? wanted));
-	const trainings = $derived(dataset ? trainingChoices(base?.needs, form ?? wanted, dataset) : []);
+	const options = $derived(form && optionsOf(form));
+	const cards = $derived(dataset ? presetCards(presets, dataset, origin) : []);
+	const preset = $derived(presetOf(form, presets, origin));
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
+	const companionsUsed = $derived(base?.singleFile ? [] : COMPANION_ROLES.map((entry) => ({
+		...entry,
+		file: choices[entry.role]?.find((choice) => choice.id === chosen[entry.role])?.label ?? '',
+		note: companions[entry.role] ? companionNote(chosen[entry.role], choices[entry.role] ?? [], companions[entry.role]) : ''
+	})));
+	const companionsToSet = $derived(companionsUsed.some(({ file, note }) => !file || note));
+	const flagged = $derived(report ? report.warnings.length + report.images.length : 0);
+	const launchLabel = $derived(ready && flagged ? 'Launch anyway' : start.later ? 'Launch later' : 'Launch');
+	const verdict = $derived.by(() => {
+		if (refusal) return { tone: 'danger', text: refusal };
+		if (stale) return { tone: 'warning', text: 'Something changed since the last check. Launch checks again.' };
+		if (!report) return null;
+		if (!report.canLaunch) return { tone: 'danger', text: 'The run cannot start yet. See what to fix on the page.' };
+		if (flagged) return { tone: 'warning', text: 'The run can start, but the check found something to look at on the page.' };
+		return { tone: 'success', text: kept ? 'Your last check found nothing, and nothing changed since.' : 'The check found nothing to fix.' };
+	});
 
 	onMount(load);
 
 	$effect(() => {
-		const wanted = base?.family;
-		if (wanted && family && wanted !== family) switchFamily(wanted);
+		if (baseId) untrack(() => useModel(base));
 	});
 
 	async function load() {
@@ -97,7 +116,7 @@
 			getDataset(api, datasetId),
 			listItems(api, datasetId),
 			listSources(api),
-			...MODEL_ROLES.map(({ type }) => listModels(api, type, admin))
+			...[...MODEL_ROLES.map(({ type }) => type), SINGLE_FILE_TYPE].map((type) => listModels(api, type, admin))
 		]);
 		const refused = [found, itemList, startable, ...listed].find((result) => !result.ok);
 		loadError = refused?.error.message ?? '';
@@ -105,12 +124,14 @@
 		dataset = found.data;
 		items = itemList.data ?? [];
 		sources = startable.data ?? [];
-		lists = listed.map((result) => modelChoices(result.data));
+		const [bases, ...others] = listed.map((result) => modelChoices(result.data));
+		const wholes = others.pop();
+		lists = [[...bases, ...wholes], ...others];
 		await offer(null);
-		for (const { role } of COMPANION_ROLES) {
-			if (!chosen[role]) chosen[role] = preselected(choices[role]);
-		}
+		chooseCompanions();
 		await restore();
+		const usable = choices[BASE.role].filter((choice) => !choice.reason);
+		if (!chosen[BASE.role] && usable.length === 1) chosen[BASE.role] = usable[0].id;
 	}
 
 	async function offer(asked) {
@@ -127,19 +148,40 @@
 		choices = Object.fromEntries(MODEL_ROLES.map(({ role }, index) => [role, index ? companionChoices(lists[index], read.companions[role]) : read.models]));
 	}
 
-	async function switchFamily(wanted) {
-		await offer(wanted);
+	function chooseCompanions() {
 		for (const { role } of COMPANION_ROLES) chosen[role] = preselected(choices[role]);
-		wanted = withPreservation({}, isPreserving(form ?? wanted));
-		form = null;
-		check = null;
-		report = null;
+	}
+
+	async function useModel(model) {
+		const moved = model.family && model.family !== family;
+		if (moved) {
+			await offer(model.family);
+			chooseCompanions();
+			check = null;
+			report = null;
+		}
+		const result = await findPresets(api, datasetId, { family: model.family ?? family, memory_preset: model.preset });
+		if (chosen[BASE.role] !== model.id) return;
+		if (!result.ok) {
+			refusal = result.error.message;
+			return;
+		}
+		const wanted = preset;
+		presets = readPresets(result.data);
+		timing = readTiming(result.data.timing);
+		card = result.data.card;
+		if (!form || moved) choosePreset(presets.some(({ id }) => id === wanted) ? wanted : RECOMMENDED);
+	}
+
+	function choosePreset(id) {
+		const found = presets.find((entry) => entry.id === id);
+		if (found) form = presetForm(found, origin);
 	}
 
 	async function restore() {
 		const restored = restoreCheck(savedChecks.read(storage(), datasetId), items);
 		if (restored?.family && restored.family !== family) await offer(restored.family);
-		if (!restored || !MODEL_ROLES.every(({ role }) => choices[role]?.some((choice) => choice.id === restored.chosen[role]))) return;
+		if (!restored || !Object.entries(restored.chosen).every(([role, id]) => choices[role]?.some((choice) => choice.id === id))) return;
 		if (restored.startFrom && !startOrigin(sources, restored.chosen[BASE.role], restored.startFrom)) return;
 		Object.assign(chosen, restored.chosen);
 		startFrom = restored.startFrom;
@@ -184,23 +226,20 @@
 		items = withoutItems(items, [item.id]);
 	}
 
-	function train(on) {
-		if (form) form = withPreservation(form, on);
-		else wanted = withPreservation({}, on);
-	}
-
 	function chooseStart(id) {
+		const used = preset;
 		startFrom = id;
-		if (form && origin) form = fitToSteps({ ...form, ...origin.options }).form;
+		if (presets.some((entry) => entry.id === used)) choosePreset(used);
+		else if (form && origin) form = fitToSteps({ ...form, ...origin.options }).form;
 	}
 
 	async function runCheck() {
 		const asked = plan;
-		busy = true;
+		busy = 'Checking the images…';
 		kept = false;
 		refusal = '';
-		const result = await runPreflight(api, datasetId, { ...asked, options: form ? optionsOf(form) : wanted });
-		busy = false;
+		const result = await runPreflight(api, datasetId, { ...asked, options: optionsOf(form) });
+		busy = '';
 		if (!result.ok) {
 			check = null;
 			report = null;
@@ -211,160 +250,143 @@
 		form = check.form;
 		report = groupFindings(result.data, items);
 		savedChecks.write(storage(), datasetId, checkRecord(asked, result.data, check));
+		if (flagged || !report.canLaunch) await showFindings();
+	}
+
+	async function showFindings() {
+		await tick();
+		findings?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 	}
 
 	async function launch() {
-		busy = true;
+		if (!ready) {
+			await runCheck();
+			if (!ready || flagged) return;
+		}
+		busy = 'Launching…';
 		refusal = '';
 		const result = await createRun(api, launchBody(datasetId, check, startOf(start)));
-		busy = false;
+		busy = '';
 		if (result.ok) {
 			savedChecks.forget(storage(), datasetId);
 			return onLaunched(result.data.id);
 		}
 		refusal = result.error.message;
-		const findings = refusedFindings(result.error, items);
-		if (findings) {
+		const refused = refusedFindings(result.error, items);
+		if (refused) {
 			check = null;
-			report = { ...findings, captionStyle: report.captionStyle };
+			report = { ...refused, captionStyle: report.captionStyle };
+			await showFindings();
 		}
 	}
 </script>
 
+{#snippet modelField({ role, label, empty })}
+	<label class={LABEL}>
+		{label}
+		<select class={FIELD} bind:value={chosen[role]}>
+			<option value="">Choose a model</option>
+			{#each choices[role] ?? [] as choice (choice.id)}
+				<option value={choice.id} disabled={Boolean(choice.reason)}>{choiceLabel(choice)}</option>
+			{/each}
+		</select>
+		{#if choices[role]?.length === 0}<span class="text-xs text-fg-subtle">{empty}</span>{/if}
+	</label>
+{/snippet}
+
 <section class="flex flex-col gap-4">
 	<div class="flex flex-wrap items-center gap-3">
 		<ActionButton onclick={onBack}>Back to the dataset</ActionButton>
-		<h1 class="min-w-0 flex-1 truncate text-lg font-semibold text-fg">New run{dataset ? ` with ${dataset.name}` : ''}</h1>
+		<h1 class="min-w-0 flex-1 truncate text-lg font-semibold text-fg">{dataset ? `Train ${dataset.name}` : 'New run'}</h1>
+		{#if dataset}<WorkflowSteps steps={datasetSteps(items, report?.captionStyle, true)} />{/if}
 	</div>
 
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={load} />
 	{:else if dataset}
-		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-			<h2 class="text-md font-semibold text-fg">Models</h2>
-			<div class="grid gap-3 sm:grid-cols-3">
-				{#each MODEL_ROLES as { role, label, empty } (role)}
-					{@const note = role === BASE.role || !companions[role] ? '' : companionNote(chosen[role], choices[role] ?? [], companions[role])}
-					<label class={LABEL}>
-						{label}
-						<select class={FIELD} bind:value={chosen[role]}>
-							<option value="">Choose a model</option>
-							{#each choices[role] ?? [] as choice (choice.id)}
-								<option value={choice.id} disabled={Boolean(choice.reason)}>{choiceLabel(choice)}</option>
-							{/each}
-						</select>
-						{#if choices[role]?.length === 0}<span class="text-xs text-fg-subtle">{empty}</span>{/if}
-						{#if note}<span class="text-xs text-warning">{note}</span>{/if}
-					</label>
-				{/each}
-			</div>
-			{#if startChoices.length}
-				<label class="{LABEL} sm:max-w-md">
-					Start from
-					<select class={FIELD} value={origin ? startFrom : ''} onchange={(event) => chooseStart(event.currentTarget.value)}>
-						<option value="">The base model alone</option>
-						{#each startChoices as run (run.id)}
-							<optgroup label={run.label}>
-								{#each run.checkpoints as checkpoint (checkpoint.id)}
-									<option value={checkpoint.id}>{checkpoint.label}</option>
-								{/each}
-							</optgroup>
-						{/each}
-					</select>
-					<span class="text-xs text-fg-subtle">{origin ? 'The run trains this LoRA further on this dataset, with its rank, alpha and adapter. Its steps count from 1.' : 'Or a LoRA you already trained on this base model, to train it further on this dataset.'}</span>
-				</label>
-			{/if}
-			{#if shownFamily}
-				<p class="text-sm text-fg-muted">Model family: <span class="text-fg">{shownFamily}</span></p>
-			{/if}
-			{#if base?.preset}
-				<div class="flex flex-col gap-1 rounded-md bg-surface-2 p-3">
-					<h3 class="text-sm font-semibold text-fg">What this run needs</h3>
-					<p class="text-sm text-fg-muted">Hardware profile: <span class="font-mono text-fg">{base.preset}</span></p>
-					{#each needs as line, index (index)}
-						<p class="text-sm {NEED_TONES[line.tone]}">{line.text}</p>
-					{/each}
-				</div>
-			{/if}
-		</section>
-
-		<fieldset class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-			<legend class="sr-only">Training</legend>
-			<h2 class="text-md font-semibold text-fg">Training</h2>
-			<div class="grid gap-3 sm:grid-cols-2">
-				{#each trainings as option (option.on)}
-					<label class="flex items-start gap-2 rounded-md border p-3 text-sm text-fg {option.chosen ? 'border-accent bg-surface-2' : 'border-line'}">
-						<input class="mt-1" type="radio" name="lt-training" checked={option.chosen} onchange={() => train(option.on)} />
-						<span class="flex min-w-0 flex-col gap-0.5">
-							<span class="font-semibold">{option.label}</span>
-							{#if option.time}<span>{option.time}</span>{/if}
-							<span class="text-xs text-fg-muted">{option.note}</span>
-						</span>
-					</label>
-				{/each}
-			</div>
-		</fieldset>
-
-		{#if form}
-			<details class="rounded-lg border border-line bg-surface-1 p-4">
-				<summary class="cursor-pointer text-md font-semibold text-fg">Advanced options</summary>
-				<div class="pt-3">
-					<RunOptions bind:form choices={optionChoices} fixed={origin ? SHAPE_OPTIONS : []} />
-				</div>
-			</details>
-		{/if}
-
-		<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
-			<div class="flex flex-wrap items-center gap-2">
-				<h2 class="mr-auto text-md font-semibold text-fg">Check and launch</h2>
-				<ActionButton disabled={busy || !plan} onclick={runCheck}>{busy ? 'Working…' : 'Check'}</ActionButton>
-				<ActionButton variant="primary" disabled={busy || !ready} onclick={launch}>{start.later ? 'Launch later' : 'Launch'}</ActionButton>
-			</div>
-			<fieldset class="flex flex-wrap items-end gap-3">
-				<label class="flex items-center gap-2 text-sm text-fg-muted">
-					<input type="checkbox" bind:checked={start.later} />
-					Start later
-				</label>
-				{#if start.later}
-					<label class={LABEL}>
-						Not before
-						<input class={FIELD} type="datetime-local" bind:value={start.at} />
-					</label>
-					<label class={LABEL}>
-						Once the graphics card has been free for (minutes)
-						<input class={FIELD} type="number" min="0" max="1440" step="1" bind:value={start.idleMinutes} />
-					</label>
+		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+			<div class="flex min-w-0 flex-col gap-4">
+				{#if report && (report.blocking.length || flagged)}
+					<section bind:this={findings} class="flex scroll-mt-4 flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
+						<h2 class="text-md font-semibold text-fg">What the check found</h2>
+						<FindingList title="To fix before the run can start" tone="danger" messages={report.blocking} />
+						<FindingList title="Good to know" tone="warning" messages={report.warnings} />
+						{#if report.images.length}
+							<div class="flex flex-col gap-2">
+								<h3 class="text-sm font-semibold text-fg">Images to look at ({report.images.length})</h3>
+								<ul class="flex flex-col gap-2">
+									{#each report.images as entry (entry.itemId)}
+										<FindingImage {entry} {items} {thumbnails} style={report.captionStyle} onCaption={caption} onVariants={vary} onSwitch={switchState} onRemove={remove} />
+									{/each}
+								</ul>
+							</div>
+						{/if}
+					</section>
 				{/if}
-			</fieldset>
-			{#if kept && !stale}
-				<p class="text-sm text-fg-muted">Result of your last check: the dataset, the models and the options have not changed since.</p>
-			{/if}
-			{#if stale}
-				<Notice tone="warning" text="A model, an option or an image changed since the last check. Check again before launching." />
-			{/if}
-			{#if refusal}
-				<Notice tone="danger" text={refusal} />
-			{/if}
-			{#if check?.disk}
-				<p class="text-sm text-fg-muted">Disk space: this run needs about {check.disk.needed}, {check.disk.free} are free.</p>
-			{/if}
-			{#if report}
-				{#if report.canLaunch && !stale}
-					<Notice tone="success" text="Nothing blocks a run with this dataset, these models and these options." />
-				{/if}
-				<FindingList title="Blocking" tone="danger" messages={report.blocking} />
-				<FindingList title="Warnings" tone="warning" messages={report.warnings} />
-				{#if report.images.length}
-					<div class="flex flex-col gap-2">
-						<h3 class="text-sm font-semibold text-fg">Images to look at ({report.images.length})</h3>
-						<ul class="flex flex-col gap-2">
-							{#each report.images as entry (entry.itemId)}
-								<FindingImage {entry} {items} {thumbnails} style={report.captionStyle} onCaption={caption} onVariants={vary} onSwitch={switchState} onRemove={remove} />
-							{/each}
-						</ul>
+
+				<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface-1 p-4">
+					<h2 class="text-md font-semibold text-fg">Which model do you train on?</h2>
+					<div class="grid gap-3 sm:grid-cols-2">
+						{@render modelField(BASE)}
+						{#if startChoices.length}
+							<label class={LABEL}>
+								Start from
+								<select class={FIELD} value={origin ? startFrom : ''} onchange={(event) => chooseStart(event.currentTarget.value)}>
+									<option value="">The base model alone</option>
+									{#each startChoices as run (run.id)}
+										<optgroup label={run.label}>
+											{#each run.checkpoints as checkpoint (checkpoint.id)}
+												<option value={checkpoint.id}>{checkpoint.label}</option>
+											{/each}
+										</optgroup>
+									{/each}
+								</select>
+								<span class="text-xs text-fg-subtle">{origin ? 'The run trains this LoRA further on this dataset, with its rank, alpha and adapter. Its steps count from 1.' : 'Or a LoRA you already trained on this base model, to train it further on this dataset.'}</span>
+							</label>
+						{/if}
 					</div>
+					{#if base && shownFamily}
+						<p class="text-sm text-fg-muted">Model family: <span class="text-fg">{shownFamily}</span></p>
+					{/if}
+					{#if base && companionsUsed.length}
+						<details open={companionsToSet}>
+							<summary class="cursor-pointer text-sm text-fg-muted">
+								{companionsToSet ? 'Text encoder and VAE: check these files' : 'Text encoder and VAE: the recommended files were found'}
+							</summary>
+							<div class="grid gap-3 pt-3 sm:grid-cols-2">
+								{#each companionsUsed as entry (entry.role)}
+									<div class="flex flex-col gap-1">
+										{@render modelField(entry)}
+										{#if entry.note}<span class="text-xs text-warning">{entry.note}</span>{/if}
+									</div>
+								{/each}
+							</div>
+						</details>
+					{/if}
+				</section>
+
+				<PresetCards {cards} chosen={preset} {timing} onChoose={choosePreset} />
+
+				{#if form}
+					<RunOptions bind:form choices={optionChoices} fixed={origin ? SHAPE_OPTIONS : []} />
 				{/if}
-			{/if}
-		</section>
+			</div>
+
+			<RunSummary
+				{options}
+				{timing}
+				{card}
+				needs={base?.needs}
+				freeMib={freeVramMib}
+				disk={stale ? null : check?.disk}
+				bind:start
+				{busy}
+				{launchLabel}
+				canLaunch={Boolean(plan && form)}
+				{verdict}
+				onCheck={runCheck}
+				onLaunch={launch}
+			/>
+		</div>
 	{/if}
 </section>

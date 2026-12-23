@@ -1,0 +1,164 @@
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from backend import cards, datasets, estimates, gpu_guard, monitor, runs
+from backend.errors import Forbidden, Invalid
+from engine.families import get
+from engine.protocol import COUNT, EVENTS_FILE, PHASE, PROGRESS, SAMPLING, STARTED, TRAINING
+
+from .dataset_support import OUTSIDER, OWNER, make_user
+from .run_support import CONFIG, create, walk
+from .weight_support import catalogue  # noqa: F401
+
+MOSS = "moss_image"
+KLEIN = "flux2_klein"
+MOSS_PRESET = "moss-int8-12gb"
+AREA = 1024**2
+BEGIN = datetime(2026, 12, 23, tzinfo=UTC)
+MOSS_STEP = 2 / (0.387 + 0.395)
+
+
+def config(preset=MOSS_PRESET, extra=(), **training):
+    return {
+        **CONFIG, "family": MOSS, "memory_preset": {**CONFIG["memory_preset"], "id": preset},
+        "buckets": {"area": AREA, **({"extra_areas": list(extra)} if extra else {})}, "training": training,
+        "samples": {"profile": "faithful", "side": 1024},
+    }
+
+
+def session(it_s=0.5, step=300, card=None, resumed=None, preparing=120, image=90):
+    return [
+        (0, {"type": STARTED, "resumed_step": resumed, **({"card": card} if card else {})}),
+        (preparing, {"type": PHASE, "phase": SAMPLING}),
+        (preparing, {"type": COUNT, "phase": SAMPLING, "done": 0, "total": 2}),
+        (preparing + image, {"type": COUNT, "phase": SAMPLING, "done": 1, "total": 2}),
+        (preparing + 2 * image, {"type": COUNT, "phase": SAMPLING, "done": 2, "total": 2}),
+        (preparing + 2 * image, {"type": PHASE, "phase": TRAINING}),
+        (preparing + 2 * image + 600, {"type": PROGRESS, "step": step, "it_s": it_s}),
+    ]
+
+
+def trained(settings, events, state=runs.SELECTING):
+    run = walk(create(config=settings), state)
+    folder = monitor.folder(run["id"])
+    folder.mkdir(parents=True)
+    lines = [json.dumps({**event, "ts": (BEGIN + timedelta(seconds=at)).isoformat()}) + "\n" for at, event in events]
+    (folder / EVENTS_FILE).write_text("".join(lines), encoding="utf-8")
+    return folder
+
+
+def timing(card=cards.REFERENCE, family=MOSS, preset=MOSS_PRESET):
+    return estimates.timing(get(family), preset, card)
+
+
+@pytest.fixture
+def server(trainers, roots, plugin_db):
+    return trainers
+
+
+def test_the_reference_card_without_a_past_run_gets_the_measured_times(server):
+    found = timing()
+
+    assert found["step"] == {"seconds": pytest.approx([MOSS_STEP] * 2), "source": estimates.REFERENCE}
+    assert found["images"]["faithful"] == {"seconds": [163, 163], "side": 1024, "source": estimates.REFERENCE}
+    assert found["preparing_seconds"] is None
+
+
+def test_a_quality_nobody_timed_is_estimated_from_its_number_of_steps(server):
+    assert timing()["images"]["fast"] == {"seconds": [81.5, 81.5], "side": 1024, "source": estimates.SCALED}
+
+
+def test_another_known_card_gets_an_estimated_range(server):
+    step = timing("GeForce RTX 3060")["step"]
+
+    assert step["source"] == estimates.SCALED
+    assert MOSS_STEP < step["seconds"][0] < step["seconds"][1]
+
+
+@pytest.mark.parametrize("card", [None, "Radeon RX 7900 XTX"])
+def test_an_unknown_card_is_told_the_time_of_the_reference_card_and_that_it_is_not_its_own(server, card):
+    assert timing(card)["step"] == {"seconds": pytest.approx([MOSS_STEP] * 2), "source": estimates.OTHER}
+
+
+def test_a_memory_preset_nobody_timed_gives_no_training_time_until_a_run_ended_here(server):
+    assert timing(preset="fitted")["step"] is None
+
+    trained(config("fitted"), session(it_s=0.25))
+
+    assert timing(preset="fitted")["step"] == {"seconds": [4, 4], "source": estimates.SERVER}
+
+
+def test_the_past_runs_of_this_server_replace_the_reference(server):
+    trained(config(), session())
+
+    found = timing("GeForce RTX 3060")
+
+    assert found["step"] == {"seconds": [2, 2], "source": estimates.SERVER}
+    assert found["images"]["faithful"] == {"seconds": [90, 90], "side": 1024, "source": estimates.SERVER}
+    assert found["preparing_seconds"] == 120
+
+
+def test_a_past_run_is_brought_back_to_one_size_without_preservation(server):
+    trained(config(extra=[AREA // 2], preservation=1.0, preservation_every=2), session(it_s=0.5))
+
+    assert timing()["step"]["seconds"][0] == pytest.approx(2 / 0.75 / 1.64)
+
+
+@pytest.mark.parametrize("events", [session(step=49), session(card="NVIDIA GeForce RTX 5090"), []])
+def test_a_past_run_too_short_or_from_another_card_or_without_events_is_left_out(server, events):
+    trained(config(), events)
+
+    assert timing()["step"]["source"] == estimates.REFERENCE
+
+
+def test_a_past_run_of_this_card_counts(server):
+    trained(config(), session(card=f"{cards.MAKER}{cards.REFERENCE}"))
+
+    assert timing()["step"]["source"] == estimates.SERVER
+
+
+def test_a_run_that_did_not_end_its_training_is_left_out(server):
+    trained(config(), session(), state=runs.FAILED)
+
+    assert timing()["step"]["source"] == estimates.REFERENCE
+
+
+def test_a_past_run_whose_events_cannot_be_read_is_left_out(server):
+    folder = trained(config(), session())
+    (folder / EVENTS_FILE).write_text("broken\n", encoding="utf-8")
+
+    assert timing()["step"]["source"] == estimates.REFERENCE
+
+
+def test_the_added_part_of_a_resumed_run_gives_no_preparing_time(server):
+    trained(config(), session(resumed=100))
+
+    assert timing()["preparing_seconds"] is None
+
+
+@pytest.fixture
+def dataset(server, catalogue, monkeypatch):
+    monkeypatch.setattr(cards, "installed", lambda: cards.REFERENCE)
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: 12282)
+    return datasets.create(make_user(OWNER), "Portraits", "character", "zxq", "woman")
+
+
+@pytest.mark.parametrize(("family", "steps", "quick"), [(MOSS, 900, 600), (KLEIN, 1200, 800)])
+def test_the_presets_are_whole_sets_of_options_that_follow_the_family(dataset, family, steps, quick):
+    found = estimates.presets_for(make_user(OWNER), dataset["id"], family, None)
+    options = {preset["id"]: preset["options"] for preset in found["presets"]}
+
+    assert list(options) == ["quick", "recommended", "trigger_only"]
+    assert options["recommended"]["max_steps"] == steps
+    assert options["quick"] == {**options["recommended"], "max_steps": quick, "sample_quality": "fast", "samples_at_start": False}
+    assert options["trigger_only"] == {**options["recommended"], "preservation": 1.0, "preservation_every": 1}
+    assert found["card"] == {"name": cards.REFERENCE, "total_mib": 12282}
+
+
+def test_the_presets_are_refused_to_who_cannot_train_and_for_a_family_that_is_not_offered(dataset):
+    with pytest.raises(Forbidden):
+        estimates.presets_for(make_user(OUTSIDER), dataset["id"], MOSS, None)
+    with pytest.raises(Invalid):
+        estimates.presets_for(make_user(OWNER), dataset["id"], "sdxl", None)

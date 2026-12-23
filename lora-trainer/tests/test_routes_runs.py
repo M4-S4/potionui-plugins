@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend import PLUGIN_ID, monitor, planning, runs
+from backend import PLUGIN_ID, estimates, monitor, planning, runs
 from backend.api import router
 from backend.errors import Invalid
 from engine.checkpoint import LORA_FILE
@@ -578,3 +578,13 @@ def test_a_stopped_run_without_a_checkpoint_file_cannot_be_finished_and_stays_re
 
     assert runs.find(run["id"]) == run
     assert published.calls == []
+
+
+def test_the_presets_of_a_dataset_are_asked_for_a_family_and_its_memory_preset(site, monkeypatch):
+    recorder = Recorder()
+    monkeypatch.setattr(estimates, "presets_for", lambda user, *asked: recorder(user.id, *asked) or REPORT)
+    url = f"{BASE}/datasets/{ULID}/presets"
+
+    assert data(site().post(url, json={"family": "moss_image", "memory_preset": "moss-int8-12gb"})) == REPORT
+    assert recorder.calls == [(OWNER, ULID, "moss_image", "moss-int8-12gb")]
+    assert site().post(url, json={}).status_code == 422

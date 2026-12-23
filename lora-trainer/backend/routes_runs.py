@@ -6,7 +6,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import dataset_versions, datasets, merge, monitor, planning, queue, run_config, runs, source
+from . import dataset_versions, datasets, estimates, merge, monitor, planning, queue, run_config, runs, source
 from .errors import Conflict
 from .routes_common import answer
 
@@ -103,6 +103,11 @@ class Candidates(Strict):
     family: Optional[str] = None
     text_encoder_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
     vae_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
+
+
+class Presets(Strict):
+    family: str
+    memory_preset: Optional[str] = None
 
 
 def run_view(run):
@@ -228,6 +233,11 @@ def events_page(user, run_id, offset, limit):
 @router.post("/datasets/{dataset_id}/preflight")
 def preflight(dataset_id: str, body: Plan, request: Request, user: User = Depends(get_current_active_user)):
     return answer(lambda: planning.preflight(user, request.app, dataset_id, plan_of(body)))
+
+
+@router.post("/datasets/{dataset_id}/presets")
+def presets(dataset_id: str, body: Presets, user: User = Depends(get_current_active_user)):
+    return answer(lambda: estimates.presets_for(user, dataset_id, body.family, body.memory_preset))
 
 
 @router.post("/base-models")

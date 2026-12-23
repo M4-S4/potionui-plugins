@@ -8,10 +8,6 @@ export function isPreserving(options) {
 	return Number(options?.preservation) > 0;
 }
 
-export function withPreservation(options, on) {
-	return { ...options, preservation: on ? 1 : 0, preservation_every: EVERY_STEP };
-}
-
 export function slowdown(measured, options) {
 	if (!isPreserving(options) || !Number.isFinite(measured)) return 1;
 	const every = wholeAboveZero(options.preservation_every) ? options.preservation_every : EVERY_STEP;

@@ -1,7 +1,5 @@
 import { formatBytes, formatDuration, profileName } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
-import { isPreserving, slowdown, withPreservation } from './preservation.js';
-import { pixelShare } from './sizes.js';
 
 const QUALITY = 'sample_quality';
 const EXTRA = 'extra_resolutions';
@@ -13,10 +11,6 @@ const CHOICES = ['resolution', 'scheduler', 'sample_side', 'lora_kind'];
 const PREFLIGHT_FAILED = 'preflight_failed';
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const COMPANIONS = ['text_encoder', 'vae'];
-const MIB = 1024 * 1024;
-const PER_STEPS = 1000;
-const MUTED = 'muted';
-const WARNING = 'warning';
 
 function isObject(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -55,15 +49,11 @@ function speedNote(profile) {
 	return filled(file) ? ` These samples are drawn with the speed LoRA ${file} of the server: they follow the training, but look different from a full render.` : '';
 }
 
-function measureOf(profile) {
+function measureNote(profile) {
 	const measured = profile?.measured;
-	if (!isObject(measured) || !count(measured.seconds_per_image) || !count(measured.side)) return { measure: null, note: '' };
-	const seconds = measured.seconds_per_image;
-	const side = measured.side;
-	return {
-		measure: { seconds, side },
-		note: ` Measured on a ${measured.card_gb} GB card at ${side}x${side} pixels on ${measured.date}: about ${formatDuration(seconds)} per image.`
-	};
+	if (!isObject(measured) || !count(measured.seconds_per_image) || !count(measured.side)) return '';
+	const { seconds_per_image: seconds, side } = measured;
+	return ` Measured on a ${measured.card_gb} GB card at ${side}x${side} pixels on ${measured.date}: about ${formatDuration(seconds)} per image.`;
 }
 
 function qualities(data) {
@@ -73,8 +63,7 @@ function qualities(data) {
 	return offered.map((name) => {
 		const profile = data.sample_profiles[name];
 		const quicker = passes(profile) < passes(first) ? ` With ${steps(name)} steps instead of ${first.steps}, expect each image in about ${share(passes(profile), passes(first))} the time, with less detail. This comes from the step count, not from a measured run.` : '';
-		const { measure, note } = measureOf(profile);
-		return { value: name, label: `${profileName(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}${speedNote(profile)}${note}`, measure };
+		return { value: name, label: `${profileName(name)} (${steps(name)} steps)`, note: `${QUALITY_HELP}${quicker}${speedNote(profile)}${measureNote(profile)}` };
 	});
 }
 
@@ -124,66 +113,6 @@ export function companionNote(chosenId, choices, companion) {
 	return chosen && !chosen.recommended ? `This is not the file recommended for this base model (${files}). Another file may not work with it.` : '';
 }
 
-function memoryLine(needs, freeMib) {
-	const needed = `Graphics card: about ${formatBytes(needs.vram_mib * MIB)} of free video memory, measured on a ${needs.card_gb} GB card.`;
-	if (!count(freeMib)) return { tone: MUTED, text: `${needed} The free memory of the card could not be read.` };
-	const free = `${formatBytes(freeMib * MIB)} are free now`;
-	if (freeMib < needs.vram_mib) return { tone: WARNING, text: `${needed} ${free}. The run first releases the models this server keeps loaded; if that is not enough, close the other programs that use the card, or the run stops at its start.` };
-	return { tone: MUTED, text: `${needed} ${free}.` };
-}
-
-export function sampleSeconds(form, measure) {
-	if (!isObject(form) || !measure || form.sample_side !== measure.side) return null;
-	const every = form.sample_every;
-	if (!Number.isInteger(every) || !Number.isInteger(form.max_steps) || every < 0) return null;
-	if (every === 0) return 0;
-	const renders = Math.ceil(form.max_steps / every) + (form.samples_at_start ? 1 : 0);
-	return renders * prompts(String(form.sample_prompts ?? '')).length * measure.seconds;
-}
-
-const SLOWER = 'takes longer, by how much was not measured with this model';
-
-function trainedSides(options) {
-	return [options?.resolution, ...list(options?.[EXTRA])].filter(count);
-}
-
-function trainingSpan(needs, steps, options) {
-	const known = count(steps);
-	const share = pixelShare(needs.pixels, trainedSides(options).map((side) => side ** 2));
-	const seconds = ((known ? steps : PER_STEPS) / needs.steps_per_second) * slowdown(needs.preservation_slowdown, options) * share;
-	const unmeasured = isPreserving(options) && !Number.isFinite(needs.preservation_slowdown);
-	return { span: formatDuration(seconds), known, unmeasured };
-}
-
-export function trainingChoices(needs, options, dataset) {
-	const chosen = isPreserving(options);
-	const time = (settled) => {
-		if (!isObject(needs)) return '';
-		const { span, known, unmeasured } = trainingSpan(needs, settled?.max_steps, settled);
-		if (unmeasured) return SLOWER;
-		return known ? `about ${span} of training` : `about ${span} per ${PER_STEPS} steps`;
-	};
-	const choice = (on, label, note) => ({ on, label, note, chosen: chosen === on, time: time(chosen === on ? options : withPreservation(options, on)) });
-	return [
-		choice(false, 'Shorter training', `"${dataset.class_word}" alone, without the trigger word, also brings back what you trained.`),
-		choice(true, 'Only with the trigger word', `What you trained appears far less without "${dataset.trigger_word}", and the likeness was higher in our test. Measured on one person.`)
-	];
-}
-
-function timeLine(needs, steps, samplesSeconds, options) {
-	const chosen = trainedSides(options);
-	const sides = chosen.length ? chosen : [Math.round(Math.sqrt(needs.pixels))];
-	const { span, known, unmeasured } = trainingSpan(needs, steps, options);
-	const amount = known ? `for ${steps} steps` : `per ${PER_STEPS} steps`;
-	const slower = unmeasured ? ` Only with the trigger word ${SLOWER}.` : '';
-	const training = `Training time: about ${span} ${amount} at ${sides.map((side) => `${side}x${side}`).join(' and ')} pixels.${slower}`;
-	if (typeof samplesSeconds !== 'number' || !Number.isFinite(samplesSeconds) || samplesSeconds < 0) {
-		return { tone: MUTED, text: `${training} Preparing the images and rendering the samples add to it.` };
-	}
-	const samples = samplesSeconds > 0 ? ` Samples: about ${formatDuration(samplesSeconds)} more, from a measured run.` : '';
-	return { tone: MUTED, text: `${training}${samples} Preparing the images adds to it.` };
-}
-
 const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
 const AT_MOST_STEPS = 'At most the number of steps.';
 
@@ -220,18 +149,7 @@ export function boundNote(name, lowered, form) {
 	return loweredNotes(lowered, form).includes(name) ? `Lowered to ${form.max_steps}, the number of steps.` : AT_MOST_STEPS;
 }
 
-function encoderPlace(freeMib) {
-	if (!Number.isInteger(freeMib)) return ' The text encoder runs on the processor.';
-	return ` The text encoder runs on the graphics card when ${formatBytes(freeMib * MIB)} are free as it starts, on the processor otherwise.`;
-}
-
-export function needLines(needs, freeMib, steps, samplesSeconds = null, options = null) {
-	if (!isObject(needs)) return [];
-	const processor = needs.text_encoder_on_cpu ? encoderPlace(needs.text_encoder_gpu_min_free_mib) : '';
-	return [memoryLine(needs, freeMib), { tone: MUTED, text: `System memory: at least ${needs.ram_gb} GB.${processor}` }, timeLine(needs, steps, samplesSeconds, options)];
-}
-
-function formOf(options) {
+export function formOf(options) {
 	if (!isObject(options)) return null;
 	return Object.fromEntries(OPTION_NAMES.map((name) => [name, name === PROMPTS ? list(options[name]).join(LINE) : options[name]]));
 }
@@ -243,6 +161,17 @@ function prompts(text) {
 export function optionsOf(form) {
 	if (!form) return {};
 	return Object.fromEntries(OPTION_NAMES.map((name) => [name, name === PROMPTS ? prompts(form[name]) : form[name]]));
+}
+
+export function optionSummaries(form) {
+	const { max_steps: steps, resolution, sample_every: every, rank, learning_rate: rate } = form;
+	const sides = [resolution, ...list(form[EXTRA])].join(' and ');
+	const drawn = prompts(form[PROMPTS]).length;
+	return {
+		steps: `${steps ?? 'no'} steps at ${sides} px`,
+		samples: every === 0 ? 'none' : `${drawn} ${drawn === 1 ? 'image' : 'images'} every ${every ?? 'no'} steps`,
+		expert: `rank ${rank ?? 'not set'}, learning rate ${rate ?? 'not set'}`
+	};
 }
 
 function keyOf(plan, form, items) {

@@ -115,9 +115,17 @@ def needed_mib(run, peak=RUN_PEAK) -> int:
     return preset_need_mib(current_preset(run["config"]), peak)
 
 
-def free_mib():
-    readings = [entry["vram_free_gb"] for entry in _local_backends() if entry["vram_free_gb"] is not None]
+def _least_mib(field):
+    readings = [entry[field] for entry in _local_backends() if entry[field] is not None]
     return int(min(readings) * MIB_PER_GB) if readings else None
+
+
+def free_mib():
+    return _least_mib("vram_free_gb")
+
+
+def total_mib():
+    return _least_mib("vram_total_gb")
 
 
 def has_card() -> bool:

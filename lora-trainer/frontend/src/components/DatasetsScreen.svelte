@@ -1,16 +1,20 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import DatasetForm from './DatasetForm.svelte';
 	import FinishedTrainings from './FinishedTrainings.svelte';
+	import LiveRuns from './LiveRuns.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import RunsList from './RunsList.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD, FIELD_ERROR } from './field.js';
-	import { deleteDataset, getLibraryItem, listDatasets, renameDataset } from '../lib/client.js';
+	import { deleteDataset, getLibraryItem, getRunEvents, listDatasets, listRuns, renameDataset } from '../lib/client.js';
 	import { nameError, recipeLabel } from '../lib/datasetForm.js';
+	import { emptyFeed, readEvents } from '../lib/events.js';
 	import { confirm, toast } from '../lib/host.js';
 	import { createThumbnails } from '../lib/media.js';
+	import { createPoller } from '../lib/poller.js';
+	import { RUN_POLL_MS, isEngaged, isLive } from '../lib/runs.js';
 
 	let { api, canTrain, onOpen, onOpenRun } = $props();
 
@@ -19,10 +23,36 @@
 	let loadError = $state('');
 	let creating = $state(false);
 	let renaming = $state(null);
+	let runs = $state.raw([]);
+	let runsLoaded = $state(false);
+	let runsError = $state('');
+	let feeds = $state.raw({});
+	const poller = createPoller(followRuns, { set: (callback, delay) => setTimeout(callback, delay), clear: (id) => clearTimeout(id) }, RUN_POLL_MS);
+	const live = $derived(runs.filter(isLive));
+	const past = $derived(runs.filter((run) => !isLive(run)));
 
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 
-	onMount(load);
+	onMount(() => {
+		load();
+		poller.poll();
+	});
+
+	onDestroy(poller.close);
+
+	async function followRuns() {
+		const result = await listRuns(api);
+		if (poller.closed()) return false;
+		runsLoaded = true;
+		runsError = result.ok ? '' : result.error.message;
+		if (!result.ok) return live.length > 0;
+		const engaged = (result.data ?? []).filter(isEngaged);
+		const read = await Promise.all(engaged.map(({ id }) => readEvents((offset) => getRunEvents(api, id, offset), feeds[id] ?? emptyFeed())));
+		if (poller.closed()) return false;
+		feeds = Object.fromEntries(engaged.map(({ id }, index) => [id, read[index].feed]));
+		runs = result.data ?? [];
+		return live.length > 0;
+	}
 
 	async function load() {
 		const result = await listDatasets(api);
@@ -59,6 +89,8 @@
 		datasets = datasets.filter((entry) => entry.id !== dataset.id);
 	}
 </script>
+
+<LiveRuns runs={live} {feeds} onOpen={onOpenRun} />
 
 <FinishedTrainings {api} {thumbnails} onOpen={onOpenRun} />
 
@@ -108,5 +140,7 @@
 		</ul>
 	{/if}
 
-	<RunsList {api} onOpen={onOpenRun} />
+	{#if past.length || !live.length}
+		<RunsList runs={past} loaded={runsLoaded} loadError={runsError} onRetry={poller.poll} onOpen={onOpenRun} />
+	{/if}
 </section>

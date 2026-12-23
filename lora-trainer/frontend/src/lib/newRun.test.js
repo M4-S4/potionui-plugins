@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_NAMES, familyLabel, extraSides, isExtra, toggleExtra, withResolution, sampleSeconds, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, startOf, needLines, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks, trainingChoices } from './newRun.js';
+import { OPTION_NAMES, optionSummaries, familyLabel, extraSides, isExtra, toggleExtra, withResolution, boundNote, checkRecord, fitToSteps, loweredNotes, checked, choiceLabel, companionChoices, companionNote, isStale, launchBody, launchReady, startOf, optionsOf, preselected, qualityNote, readBaseModels, refusedFindings, restoreCheck, savedChecks } from './newRun.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
 const SETTLED = {
@@ -73,8 +73,8 @@ test('base models keep the order and names of the core, only those the server of
 			sample_side: [768, 1024],
 			lora_kind: ['lora', 'lokr'],
 			sample_quality: [
-				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP, measure: null },
-				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}`, measure: null }
+				{ value: 'faithful', label: 'Faithful (50 steps)', note: QUALITY_HELP },
+				{ value: 'fast', label: 'Fast (25 steps)', note: `${QUALITY_HELP} ${FAST_NOTE}` }
 			]
 		},
 		companions: { text_encoder: { files: ['encoder.safetensors'], recommended: ['t2'] }, vae: { files: ['ae.safetensors'], recommended: [] } },
@@ -135,30 +135,8 @@ test('a measured quality says its time per image with the card, the size and the
 	const [faithful, fast] = qualities(['faithful', 'fast'], { ...PROFILES, faithful: { ...PROFILES.faithful, measured: MEASURED } });
 
 	assert.equal(faithful.note, `${QUALITY_HELP} ${MEASURED_NOTE}`);
-	assert.deepEqual(faithful.measure, { seconds: 149, side: 1024 });
 	assert.equal(fast.note, `${QUALITY_HELP} ${FAST_NOTE}`);
-	assert.equal(fast.measure, null);
-	assert.equal(qualities(['faithful'], { faithful: { steps: 50, measured: { ...MEASURED, seconds_per_image: 0 } } })[0].measure, null);
-});
-
-const FORM = { max_steps: 1800, sample_every: 300, samples_at_start: true, resolution: 768, sample_side: 1024, sample_prompts: 'a\n\n b \n' };
-const MEASURE = { seconds: 149, side: 1024 };
-
-test('the time of the samples is renders times prompts times the measured seconds, only at the measured sample size, whatever the training resolution', () => {
-	assert.equal(sampleSeconds(FORM, MEASURE), 7 * 2 * 149);
-	assert.equal(sampleSeconds({ ...FORM, samples_at_start: false }, MEASURE), 6 * 2 * 149);
-	assert.equal(sampleSeconds({ ...FORM, max_steps: 1801 }, MEASURE), 8 * 2 * 149);
-	assert.equal(sampleSeconds({ ...FORM, sample_every: 0 }, MEASURE), 0);
-	assert.equal(sampleSeconds({ ...FORM, sample_side: 768, resolution: 1024 }, MEASURE), null);
-	assert.equal(sampleSeconds(FORM, null), null);
-	assert.equal(sampleSeconds({ ...FORM, sample_every: '300' }, MEASURE), null);
-	assert.equal(sampleSeconds(null, MEASURE), null);
-});
-
-test('a known sample time joins the training time line and drops the samples from what adds to it', () => {
-	assert.equal(needLines(NEEDS, 12000, 2000, 2086)[2].text, 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Samples: about 34 min 46 s more, from a measured run. Preparing the images adds to it.');
-	assert.equal(needLines(NEEDS, 12000, 2000, 0)[2].text, 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Preparing the images adds to it.');
-	assert.equal(needLines(NEEDS, 12000, 2000, null)[2].text, needLines(NEEDS, 12000, 2000)[2].text);
+	assert.equal(qualities(['faithful'], { faithful: { steps: 50, measured: { ...MEASURED, seconds_per_image: 0 } } })[0].note, QUALITY_HELP);
 });
 
 test('the note under the sample quality is that of the chosen one, nothing while none is chosen', () => {
@@ -218,94 +196,6 @@ test('a note says which file is recommended when the chosen one is not, or when 
 	assert.equal(companionNote('', missing, { files: ['b', 'c'] }), 'The file recommended for this base model (b or c) is not among the models you can use.');
 	assert.equal(companionNote('t1', missing, { files: ['b', 'c'] }), 'The file recommended for this base model (b or c) is not among the models you can use.');
 	assert.equal(companionNote('t1', companionChoices([{ id: 't1', label: 'a' }], unknown), unknown), '');
-});
-
-test('the needs of a base model name the free video memory, the system memory and the training time', () => {
-	assert.deepEqual(needLines(NEEDS, 12000, 2000), [
-		{ tone: 'muted', text: 'Graphics card: about 10.7 GB of free video memory, measured on a 12 GB card. 11.7 GB are free now.' },
-		{ tone: 'muted', text: 'System memory: at least 24 GB. The text encoder runs on the processor.' },
-		{ tone: 'muted', text: 'Training time: about 2 h 46 min for 2000 steps at 1024x1024 pixels. Preparing the images and rendering the samples add to it.' }
-	]);
-});
-
-test('the training time grows with the preservation, by the share of the steps that do it', () => {
-	const needs = { ...NEEDS, preservation_slowdown: 2.5 };
-	const time = (options) => needLines(needs, 12000, 1800, 0, options)[2].text;
-
-	assert.match(time({ preservation: 1, preservation_every: 1 }), /about 6 h 15 min for 1800 steps/);
-	assert.match(time({ preservation: 1, preservation_every: 3 }), /about 3 h 45 min for 1800 steps/);
-	assert.match(time({ preservation: 0, preservation_every: 1 }), /about 2 h 30 min for 1800 steps/);
-	assert.equal(time(null), time({ preservation: 0 }));
-});
-
-test('the training time follows the pixels of the sizes trained and names them', () => {
-	const time = (options) => needLines(NEEDS, 12000, 1800, 0, options)[2].text;
-
-	assert.match(time({ resolution: 1024, extra_resolutions: [] }), /about 2 h 30 min for 1800 steps at 1024x1024 pixels\./);
-	assert.match(time({ resolution: 1024, extra_resolutions: [768] }), /about 1 h 57 min for 1800 steps at 1024x1024 and 768x768 pixels\./);
-	assert.match(time({ resolution: 768, extra_resolutions: [] }), /about 1 h 24 min for 1800 steps at 768x768 pixels\./);
-	assert.match(time({ preservation: 0 }), /about 2 h 30 min for 1800 steps at 1024x1024 pixels\./);
-});
-
-test('the two kinds of training name the words of the dataset and the time each one takes', () => {
-	const needs = { ...NEEDS, preservation_slowdown: 2.5 };
-	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
-	const [short, strict] = trainingChoices(needs, { max_steps: 1800, preservation: 0, preservation_every: 1 }, dataset);
-
-	assert.deepEqual([short.on, short.chosen, short.time], [false, true, 'about 2 h 30 min of training']);
-	assert.deepEqual([strict.on, strict.chosen, strict.time], [true, false, 'about 6 h 15 min of training']);
-	assert.match(short.note, /"woman" alone/);
-	assert.match(strict.note, /"kzeya"/);
-
-	const tuned = trainingChoices(needs, { max_steps: 1800, preservation: 2, preservation_every: 3 }, dataset);
-	assert.deepEqual(tuned.map(({ chosen, time }) => [chosen, time]), [[false, 'about 2 h 30 min of training'], [true, 'about 3 h 45 min of training']]);
-});
-
-test('a base model whose preservation was not timed says so instead of giving the time of a shorter training', () => {
-	const needs = { ...NEEDS, preservation_slowdown: null };
-	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
-	const [short, strict] = trainingChoices(needs, { max_steps: 1800, preservation: 0 }, dataset);
-
-	assert.equal(short.time, 'about 2 h 30 min of training');
-	assert.match(strict.time, /takes longer/);
-	assert.match(needLines(needs, 12000, 1800, 0, { preservation: 1 })[2].text, /takes longer/);
-	assert.doesNotMatch(needLines(needs, 12000, 1800, 0, { preservation: 0 })[2].text, /takes longer/);
-});
-
-test('the kinds of training give no total before the steps are known and no time before a base model is chosen', () => {
-	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
-
-	assert.deepEqual(trainingChoices({ ...NEEDS, preservation_slowdown: 2 }, {}, dataset).map(({ chosen, time }) => [chosen, time]), [
-		[true, 'about 1 h 23 min per 1000 steps'],
-		[false, 'about 2 h 46 min per 1000 steps']
-	]);
-	assert.deepEqual(trainingChoices(null, { preservation: 1 }, dataset).map(({ chosen, time }) => [chosen, time]), [[false, ''], [true, '']]);
-});
-
-test('the text encoder line names the free video memory that sends it to the card when the base model has one', () => {
-	const [, system] = needLines({ ...NEEDS, text_encoder_gpu_min_free_mib: 9500 }, 12000, 2000);
-
-	assert.deepEqual(system, {
-		tone: 'muted',
-		text: 'System memory: at least 24 GB. The text encoder runs on the graphics card when 9.3 GB are free as it starts, on the processor otherwise.'
-	});
-});
-
-test('too little free video memory is a warning, and an unread card or step count is said plainly', () => {
-	const [memory, system, time] = needLines({ ...NEEDS, text_encoder_on_cpu: false }, 10369, null);
-
-	assert.deepEqual(memory, {
-		tone: 'warning',
-		text: 'Graphics card: about 10.7 GB of free video memory, measured on a 12 GB card. 10.1 GB are free now. The run first releases the models this server keeps loaded; if that is not enough, close the other programs that use the card, or the run stops at its start.'
-	});
-	assert.equal(system.text, 'System memory: at least 24 GB.');
-	assert.equal(time.text, 'Training time: about 1 h 23 min per 1000 steps at 1024x1024 pixels. Preparing the images and rendering the samples add to it.');
-	assert.equal(needLines(NEEDS, undefined, 1000)[0].text, needLines(NEEDS, null, 1000)[0].text);
-	assert.equal(needLines(NEEDS, null, 1000)[0].text, 'Graphics card: about 10.7 GB of free video memory, measured on a 12 GB card. The free memory of the card could not be read.');
-	assert.equal(needLines(NEEDS, 11000, 1000)[0].tone, 'muted');
-	assert.equal(needLines(NEEDS, 10999, 1000)[0].tone, 'warning');
-	assert.equal(needLines(NEEDS, 12000, 0)[2].text, needLines(NEEDS, 12000, null)[2].text);
-	assert.deepEqual(needLines(null, 12000, 1000), []);
 });
 
 test('before any check no option is sent, so the server settles every one', () => {
@@ -567,4 +457,12 @@ test('a launch later sends the earliest time in UTC and the free-card wait, a la
 	assert.deepEqual(startOf({ later: true, at: '', idleMinutes: '' }), { at: null, idle_minutes: 0 });
 	assert.deepEqual(launchBody('d1', check, { at: null, idle_minutes: 30 }), { dataset_id: 'd1', models: PLAN.models, options: {}, start: { at: null, idle_minutes: 30 } });
 	assert.equal('start' in launchBody('d1', check, null), false);
+});
+
+test('each group of settings is summed up in one line that follows the form', () => {
+	const form = { max_steps: 900, resolution: 1024, extra_resolutions: [768], sample_every: 300, sample_prompts: 'a\nb', rank: 16, learning_rate: 0.0001 };
+
+	assert.deepEqual(optionSummaries(form), { steps: '900 steps at 1024 and 768 px', samples: '2 images every 300 steps', expert: 'rank 16, learning rate 0.0001' });
+	assert.equal(optionSummaries({ ...form, sample_prompts: 'a' }).samples, '1 image every 300 steps');
+	assert.equal(optionSummaries({ ...form, sample_every: 0 }).samples, 'none');
 });

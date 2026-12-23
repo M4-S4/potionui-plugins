@@ -94,6 +94,10 @@ def free_mib(device):
     return torch.cuda.mem_get_info(device)[0] / MEBIBYTE
 
 
+def card_name(device):
+    return torch.cuda.get_device_name(device) if device.type == CUDA else None
+
+
 def text_encoder_device(config, device):
     preset = config.memory_preset
     if not preset.text_encoder_on_cpu:
@@ -287,7 +291,7 @@ class Run:
         self.loss_log.start(self.resumed_step)
         self.events.emit(
             "started", run_id=config.run_id, family=config.family, engine_version=ENGINE_VERSION, pid=os.getpid(),
-            device=self.device.type, resumed_step=self.resumed_step,
+            device=self.device.type, card=card_name(self.device), resumed_step=self.resumed_step,
         )
         logger.info("run %s started on %s at step %d", config.run_id, self.device.type, self.step)
         self.beating.start()

@@ -4,6 +4,7 @@
 	import CaptionPanel from './CaptionPanel.svelte';
 	import ItemCard from './ItemCard.svelte';
 	import LoadFailure from './LoadFailure.svelte';
+	import WorkflowSteps from './WorkflowSteps.svelte';
 	import { POLL_MS, isRunning, nextJob, readJob, readWriter } from '../lib/captions.js';
 	import {
 		addItems,
@@ -24,6 +25,7 @@
 	import { confirm, openImagePicker, toast } from '../lib/host.js';
 	import { ACTIVE, EXCLUDED, PROSE, idsToSwitch, itemCounts, keepSelected, replaceItem, switchedState, toggleSelected, withAdded, withoutItems } from '../lib/items.js';
 	import { addedNotes, createThumbnails, refsOf } from '../lib/media.js';
+	import { TRAINING, datasetSteps } from '../lib/workflow.js';
 	import { IMAGE_FILES, failedNotes, uploadFiles, uploadLabel } from '../lib/upload.js';
 
 	let { api, datasetId, onBack, onTrain } = $props();
@@ -45,6 +47,8 @@
 
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 	const counts = $derived(itemCounts(items, style));
+	const steps = $derived(datasetSteps(items, style));
+	const trainable = $derived(steps.some((step) => step.id === TRAINING && step.current));
 	const host = () => window.__potionui;
 	const fail = (error) => toast(host(), 'error', error.message);
 
@@ -194,12 +198,14 @@
 					{recipeLabel(dataset.recipe)} · {dataset.trigger_word} {dataset.class_word} · {counts.total} images, {counts.active} active, {counts.excluded} excluded
 				</p>
 			</div>
-			<ActionButton variant="primary" onclick={addImages}>Add images</ActionButton>
+			<ActionButton variant={trainable ? 'secondary' : 'primary'} onclick={addImages}>Add images</ActionButton>
 			<ActionButton disabled={upload !== null} onclick={() => fileInput?.click()}>Upload from this computer</ActionButton>
 			<input hidden type="file" accept={IMAGE_FILES} multiple bind:this={fileInput} onchange={uploadChosen} />
-			<ActionButton onclick={onTrain}>Train a LoRA with this dataset</ActionButton>
+			<ActionButton variant={trainable ? 'primary' : 'secondary'} onclick={onTrain}>Train a LoRA with this dataset</ActionButton>
 		{/if}
 	</div>
+
+	{#if dataset}<WorkflowSteps {steps} />{/if}
 
 	{#if upload}
 		<div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" role="status">

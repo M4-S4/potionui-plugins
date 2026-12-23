@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OPTION_NAMES, optionsOf } from './newRun.js';
+import { CUSTOM, RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from './presets.js';
+
+const BASE = {
+	...Object.fromEntries(OPTION_NAMES.map((name) => [name, 0])),
+	rank: 16, max_steps: 900, checkpoint_every: 300, sample_every: 300, seed: 7, sample_prompts: ['ann woman'], extra_resolutions: [768]
+};
+const DATA = { presets: [
+	{ id: 'quick', options: { ...BASE, max_steps: 600 } },
+	{ id: RECOMMENDED, options: BASE },
+	{ id: 'trigger_only', options: { ...BASE, preservation: 1 } }
+] };
+const DATASET = { trigger_word: 'ann', class_word: 'woman' };
+const ORIGIN = { options: { rank: 32, warmup_steps: 50 } };
+const presets = readPresets(DATA);
+const formOf = (id) => presets.find((preset) => preset.id === id).form;
+
+test('a preset fills the whole form', () => {
+	assert.deepEqual(optionsOf(formOf(RECOMMENDED)), BASE);
+});
+
+test('a preset this page does not know or without options is left out', () => {
+	assert.deepEqual(readPresets({ presets: [{ id: 'later', options: BASE }, { id: 'quick' }] }), []);
+	assert.deepEqual(readPresets(null), []);
+});
+
+test('the preset in use is found from the options, whatever the seed and the prompts', () => {
+	for (const { id, form } of presets) assert.equal(presetOf({ ...form, seed: 99, sample_prompts: 'other' }, presets, null), id);
+	assert.equal(presetOf({ ...formOf(RECOMMENDED), rank: 8 }, presets, null), CUSTOM);
+	assert.equal(presetOf(null, presets, null), null);
+});
+
+test('a preset keeps the shape of the LoRA the run starts from and is still recognised', () => {
+	const form = presetForm(presets[1], ORIGIN);
+
+	assert.deepEqual([form.rank, form.warmup_steps, form.max_steps], [32, 50, 900]);
+	assert.equal(presetOf(form, presets, ORIGIN), RECOMMENDED);
+	assert.equal(presetOf(form, presets, null), CUSTOM);
+});
+
+test('the cards are shown without options before a model is chosen, and name the words of the dataset', () => {
+	const empty = presetCards([], DATASET, null);
+
+	assert.deepEqual(empty.map(({ id, options }) => [id, options]), [['quick', null], [RECOMMENDED, null], ['trigger_only', null]]);
+	assert.match(empty[2].note, /"ann".*"woman"/);
+	assert.equal(presetCards(presets, DATASET, null)[0].options.max_steps, 600);
+});
