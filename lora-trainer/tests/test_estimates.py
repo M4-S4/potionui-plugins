@@ -84,6 +84,7 @@ def test_an_unknown_card_is_told_the_time_of_the_reference_card_and_that_it_is_n
 
 def test_a_memory_preset_nobody_timed_gives_no_training_time_until_a_run_ended_here(server):
     assert timing(preset="fitted")["step"] is None
+    assert timing(preset="fitted")["images"] == {}
 
     trained(config("fitted"), session(it_s=0.25))
 

@@ -242,7 +242,7 @@ def test_the_load_test_fills_the_ideogram_preset_the_core_ships(adapter, tmp_pat
 def test_a_whole_run_trains_draws_samples_and_reuses_its_caches(make_run, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(importlib.import_module("engine.families.ideogram4_io"), "load_text_encoder", lambda path: LightEncoder(TEXT))
     changes = {
-        "family": "ideogram4", "samples.every_steps": 4, "samples.steps": 3, "samples.cfg": 1.0, "checkpoints.every_steps": 4, "training.preservation": 1.0,
+        "family": "ideogram4", "samples.every_steps": 4, "samples.steps": 3, "samples.cfg": 1.0, "checkpoints.every_steps": 4, "training.preservation": 1.0, "memory_preset.offloaded_blocks": 1,
         "weights.denoiser.path": str(write(tmp_path / "dit.safetensors", denoiser_state(False))),
     }
     run_dir = make_run(**{key.replace(".", "__"): value for key, value in changes.items()})

@@ -234,11 +234,11 @@ def _preset(adapter, denoiser_format):
     raise Invalid(*NO_PRESET)
 
 
-def compose(adapter, recipe, dataset, options, found, max_hours, init=None) -> dict:
+def compose(adapter, recipe, dataset, options, found, max_hours, init=None, preset=None) -> dict:
     denoiser_format = found[weights.DENOISER][FORMAT]
     chosen = {role: {"model_id": found[role]["model_id"], "sha256": found[role]["sha256"]} for role in weights.ROLES}
     chosen[weights.DENOISER][FORMAT] = denoiser_format
-    preset = _preset(adapter, denoiser_format)
+    preset = preset or _preset(adapter, denoiser_format)
     compute = preset.get(LORA_COMPUTE)
     prompts = list(options["sample_prompts"])
     profile = adapter.sample_profiles[options[SAMPLE_QUALITY]]

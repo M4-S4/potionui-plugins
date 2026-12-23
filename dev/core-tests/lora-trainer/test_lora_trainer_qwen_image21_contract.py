@@ -249,7 +249,7 @@ def test_the_load_test_fills_the_qwen_image_preset_the_core_ships(adapter, tmp_p
 def test_a_whole_run_trains_draws_samples_and_reuses_its_caches(make_run, small_autoencoder, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(importlib.import_module("engine.families.qwen_image21_io"), "load_text_encoder", lambda path: LightEncoder(TEXT))
     changes = {
-        "family": "qwen_image21", "samples.every_steps": 4, "samples.cfg": 4.0, "checkpoints.every_steps": 4, "training.preservation": 1.0,
+        "family": "qwen_image21", "samples.every_steps": 4, "samples.cfg": 4.0, "checkpoints.every_steps": 4, "training.preservation": 1.0, "memory_preset.offloaded_blocks": 1,
         "weights.denoiser.path": str(write(tmp_path / "dit.safetensors", denoiser_state(False))),
         "weights.vae.path": str(write(tmp_path / "vae.safetensors", small_autoencoder.state_dict())),
     }

@@ -33,7 +33,7 @@ def _reference_image(adapter, name):
     return found["seconds_per_image"] * _passes(profiles[name]) / _passes(profiles[timed]), found["side"], timed == name
 
 
-def _images(adapter, own, factors, source) -> dict:
+def _images(adapter, own, factors, source, tried) -> dict:
     found = {}
     for name in adapter.sample_profiles:
         mine = {side: seconds for (profile, side), seconds in own.items() if profile == name}
@@ -41,7 +41,7 @@ def _images(adapter, own, factors, source) -> dict:
             side = max(mine)
             found[name] = {"seconds": _span(mine[side], [1, 1]), "side": side, "source": SERVER}
             continue
-        reference = _reference_image(adapter, name)
+        reference = _reference_image(adapter, name) if tried else None
         if reference is not None:
             seconds, side, timed = reference
             found[name] = {"seconds": _span(seconds, factors), "side": side, "source": source if timed else SCALED}
@@ -73,7 +73,7 @@ def timing(adapter, preset_id, card) -> dict:
         "step": step,
         "pixels": pixels,
         "preservation_slowdown": slowdown,
-        "images": _images(adapter, own["images"], factors, source),
+        "images": _images(adapter, own["images"], factors, source, preset is not None),
         "preparing_seconds": own["preparing_seconds"],
         "reference_card": cards.REFERENCE,
     }

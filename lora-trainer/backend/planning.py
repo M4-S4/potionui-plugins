@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from src.plugin_api import generate_ulid
 
-from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, run_config, runs, settings, source, weights
+from . import access, companions, compat, dataset_items, dataset_versions, datasets, disk, fitting, gpu_guard, limits, paths, run_config, runs, settings, source, weights
 from . import preflight as checks
 from .captions import TMP_DIR
 from .errors import Forbidden, Invalid
@@ -142,7 +142,8 @@ def _plan(user, app, dataset_id, request):
         return plan
     layout = layouts[0]
     denoiser = {**found[weights.DENOISER], run_config.FORMAT: layout.format}
-    plan.config = run_config.compose(adapter, recipe, dataset, options, {**found, weights.DENOISER: denoiser}, settings.max_run_hours(), source.init(origin))
+    preset = fitting.choose(adapter, layout.format, denoiser["path"], gpu_guard.total_mib())
+    plan.config = run_config.compose(adapter, recipe, dataset, options, {**found, weights.DENOISER: denoiser}, settings.max_run_hours(), source.init(origin), preset)
     plan.version = dataset_versions.freeze(user, dataset_id, adapter.caption_style)
     version_dir = paths.version_dir(paths.roots(), dataset_id, plan.version["id"])
     weight_paths = {role: entry["path"] for role, entry in found.items()}
@@ -178,13 +179,15 @@ def extension_findings(user, app, run, steps) -> list:
 
 def _needs(preset):
     measured = preset["measured"]
+    speeds = measured.get("steps_per_second")
     return {
         "vram_mib": gpu_guard.preset_need_mib(preset),
         "ram_gb": preset["ram_gb_min"],
         "text_encoder_on_cpu": preset["text_encoder_on_cpu"],
         "text_encoder_gpu_min_free_mib": preset.get("text_encoder_gpu_min_free_mib"),
         "card_gb": measured["card_gb"],
-        "steps_per_second": sum(measured["steps_per_second"]) / len(measured["steps_per_second"]),
+        "steps_per_second": speeds and sum(speeds) / len(speeds),
+        "estimated": measured.get(fitting.ESTIMATED, False),
         "preservation_slowdown": measured.get("preservation_slowdown"),
         "pixels": measured["pixels"],
     }
@@ -195,17 +198,22 @@ def _offered(engine, user, model_ids):
     for model_id, path, single in weights.denoisers(user, model_ids):
         read = next(((adapter, layout) for adapter in adapters if (layout := _reads(adapter, path, single)) is not None), None)
         if read is not None:
-            yield model_id, *read
+            yield model_id, path, *read
 
 
-def _model(model_id, adapter, layout):
-    preset = next((preset for preset in adapter.memory_presets if preset[run_config.FORMAT] == layout.format), None)
+def _model(model_id, path, adapter, layout):
+    refusal = None
+    try:
+        preset = fitting.choose(adapter, layout.format, path, gpu_guard.total_mib())
+    except Invalid as error:
+        preset, refusal = None, error.message
     return {
         "model_id": model_id,
         FAMILY: adapter.family,
         run_config.FORMAT: layout.format,
         "single_file": adapter.single_file,
         "memory_preset": preset and preset["id"],
+        "refusal": refusal,
         "needs": preset and _needs(preset),
     }
 

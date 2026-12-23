@@ -5,7 +5,7 @@ from .. import ENGINE_VERSION
 from ..errors import EngineError
 from ..lora import KIND_LINEAR, Target
 from ..noise import draw, time_shift
-from . import Conditioning, FamilyAdapter, Layout, LoadTestRecipe
+from . import Conditioning, FamilyAdapter, Layout, LoadTestRecipe, running_device
 
 STEM_PREFIX = "lora_unet"
 UNGUIDED_EPSILON = 1e-6
@@ -90,6 +90,10 @@ class FlowAdapter(FamilyAdapter):
     block_lists: tuple
     settings = "params"
     channels = "in_channels"
+
+    @property
+    def stored_blocks(self):
+        return self.block_lists
 
     @property
     def io(self):
@@ -195,9 +199,8 @@ class FlowAdapter(FamilyAdapter):
         return module(x, sigma, cond.context, attention_mask=cond.mask)
 
     def sample(self, module, cond, uncond, shape, steps, cfg, shift, seed):
-        parameter = next(module.parameters())
-        device = parameter.device
-        dtype = getattr(module, "compute_dtype", None) or parameter.dtype
+        device = running_device(module)
+        dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
         guided = uncond is not None and abs(cfg - 1.0) >= UNGUIDED_EPSILON
 
         def velocity(x, sigma, conditioning):

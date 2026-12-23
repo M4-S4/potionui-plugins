@@ -73,7 +73,7 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
 | Several faces | Warning | Character only. More than one face was found on the image, people in the background included. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
-| Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file of MOSS-Image or the distilled FLUX.2 Klein. |
+| Base model refused | Blocking | The chosen base model cannot be trained on, such as the distilled FLUX.2 Klein. |
 | Not enough disk space | Blocking | Less free disk than the run needs. |
 | Over the disk quota | Blocking | The run would bring LoRA Trainer over its quota. |
 | Over the disk of the plan | Blocking | The run would bring the user's datasets and runs over the disk limit of their plan. |
@@ -297,7 +297,8 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 ## Limits
 
 - The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
-- Two model families: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image is refused: no memory setting was measured for it.
+- Two model families: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
+- On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate, and no time is given for it.
 - FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Only with the trigger word, Style, Object and LoKr were not tried with it, so New run gives no time for Only with the trigger word. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.

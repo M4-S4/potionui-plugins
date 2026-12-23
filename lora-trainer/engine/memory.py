@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
@@ -50,6 +52,25 @@ def _frozen(block):
     yield from block.buffers()
 
 
+@contextmanager
+def set_aside(blocks, count):
+    waiting = list(blocks)[:count]
+    for index in range(len(waiting)):
+        blocks[index] = nn.Identity()
+    try:
+        yield
+    finally:
+        for index, block in enumerate(waiting):
+            blocks[index] = block
+
+
+def _pinned(home):
+    try:
+        return home.pin_memory()
+    except RuntimeError:
+        return home
+
+
 def offload_blocks(blocks, count, device, stage=None):
     pin = device.type == "cuda"
     stage = stage or (lambda home: home.to(device, non_blocking=True))
@@ -58,7 +79,7 @@ def offload_blocks(blocks, count, device, stage=None):
         entries = []
         for tensor in _frozen(block):
             home = tensor.data.to("cpu")
-            entries.append((tensor, home.pin_memory() if pin else home))
+            entries.append((tensor, _pinned(home) if pin else home))
             tensor.data = entries[-1][1]
 
         def load(_module, _inputs, entries=entries):

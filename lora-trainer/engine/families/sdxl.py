@@ -5,7 +5,7 @@ import torch
 from ..config import BF16, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..lora import KIND_LINEAR, KIND_LORA, Target
-from . import Footprint, LoadTestRecipe, pack, register
+from . import Footprint, LoadTestRecipe, pack, register, running_device
 from .flow import (
     LOAD_TEST_MODE, LOAD_TEST_SETTINGS, LOAD_TEST_STRENGTH, MODEL_REF, TRAJECTORY_DTYPE, UNGUIDED_EPSILON, FlowAdapter,
     forward_without_padding, stem,
@@ -59,6 +59,7 @@ class SdxlAdapter(FlowAdapter):
     architecture = "stable-diffusion-xl-v1-base"
     settings = "config"
     block_lists = tuple(f"{place}.{BLOCKS}" for _stage, place, _depth in STAGES)
+    stored_blocks = tuple(f"{stage}.{BLOCKS}" for stage, _place, _depth in STAGES)
     adapter_version = "1"
     validated_core_versions = VALIDATED_CORE_VERSIONS.get(family, ())
     footprint = Footprint(
@@ -120,8 +121,7 @@ class SdxlAdapter(FlowAdapter):
         return torch.cat([(high + torch.linspace(0, 1, steps) * (low - high)) ** KARRAS_RHO, torch.zeros(1)])
 
     def sample(self, module, cond, uncond, shape, steps, cfg, shift, seed):
-        parameter = next(module.parameters())
-        device, dtype = parameter.device, parameter.dtype
+        device, dtype = running_device(module), next(module.parameters()).dtype
         guided = uncond is not None and abs(cfg - 1.0) >= UNGUIDED_EPSILON
         levels = noise_levels().log().to(TRAJECTORY_DTYPE)
 

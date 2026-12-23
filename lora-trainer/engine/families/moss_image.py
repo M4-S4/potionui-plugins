@@ -9,7 +9,7 @@ from ..core_versions import VALIDATED_CORE_VERSIONS
 from ..errors import EngineError
 from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
 from ..noise import draw
-from . import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register
+from . import Conditioning, FamilyAdapter, Footprint, Layout, LoadTestRecipe, register, running_device
 
 ARCHITECTURE = "moss-image-base"
 STEM_PREFIX = "lora_unet_layers"
@@ -117,6 +117,7 @@ class MossImageAdapter(FamilyAdapter):
     resolutions = (512, 768, 1024)
     caption_style = "prose"
     precision = BF16
+    stored_blocks = ("layers",)
     formats = (INT8_CONVROT, BF16)
     memory_presets = (
         {
@@ -126,7 +127,7 @@ class MossImageAdapter(FamilyAdapter):
             "measured": {
                 "date": "2026-12-19", "card_gb": 12, "pixels": 1048576, "allocated_mib": 8209, "reserved_mib": 8760,
                 "driver_peak_mib": 9854, "render_peak_mib": 9307, "idle_mib": 740, "steps_per_second": [0.387, 0.395],
-                "preservation_slowdown": 2.28,
+                "preservation_slowdown": 2.28, "weights_mib": 5163,
             },
         },
     )
@@ -236,9 +237,8 @@ class MossImageAdapter(FamilyAdapter):
         return module(x, sigma, cond.context, attention_mask=cond.mask)
 
     def sample(self, module, cond, uncond, shape, steps, cfg, shift, seed):
-        parameter = next(module.parameters())
-        device = parameter.device
-        dtype = getattr(module, "compute_dtype", None) or parameter.dtype
+        device = running_device(module)
+        dtype = getattr(module, "compute_dtype", None) or next(module.parameters()).dtype
         skip = frozenset(index for index in UNCOND_SKIP_LAYERS if index < len(module.layers))
         guided = uncond is not None and abs(cfg - 1.0) >= UNGUIDED_EPSILON
 

@@ -31,8 +31,9 @@ TYPES = {"denoiser": "diffusion_model", "text_encoder": "text_encoder", "vae": "
 SHAS = {"denoiser": "1" * 64, "text_encoder": "2" * 64, "vae": "3" * 64}
 REQUEST = {"models": MODELS}
 FREE_MIB = 10369
+TOTAL_MIB = 12282
 MOSS_PRESET = "01M52YQH5XRAH60J82RY5NTM2V"
-INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9200, "card_gb": 12, "steps_per_second": 0.391, "preservation_slowdown": 2.28, "pixels": 1048576}
+INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9200, "card_gb": 12, "steps_per_second": 0.391, "estimated": False, "preservation_slowdown": 2.28, "pixels": 1048576}
 SHIPPED = SimpleNamespace(modes={"txt2img": SimpleNamespace(forms=[SimpleNamespace(fields=[
     SimpleNamespace(name="text_encoder", children=None, configuration={"recommendations": [{"name": "encoder.safetensors", "sha256": SHAS["text_encoder"]}]}),
     SimpleNamespace(name="vae", children=None, configuration={"recommendations": [{"name": "ae.safetensors", "sha256": SHAS["vae"]}]}),
@@ -61,6 +62,7 @@ def world(trainers, library, catalogue, monkeypatch):
     monkeypatch.setattr(media, "detect_faces", one_face_each)
     monkeypatch.setattr(disk, "free_bytes", lambda path: PLENTY)
     monkeypatch.setattr(gpu_guard, "free_mib", lambda: FREE_MIB)
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: TOTAL_MIB)
     monkeypatch.setattr(presets, "preset_template", lambda preset_id: SHIPPED if preset_id == MOSS_PRESET else None)
     for role, model_id in MODELS.items():
         catalogue.add(model_id, TYPES[role], SHAS[role], build=int8_file if role == "denoiser" else None, visible_to=(OWNER,))
@@ -296,8 +298,30 @@ def test_the_longest_run_the_administrator_set_goes_into_the_config(world, monke
     assert create(world)["config"]["training"]["max_hours"] == 7
 
 
-def test_a_base_model_in_a_format_without_a_measured_preset_is_refused_from_what_its_file_holds(world):
+def test_a_card_too_small_for_a_base_model_says_so_in_the_offer_and_refuses_the_run(world, monkeypatch):
     world.fill()
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: 4096)
+
+    offered = base_models(world, [MODELS["denoiser"]])["models"][0]
+    error = refused(Invalid, create, world)
+
+    assert (offered["memory_preset"], offered["needs"], error.code) == (None, None, "card_too_small")
+    assert offered["refusal"] == error.message
+
+
+def test_a_run_created_on_a_smaller_card_keeps_blocks_in_the_memory_of_the_server(world, monkeypatch):
+    world.fill()
+    monkeypatch.setattr(MossImageAdapter, "block_bytes", lambda adapter, path: [500 * 2**20] * 10)
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: 10240)
+
+    preset = create(world)["config"]["memory_preset"]
+
+    assert (preset["offloaded_blocks"], preset["compile"], preset["measured"]["estimated"]) == (5, "off", True)
+
+
+def test_a_base_model_in_a_format_without_a_measured_preset_is_refused_from_what_its_file_holds(world, monkeypatch):
+    world.fill()
+    monkeypatch.setattr(MossImageAdapter, "memory_presets", ())
     world.catalogue.add("full", "diffusion_model", build=moss_file, visible_to=(OWNER,))
 
     error = refused(Invalid, preflight, world, request={"models": {**MODELS, "denoiser": "full"}})
@@ -402,10 +426,12 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
 
     found = base_models(world, ["other", "bf16", MODELS["text_encoder"], MODELS["denoiser"]])
 
+    bf16, int8 = found["models"]
     assert found["family"] == "moss_image"
-    assert found["models"] == [
-        {"model_id": "bf16", "family": "moss_image", "format": "bf16", "single_file": False, "memory_preset": None, "needs": None},
-        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
+    assert (bf16["model_id"], bf16["format"], bf16["memory_preset"]) == ("bf16", "bf16", "moss-image-bf16")
+    assert (bf16["needs"]["estimated"], bf16["needs"]["steps_per_second"]) == (True, None)
+    assert [int8] == [
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "memory_preset": "moss-int8-12gb", "refusal": None, "needs": INT8_NEEDS},
     ]
 
 
@@ -419,6 +445,7 @@ def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_
         "text_encoder_gpu_min_free_mib": 9200,
         "card_gb": 12,
         "steps_per_second": 0.391,
+        "estimated": False,
         "preservation_slowdown": 2.28,
         "pixels": 1048576,
     }
