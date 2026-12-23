@@ -74,5 +74,5 @@ class Flux2KleinAdapter(FlowAdapter):
 
         return flux2_klein_io
 
-    def projections(self, blocks, index):
+    def projections(self, blocks, index, has):
         return double_paths(index) if blocks == DOUBLE else single_paths(index)

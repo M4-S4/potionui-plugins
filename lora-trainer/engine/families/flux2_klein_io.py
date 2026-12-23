@@ -1,13 +1,10 @@
 from pathlib import Path
 
-import torch
-
 from ..config import BF16 as BF16_FORMAT
 from ..errors import EngineError
-from . import headers, moss_image_io
+from . import flow_io, headers, moss_image_io
 from .moss_image_io import attribute, decode, encode_images, load  # noqa: F401
 
-DENOISER_PREFIXES = ("model.diffusion_model.", "diffusion_model.")
 SIGNATURE_KEYS = ("double_stream_modulation_img.lin.weight", "img_in.weight")
 GUIDANCE_KEY = "guidance_in.in_layer.weight"
 DOUBLE_PREFIX = "double_blocks."
@@ -18,11 +15,10 @@ SINGLE_PROJECTIONS = ("linear1", "linear2")
 BF16 = "BF16"
 FORMATS = {BF16: BF16_FORMAT}
 NEEDED = "FLUX.2 Klein training needs a FLUX.2 Klein diffusion model in safetensors format, bf16"
-DENOISER = "diffusion model"
 TEXT_ENCODER = "text encoder"
-AUTOENCODER = "autoencoder"
 TEXT_ENCODER_ROLES = ("qwen3_4b",)
 AUTOENCODER_TYPE = "flux2_ae"
+LATENT_CHANNELS = 32
 
 
 def _refuse(name, reason):
@@ -48,7 +44,7 @@ def _keys(doubles, singles):
 
 def _checked(path):
     name = Path(path).name
-    tensors = headers.strip_prefix(headers.read_header(path, _refuse), DENOISER_PREFIXES)
+    tensors = headers.strip_prefix(headers.read_header(path, _refuse), flow_io.DENOISER_PREFIXES)
     if not all(key in tensors for key in SIGNATURE_KEYS):
         raise _refuse(name, "is not a FLUX.2 Klein diffusion model")
     if GUIDANCE_KEY in tensors:
@@ -70,9 +66,7 @@ def layout(path):
 
 def load_denoiser(path):
     accepts(path)
-    module = attribute(load(path, "diffusion_model"), "module", DENOISER)
-    attribute(module, "compute_dtype", DENOISER)
-    return module
+    return flow_io.load_denoiser(path)
 
 
 def load_text_encoder(path):
@@ -90,22 +84,7 @@ def load_text_encoder(path):
 
 
 def load_vae(path):
-    loaded = load(path, "vae")
-    module = attribute(loaded, "module", AUTOENCODER)
-    attribute(loaded, "compute_dtype", AUTOENCODER)
-    attribute(module, "encode", AUTOENCODER)
-    attribute(module, "decode", AUTOENCODER)
-    kind = attribute(module, "vae_type", AUTOENCODER)
-    if kind != AUTOENCODER_TYPE:
-        name = Path(path).name
-        raise EngineError(
-            "weights",
-            f"{name} is not the autoencoder of FLUX.2 Klein; FLUX.2 Klein training needs its 32-channel autoencoder file",
-            {"file": name, "vae_type": kind},
-        )
-    if not torch.cuda.is_available():
-        moss_image_io.widen(loaded)
-    return loaded
+    return flow_io.load_vae(path, AUTOENCODER_TYPE, "FLUX.2 Klein", LATENT_CHANNELS)
 
 
 def encode_captions(encoder, texts):

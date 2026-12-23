@@ -44,12 +44,28 @@ class BlockChain:
         blocks[place] = block
 
 
-def _stem(path):
+def stem(path):
     return f"{STEM_PREFIX}_{path.replace('.', '_')}"
 
 
 def _count(widths, prefix):
-    return len({key.split(".")[1] for key in widths if key.startswith(prefix + ".")})
+    return len({key[len(prefix) + 1:].split(".")[0] for key in widths if key.startswith(prefix + ".")})
+
+
+def _submodule(module, path):
+    try:
+        return module.get_submodule(path)
+    except AttributeError:
+        return None
+
+
+def forward_without_padding(module, x, sigma, cond):
+    lengths = cond.mask.sum(dim=1).tolist()
+    if len(set(lengths)) == 1:
+        return module(x, sigma, cond.context[:, :lengths[0]])
+    return torch.cat([
+        module(x[row:row + 1], sigma[row:row + 1], cond.context[row:row + 1, :length]) for row, length in enumerate(lengths)
+    ])
 
 
 class FlowAdapter(FamilyAdapter):
@@ -60,13 +76,16 @@ class FlowAdapter(FamilyAdapter):
     def io(self):
         raise NotImplementedError
 
-    def projections(self, blocks, index):
+    def projections(self, blocks, index, has):
         raise NotImplementedError
 
-    def _paths(self, count):
+    def target_for(self, owner, parent, name, widths):
+        return Target(owner, name, KIND_LINEAR, *widths, (stem(f"{parent}.{name}"),))
+
+    def _paths(self, count, has):
         for blocks in self.block_lists:
             for index in range(count(blocks)):
-                yield from self.projections(blocks, index)
+                yield from self.projections(blocks, index, has)
 
     def accepts(self, path):
         return self.io.accepts(path)
@@ -74,8 +93,8 @@ class FlowAdapter(FamilyAdapter):
     def layout(self, path):
         denoiser_format, widths = self.io.layout(path)
         return Layout(denoiser_format, tuple(
-            Target(None, name, KIND_LINEAR, *widths[f"{parent}.{name}"], (_stem(f"{parent}.{name}"),))
-            for parent, name in self._paths(lambda blocks: _count(widths, blocks))
+            self.target_for(None, parent, name, widths[f"{parent}.{name}"])
+            for parent, name in self._paths(lambda blocks: _count(widths, blocks), lambda path: path in widths)
         ))
 
     def load_text_encoder(self, path):
@@ -111,11 +130,13 @@ class FlowAdapter(FamilyAdapter):
         return (batch, module.params.in_channels, height // factor, width // factor)
 
     def _module_paths(self, module):
-        return self._paths(lambda blocks: len(getattr(module, blocks)))
+        return self._paths(
+            lambda blocks: len(module.get_submodule(blocks)), lambda path: _submodule(module, path) is not None,
+        )
 
     def check_contract(self, module):
         for name in self.block_lists:
-            blocks = getattr(module, name, None)
+            blocks = _submodule(module, name)
             if not isinstance(blocks, nn.ModuleList) or not len(blocks):
                 raise _contract_error(f"has no non-empty block list {name!r}", {"attribute": name})
         if not hasattr(getattr(module, "params", None), "in_channels"):
@@ -126,7 +147,7 @@ class FlowAdapter(FamilyAdapter):
 
     def blocks(self, module):
         self.check_contract(module)
-        return BlockChain(*(getattr(module, name) for name in self.block_lists))
+        return BlockChain(*(module.get_submodule(name) for name in self.block_lists))
 
     def lora_targets(self, module):
         self.check_contract(module)
@@ -134,7 +155,7 @@ class FlowAdapter(FamilyAdapter):
         for parent, name in self._module_paths(module):
             owner = module.get_submodule(parent)
             linear = getattr(owner, name)
-            targets.append(Target(owner, name, KIND_LINEAR, linear.in_features, linear.out_features, (_stem(f"{parent}.{name}"),)))
+            targets.append(self.target_for(owner, parent, name, (linear.in_features, linear.out_features)))
         return targets
 
     def sample_sigmas(self, count, generator, noise):

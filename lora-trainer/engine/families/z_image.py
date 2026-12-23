@@ -1,9 +1,7 @@
-import torch
-
 from ..config import BF16, INT8_CONVROT, NOISE_SAMPLER
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from . import Footprint, LoadTestRecipe, register
-from .flow import FlowAdapter
+from .flow import FlowAdapter, forward_without_padding
 
 BLOCK_LISTS = ("noise_refiner", "context_refiner", "layers")
 PRESET_ID = "01KX5GS4P8HHCB63FY8SA7QSBH"
@@ -65,16 +63,11 @@ class ZImageAdapter(FlowAdapter):
 
         return z_image_io
 
-    def projections(self, blocks, index):
+    def projections(self, blocks, index, has):
         for name in ("qkv", "out"):
             yield f"{blocks}.{index}.attention", name
         for name in ("w1", "w2", "w3"):
             yield f"{blocks}.{index}.feed_forward", name
 
     def forward(self, module, x, sigma, cond):
-        lengths = cond.mask.sum(dim=1).tolist()
-        if len(set(lengths)) == 1:
-            return module(x, sigma, cond.context[:, :lengths[0]])
-        return torch.cat([
-            module(x[row:row + 1], sigma[row:row + 1], cond.context[row:row + 1, :length]) for row, length in enumerate(lengths)
-        ])
+        return forward_without_padding(module, x, sigma, cond)

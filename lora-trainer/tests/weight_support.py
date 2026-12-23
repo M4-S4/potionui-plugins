@@ -181,3 +181,30 @@ def z_image_entries(dim=Z_IMAGE_DIM, ffn=Z_IMAGE_FFN, depth=Z_IMAGE_DEPTH, dtype
 
 def z_image_file(path, **options):
     return write_header_file(path, z_image_entries(**options))
+
+
+FLUX3_HIDDEN, FLUX3_MLP, FLUX3_DEPTH, FLUX3_SINGLES = 8, 12, 2, 3
+
+
+def flux3_entries(dtype="BF16", split=False, distilled=False, descriptor=True, prefix=""):
+    hidden, mlp = FLUX3_HIDDEN, FLUX3_MLP
+    attention = {name: [hidden, hidden] for name in ("q_proj", "k_proj", "v_proj")} if split else {"qkv": [3 * hidden, hidden]}
+    projections = {**attention, "mlp_in": [2 * mlp, hidden], "attn_out": [hidden, hidden], "mlp_out": [hidden, mlp]}
+    entries = {f"{prefix}emb_in.image.weight": ("BF16", [hidden, 128]), f"{prefix}txt_in.weight": ("BF16", [hidden, 20480])}
+    if distilled:
+        entries[f"{prefix}ref_time_in.in_layer.weight"] = ("BF16", [hidden, 256])
+    for blocks, count in (
+        ("content_mode_blocks.image", FLUX3_DEPTH), ("content_mode_blocks.image_cond", FLUX3_DEPTH), ("txt_mode_blocks", FLUX3_DEPTH),
+        ("single_blocks", FLUX3_SINGLES),
+    ):
+        for index in range(count):
+            for name, shape in projections.items():
+                key = f"{prefix}{blocks}.{index}.{name}"
+                entries[f"{key}.weight"] = (dtype, shape)
+                if dtype == "I8" and descriptor:
+                    entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def flux3_file(path, **options):
+    return write_header_file(path, flux3_entries(**options))
