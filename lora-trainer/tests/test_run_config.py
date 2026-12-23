@@ -104,13 +104,20 @@ def test_the_recipes_that_were_not_measured_keep_the_longer_and_weaker_training(
     assert (options["extra_resolutions"], options["caption_dropout"]) == ([], 0.0)
 
 
+def test_a_character_on_klein_trains_for_the_steps_its_own_trial_kept_and_the_other_recipes_do_not_change():
+    klein = get("flux2_klein")
+    steps = [run_config.settle(recipe, klein, DATASET, raw)["max_steps"] for recipe, raw in ((CHARACTER, {}), (CHARACTER, {"max_steps": 600}), (STYLE, {}))]
+
+    assert steps == [1200, 600, 1800]
+
+
 @pytest.mark.parametrize("resolution, extras", [(1024, [768]), (768, []), (512, [])])
 def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chosen_resolution(resolution, extras):
     assert settle({"resolution": resolution})["extra_resolutions"] == extras
 
 
 def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
-    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles)
+    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, recipe_settings={})
 
     assert run_config.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 

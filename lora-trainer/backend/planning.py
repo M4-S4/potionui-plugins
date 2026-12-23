@@ -176,7 +176,7 @@ def _needs(preset):
         "text_encoder_gpu_min_free_mib": preset.get("text_encoder_gpu_min_free_mib"),
         "card_gb": measured["card_gb"],
         "steps_per_second": sum(measured["steps_per_second"]) / len(measured["steps_per_second"]),
-        "preservation_slowdown": measured["preservation_slowdown"],
+        "preservation_slowdown": measured.get("preservation_slowdown"),
         "pixels": measured["pixels"],
     }
 

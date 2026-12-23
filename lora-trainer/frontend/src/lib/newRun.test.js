@@ -261,6 +261,17 @@ test('the two kinds of training name the words of the dataset and the time each 
 	assert.deepEqual(tuned.map(({ chosen, time }) => [chosen, time]), [[false, 'about 2 h 30 min of training'], [true, 'about 3 h 45 min of training']]);
 });
 
+test('a base model whose preservation was not timed says so instead of giving the time of a shorter training', () => {
+	const needs = { ...NEEDS, preservation_slowdown: null };
+	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
+	const [short, strict] = trainingChoices(needs, { max_steps: 1800, preservation: 0 }, dataset);
+
+	assert.equal(short.time, 'about 2 h 30 min of training');
+	assert.match(strict.time, /takes longer/);
+	assert.match(needLines(needs, 12000, 1800, 0, { preservation: 1 })[2].text, /takes longer/);
+	assert.doesNotMatch(needLines(needs, 12000, 1800, 0, { preservation: 0 })[2].text, /takes longer/);
+});
+
 test('the kinds of training give no total before the steps are known and no time before a base model is chosen', () => {
 	const dataset = { trigger_word: 'kzeya', class_word: 'woman' };
 

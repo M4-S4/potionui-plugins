@@ -48,7 +48,7 @@ class BlockChain:
         blocks[place] = block
 
 
-def load_test_recipe(preset_id, preset_name, **settings):
+def load_test_recipe(preset_id, preset_name, denoiser_sha256=None, denoiser_file=None, **settings):
     def form(denoiser, text_encoder, vae, lora):
         return {
             **{name: value for name, value in {**LOAD_TEST_SETTINGS, **settings}.items() if value is not None},
@@ -58,7 +58,7 @@ def load_test_recipe(preset_id, preset_name, **settings):
             "loras": [{"model": MODEL_REF.format(lora), "strength": LOAD_TEST_STRENGTH}],
         }
 
-    return LoadTestRecipe(preset_id, preset_name, LOAD_TEST_MODE, form)
+    return LoadTestRecipe(preset_id, preset_name, LOAD_TEST_MODE, form, denoiser_sha256, denoiser_file)
 
 
 def stem(path):

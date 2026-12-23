@@ -91,16 +91,25 @@ def hashes(user, role, model_ids) -> list:
     return found
 
 
-def speed_lora(sha256):
+def _with_sha256(sha256, model_type):
     from src.plugin_api import models
 
     record = models.model_for_sha256(sha256, admin=True)
-    if record is None or record["model_type"] != LORA:
+    if record is None or record["model_type"] != model_type:
         return None
     path, present = _present(record["id"])
-    if path is None or present["sha256"] != sha256:
-        return None
-    return {"model_id": record["id"], "sha256": sha256}
+    return None if path is None or present["sha256"] != sha256 else record["id"]
+
+
+def speed_lora(sha256):
+    model_id = _with_sha256(sha256, LORA)
+    return None if model_id is None else {"model_id": model_id, "sha256": sha256}
+
+
+def denoiser_with(user, sha256):
+    model_id = _with_sha256(sha256, ROLES[DENOISER])
+    visible = _visible(user)
+    return model_id if visible is None or model_id in visible else None
 
 
 def locate(model_id, sha256) -> Path:

@@ -64,7 +64,7 @@ def adapter(monkeypatch):
         return SHIPPED
 
     monkeypatch.setattr(presets, "preset_template", shipped)
-    return SimpleNamespace(preset_fields=FIELDS, load_test=SimpleNamespace(preset_id="preset-1", mode=MODE), asked=asked)
+    return SimpleNamespace(preset_fields=FIELDS, companion_sha256={}, load_test=SimpleNamespace(preset_id="preset-1", mode=MODE), asked=asked)
 
 
 def test_the_asked_models_whose_file_is_a_recommended_one_are_named_for_their_role(catalogue, adapter):
@@ -101,3 +101,21 @@ def test_an_administrator_gets_every_model_of_the_server_checked(catalogue, adap
 
 
 
+
+
+def test_a_family_that_takes_one_of_the_listed_files_leaves_the_others_out(catalogue, adapter, monkeypatch):
+    from src.plugin_api import presets
+
+    both = template(
+        field("text_encoder", [{"name": "larger.safetensors", "sha256": OTHER_SHA}, {"name": "encoder.safetensors", "sha256": TE_SHA}]),
+        field("vae", [{"name": "ae.safetensors", "sha256": VAE_SHA}]),
+    )
+    monkeypatch.setattr(presets, "preset_template", lambda preset_id: both)
+    adapter.companion_sha256 = {"text_encoder": (TE_SHA.lower(),)}
+    catalogue.add("te-larger", "text_encoder", OTHER_SHA, visible_to=(OWNER,))
+    catalogue.add("te-good", "text_encoder", TE_SHA.lower(), visible_to=(OWNER,))
+
+    fit = companions.fit(make_user(OWNER), adapter, {"text_encoder": ["te-larger", "te-good"], "vae": []})
+
+    assert fit["text_encoder"] == {"files": ["encoder.safetensors"], "recommended_ids": ["te-good"]}
+    assert fit["vae"]["files"] == ["ae.safetensors"]

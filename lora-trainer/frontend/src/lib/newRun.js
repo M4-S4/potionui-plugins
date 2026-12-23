@@ -141,6 +141,8 @@ export function sampleSeconds(form, measure) {
 	return renders * prompts(String(form.sample_prompts ?? '')).length * measure.seconds;
 }
 
+const SLOWER = 'takes longer, by how much was not measured with this model';
+
 function trainedSides(options) {
 	return [options?.resolution, ...list(options?.[EXTRA])].filter(count);
 }
@@ -149,14 +151,16 @@ function trainingSpan(needs, steps, options) {
 	const known = count(steps);
 	const share = pixelShare(needs.pixels, trainedSides(options).map((side) => side ** 2));
 	const seconds = ((known ? steps : PER_STEPS) / needs.steps_per_second) * slowdown(needs.preservation_slowdown, options) * share;
-	return { span: formatDuration(seconds), known };
+	const unmeasured = isPreserving(options) && !Number.isFinite(needs.preservation_slowdown);
+	return { span: formatDuration(seconds), known, unmeasured };
 }
 
 export function trainingChoices(needs, options, dataset) {
 	const chosen = isPreserving(options);
 	const time = (settled) => {
 		if (!isObject(needs)) return '';
-		const { span, known } = trainingSpan(needs, settled?.max_steps, settled);
+		const { span, known, unmeasured } = trainingSpan(needs, settled?.max_steps, settled);
+		if (unmeasured) return SLOWER;
 		return known ? `about ${span} of training` : `about ${span} per ${PER_STEPS} steps`;
 	};
 	const choice = (on, label, note) => ({ on, label, note, chosen: chosen === on, time: time(chosen === on ? options : withPreservation(options, on)) });
@@ -169,9 +173,10 @@ export function trainingChoices(needs, options, dataset) {
 function timeLine(needs, steps, samplesSeconds, options) {
 	const chosen = trainedSides(options);
 	const sides = chosen.length ? chosen : [Math.round(Math.sqrt(needs.pixels))];
-	const { span, known } = trainingSpan(needs, steps, options);
+	const { span, known, unmeasured } = trainingSpan(needs, steps, options);
 	const amount = known ? `for ${steps} steps` : `per ${PER_STEPS} steps`;
-	const training = `Training time: about ${span} ${amount} at ${sides.map((side) => `${side}x${side}`).join(' and ')} pixels.`;
+	const slower = unmeasured ? ` Only with the trigger word ${SLOWER}.` : '';
+	const training = `Training time: about ${span} ${amount} at ${sides.map((side) => `${side}x${side}`).join(' and ')} pixels.${slower}`;
 	if (typeof samplesSeconds !== 'number' || !Number.isFinite(samplesSeconds) || samplesSeconds < 0) {
 		return { tone: MUTED, text: `${training} Preparing the images and rendering the samples add to it.` };
 	}

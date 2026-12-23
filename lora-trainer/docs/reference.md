@@ -13,7 +13,7 @@ In **Admin › Plugins › LoRA Trainer › Settings**:
 | Longest training run | 24 hours by default, from 1 to 168. A run that reaches it stops and keeps its last checkpoint. Only the training steps count, not the time spent waiting or paused. |
 | Wait before a paused run resumes | 30 seconds by default, from 5 to 600: how long the server must stay free of generations before a paused run takes the graphics card again. |
 | Disk space for datasets and runs | 100 GB by default, from 1 to 10 000. A new run is refused once the datasets and runs of LoRA Trainer hold this much. |
-| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 and 0.4.1 for MOSS-Image in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
+| Train on a PotionUI version this plugin was not tested on | Off by default. Training opens only on the PotionUI versions each model family was tested on, 0.4.0 and 0.4.1 for MOSS-Image and FLUX.2 Klein 4B in this version. On, training opens on any version, at your own risk: a run may fail or give a LoRA that does not load. |
 
 ### Limits per plan
 
@@ -73,7 +73,7 @@ The Check runs when you open **Check and launch**. A blocking finding keeps the 
 | No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
 | Several faces | Warning | Character only. More than one face was found on the image, people in the background included. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
-| Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file. |
+| Base model refused | Blocking | The chosen base model cannot be trained on, such as the bf16 file of MOSS-Image or the distilled FLUX.2 Klein. |
 | Not enough disk space | Blocking | Less free disk than the run needs. |
 | Over the disk quota | Blocking | The run would bring LoRA Trainer over its quota. |
 | Over the disk of the plan | Blocking | The run would bring the user's datasets and runs over the disk limit of their plan. |
@@ -110,7 +110,7 @@ Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB ca
 | Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
 | Likeness of other people (lower is better) | 0.41 | 0.20 |
 
-Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the 900 steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
+Only with the trigger word sets **Preservation weight** to 1 and **Preserve every** to 1, and Shorter training sets the weight to 0; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
 
 ### Start from
 
@@ -124,7 +124,7 @@ The run works on its own copy of the LoRA, so the first run can be cleaned up af
 
 | Option | Default | Range |
 |---|---|---|
-| Steps | 900 with Character, 1800 with Style and Object | 1 to 20 000 |
+| Steps | 900 with Character (1200 on FLUX.2 Klein 4B), 1800 with Style and Object | 1 to 20 000 |
 | Rank | 16 | 1 to 128 |
 | Alpha | 16 with Character, 1 with Style and Object | above 0, at most 128 |
 | Learning rate | 0.0001 | 0.000001 to 0.01 |
@@ -142,7 +142,7 @@ The run works on its own copy of the LoRA, so the first run can be cleaned up af
 | Sample size | 1024 | 512, 768 or 1024 pixels of side |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
 
-The steps and the alpha of Character come from two full runs that differed only by alpha, 16 and 1, on one person with one seed. Likeness was scored every 300 steps on 8 images: with alpha 16 it passed the limit set before the test at step 600, and with alpha 1 at step 900. At step 900 with alpha 16, on the full set of test images, the scores were:
+The steps and the alpha of Character on MOSS-Image come from two full runs that differed only by alpha, 16 and 1, on one person with one seed. Likeness was scored every 300 steps on 8 images: with alpha 16 it passed the limit set before the test at step 600, and with alpha 1 at step 900. At step 900 with alpha 16, on the full set of test images, the scores were:
 
 | | Alpha 16, 900 steps | Alpha 1, 1800 steps |
 |---|---|---|
@@ -166,6 +166,14 @@ Character uses both by default. They were measured together in two full runs tha
 | Likeness of other people (lower is better) | 0.45 | 0.44 | 0.43 |
 
 Scores of runs that are nearly the same differ by about 0.04, so these runs show the same likeness in less time, not a better one. With the second size alone, without caption dropout, one run scored 0.62, 0.61 and 0.39.
+
+On FLUX.2 Klein 4B, one run on one person was scored at four steps, on 16 images each, drawn in PotionUI with the distilled model. Without the LoRA the likeness was 0.17:
+
+| | 900 steps | 1200 steps | 1500 steps | 1800 steps |
+|---|---|---|---|---|
+| Likeness with the trigger word | 0.52 | 0.57 | 0.55 | 0.57 |
+
+The likeness no longer rose steadily after 1200 steps, so Character stops there on this model.
 
 The training time that New run shows is the time measured at 1024 pixels, scaled by the number of pixels of the sizes trained.
 
@@ -252,11 +260,11 @@ A merged checkpoint starts with no samples and no score. **Draw samples**, on an
 
 ### Export
 
-Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-moss_image-v1.safetensors` is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word (also under `modelspec.trigger_phrase`) and the base model it was trained on; the other training settings stay in the run.
+Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores, and click **Export**. The file `<name>-<family>-v1.safetensors` (`moss_image` or `flux2_klein`) is written to the LoRA folder of the server's models (`v2`, `v3`... when the name is taken), added to the models with your trigger word, and available at once in the LoRA list of a generation. Its metadata holds the rank, the alpha, the trigger word (also under `modelspec.trigger_phrase`) and the base model it was trained on; the other training settings stay in the run.
 
 After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
 
-**Test** starts a generation with the last exported LoRA at strength 1.0 through the MOSS-Image preset, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
+**Test** starts a generation with the last exported LoRA at strength 1.0 through the preset of its family, MOSS-Image or Flux2, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. A LoRA of FLUX.2 Klein 4B is tested in 8 steps on the distilled model, `flux-2-klein-4b.safetensors`, which the Flux2 preset is made for; without that file on the server, the test is refused and says so. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
 
 ### Add steps
 
@@ -289,7 +297,8 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 ## Limits
 
 - The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
-- One model family, MOSS-Image, with the int8 base model. The bf16 base model is refused: no memory setting was measured for it.
+- Two model families: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image is refused: no memory setting was measured for it.
+- FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Only with the trigger word, Style, Object and LoKr were not tried with it, so New run gives no time for Only with the trigger word. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
@@ -299,4 +308,4 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - Writing captions and drawing the samples of a checkpoint are followed in the memory of the server: a restart of the server forgets them. Start them again.
 - The training cache grows with each new dataset and has no size limit of its own; an admin empties it with **Clear cache**.
 - A restart of the server container during a run was played on a real run: the run resumed on its own from its last checkpoint and redid the steps after it. Re-creating the container during a run was not played.
-- Samples take about 163 seconds each on a 12 GB card with the Faithful quality, about 75 seconds with Fast and about 31 seconds with Turbo; fewer samples make a run shorter.
+- Samples of MOSS-Image take about 163 seconds each on a 12 GB card with the Faithful quality, about 75 seconds with Fast and about 31 seconds with Turbo; fewer samples make a run shorter.

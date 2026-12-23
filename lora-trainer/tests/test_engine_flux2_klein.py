@@ -69,9 +69,9 @@ def test_a_file_that_is_not_safetensors_is_refused(adapter, tmp_path):
     assert "is not a safetensors file" in refusal(adapter, path)
 
 
-def test_klein_is_an_engine_family_not_yet_offered_and_reads_bf16_only(adapter, tmp_path):
-    assert "flux2_klein" not in FAMILIES
-    assert adapter.family == "flux2_klein" and adapter.formats == (BF16,) and adapter.memory_presets == ()
+def test_klein_is_offered_with_one_memory_preset_and_reads_bf16_only(adapter, tmp_path):
+    assert "flux2_klein" in FAMILIES
+    assert adapter.formats == (BF16,) and [preset["format"] for preset in adapter.memory_presets] == [BF16]
     config = load_edited(tmp_path, ("family", "flux2_klein"), ("weights.denoiser.format", "bf16"))
     assert adapter_for(config) is adapter
     with pytest.raises(EngineError):

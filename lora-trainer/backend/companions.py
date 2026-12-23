@@ -35,7 +35,9 @@ def fit(user, adapter, asked) -> dict:
     recipe = adapter.load_test
     files = recommended_files(preset_template(recipe.preset_id), recipe.mode, adapter.preset_fields)
     answer = {}
-    for role, recommended in files.items():
+    for role, listed in files.items():
+        fitting = adapter.companion_sha256.get(role)
+        recommended = [file for file in listed if fitting is None or file["sha256"] in fitting]
         hashes = {file["sha256"] for file in recommended}
         ids = [model_id for model_id, sha256 in weights.hashes(user, role, asked.get(role, ())) if sha256 in hashes]
         answer[role] = {"files": [file["name"] for file in recommended], "recommended_ids": ids}

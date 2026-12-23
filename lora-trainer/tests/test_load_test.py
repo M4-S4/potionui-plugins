@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 
 import pytest
 from backend import export, load_test, runs
@@ -199,3 +200,40 @@ async def test_a_load_test_whose_generation_is_gone_or_hidden_is_unknown(exporte
     gone = load_test.state(make_user(OWNER), run)
 
     assert hidden == gone == {"generation_id": started["generation_id"], "status": "unknown"}
+
+
+DISTILLED = "distilled-id"
+DISTILLED_SHA = "d" * 64
+DISTILLED_FILE = "distilled.safetensors"
+
+
+@pytest.fixture
+def drawn_with_another_model(exported, monkeypatch):
+    recipe = replace(get("moss_image").load_test, denoiser_sha256=DISTILLED_SHA, denoiser_file=DISTILLED_FILE)
+    monkeypatch.setattr(get("moss_image"), "load_test", recipe, raising=False)
+    return exported
+
+
+async def test_a_family_whose_preset_runs_another_model_is_tested_with_that_model_and_the_companions_of_the_run(
+    drawn_with_another_model, generations, catalogue,  # noqa: F811
+):
+    catalogue.add(DISTILLED, "diffusion_model", DISTILLED_SHA, visible_to=(OWNER,))
+
+    await start(drawn_with_another_model)
+
+    [(_, request)] = generations.submitted
+    expected = {role: entry["model_id"] for role, entry in FOUND.items()} | {"denoiser": DISTILLED}
+    assert request["form_data"] == get("moss_image").load_test.form_data(**expected, lora=MODEL_ID)
+
+
+@pytest.mark.parametrize("model_type, visible_to", [(None, ()), ("lora", (OWNER,)), ("diffusion_model", (OTHER,))])
+async def test_without_that_model_for_this_user_the_test_is_refused_naming_its_file(
+    drawn_with_another_model, generations, catalogue, model_type, visible_to,  # noqa: F811
+):
+    if model_type:
+        catalogue.add(DISTILLED, model_type, DISTILLED_SHA, visible_to=visible_to)
+
+    error = await refusal(Conflict, drawn_with_another_model)
+
+    assert error.code == "load_test_model_missing" and DISTILLED_FILE in error.message
+    assert generations.submitted == [] and stored(drawn_with_another_model) is None

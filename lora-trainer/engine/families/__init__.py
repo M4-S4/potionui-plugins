@@ -9,8 +9,8 @@ from torch.nn.utils.rnn import pad_sequence
 from ..config import CAPTION_STYLES, LORA_KINDS
 from ..errors import EngineError
 
-FAMILIES = ("moss_image",)
-ENGINE_FAMILIES = (*FAMILIES, "flux2_klein", "z_image", "flux3_klein", "anima", "qwen_image21", "krea2", "ideogram4", "sdxl")
+FAMILIES = ("moss_image", "flux2_klein")
+ENGINE_FAMILIES = (*FAMILIES, "z_image", "flux3_klein", "anima", "qwen_image21", "krea2", "ideogram4", "sdxl")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
@@ -81,6 +81,8 @@ class LoadTestRecipe:
     preset_name: str
     mode: str
     form_data: Callable
+    denoiser_sha256: str | None = None
+    denoiser_file: str | None = None
 
 
 class FamilyAdapter:
@@ -99,6 +101,8 @@ class FamilyAdapter:
     load_test: LoadTestRecipe
     preset_fields: dict = {}
     lora_kinds: tuple = LORA_KINDS
+    companion_sha256: dict = {}
+    recipe_settings: dict = {}
 
     def accepts(self, path):
         raise NotImplementedError
