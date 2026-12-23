@@ -13,7 +13,8 @@ LOAD_TEST_STEPS = 4
 LOAD_TEST_RESOLUTION = "512x512"
 LOAD_TEST_STRENGTH = 1.0
 MODEL_REF = "model:{}"
-SAMPLE_SHIFT = 2.02
+FAITHFUL_SHIFT = 7.56
+FAST_SHIFT = 8.75
 
 
 def double_paths(index):
@@ -56,8 +57,8 @@ class Flux2KleinAdapter(FlowAdapter):
         "grid_steps": 1000, "shift": 1.0,
     }
     sample_profiles = {
-        "faithful": {"steps": 50, "cfg": 4.0, "shift": SAMPLE_SHIFT},
-        "fast": {"steps": 25, "cfg": 4.0, "shift": SAMPLE_SHIFT},
+        "faithful": {"steps": 50, "cfg": 4.0, "shift": FAITHFUL_SHIFT},
+        "fast": {"steps": 25, "cfg": 4.0, "shift": FAST_SHIFT},
     }
     bucket_step = 64
     resolutions = (512, 768, 1024)

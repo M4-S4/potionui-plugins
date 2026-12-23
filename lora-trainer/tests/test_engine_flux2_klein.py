@@ -1,9 +1,13 @@
+import math
+
 import pytest
+import torch
 
 from engine.config import BF16
 from engine.errors import EngineError
 from engine.families import FAMILIES, adapter_for, get
 from engine.families.flow import BlockChain
+from engine.noise import time_shift
 
 from .test_engine_config import load_edited
 from .weight_support import KLEIN_DOUBLES, KLEIN_HIDDEN, KLEIN_MLP, KLEIN_SINGLES, klein_entries, klein_file, moss_file, write_header_file
@@ -92,3 +96,15 @@ def test_the_sample_profiles_draw_the_base_model_with_guidance_and_the_export_na
     assert metadata["modelspec.architecture"] == "flux-2-klein-4b"
     assert metadata["modelspec.trigger_phrase"] == metadata["dataset.trigger"]
     assert metadata["noise.shift"] == "1.0"
+
+
+@pytest.mark.parametrize("profile", ["faithful", "fast"])
+def test_a_sample_profile_follows_the_noise_schedule_published_with_the_model_at_1024_pixels(adapter, profile):
+    settings = adapter.sample_profiles[profile]
+    tokens = (1024 // 16) ** 2
+    at_200_steps, at_10_steps = 0.00016927 * tokens + 0.45666666, 8.73809524e-05 * tokens + 1.89833333
+    slope = (at_200_steps - at_10_steps) / 190
+    published = math.exp(at_200_steps + slope * (settings["steps"] - 200))
+    middle = torch.tensor([0.5])
+
+    assert time_shift(middle, settings["shift"]).item() == pytest.approx(time_shift(middle, published).item(), abs=1e-3)
