@@ -6,18 +6,21 @@ from . import datasets
 from .errors import Invalid
 
 if __name__.count(".") >= 2:
+    from ..engine import captions as caption_text
     from ..engine.config import CAPTION_STYLES
 else:
+    from engine import captions as caption_text
     from engine.config import CAPTION_STYLES
 
 MAX_ITEMS = 200
 MAX_CAPTION = 2000
+MAX_JSON_CAPTION = 10_000
 MAX_VARIANTS = 3
 ACTIVE = datasets.ACTIVE_ITEM
 STATES = (ACTIVE, "excluded")
 IMAGE = "image"
 TABLE = datasets.ITEMS_TABLE
-PROSE, TAGS, _ = CAPTION_STYLES
+PROSE, TAGS, JSON = CAPTION_STYLES
 STYLED = "styled_captions"
 
 
@@ -108,11 +111,24 @@ def check_style(style, known=CAPTION_STYLES):
         raise Invalid("invalid_caption_style", f"The caption style must be one of {', '.join(known)}")
 
 
+def _one_json_line(text):
+    caption = caption_text.structured(text)
+    if caption is None:
+        raise Invalid(
+            "invalid_json_caption",
+            f"A JSON caption is one JSON object with a text under {caption_text.HEADLINE} and an object under {caption_text.COMPOSITION}",
+        )
+    return caption_text.one_line(caption)
+
+
 def set_caption(user, item_id, caption, style=PROSE):
     check_style(style)
     text = caption.strip() if isinstance(caption, str) else None
-    if text is None or len(text) > MAX_CAPTION:
-        raise Invalid("invalid_caption", f"A caption is a text of at most {MAX_CAPTION} characters")
+    limit = MAX_JSON_CAPTION if style == JSON else MAX_CAPTION
+    if text is None or len(text) > limit:
+        raise Invalid("invalid_caption", f"A caption is a text of at most {limit} characters")
+    if style == JSON and text:
+        text = _one_json_line(text)
     if style == PROSE:
         return _set(user, item_id, "caption", text)
     return _set(user, item_id, STYLED, canonical_json({**styled_of(owned(user, item_id)), style: text}))

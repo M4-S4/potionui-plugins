@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canResume, isFailed, isRunning, jobLine, jobPercent, nextJob, readJob, readWriter, startBlocker, styleLabel, stylePlaceholder } from './captions.js';
+import { canResume, isFailed, isRunning, jobLine, jobPercent, nextJob, readJob, readWriter, startBlocker, styleHelp, styleLabel, stylePlaceholder } from './captions.js';
 
 const job = (fields) => readJob({ state: 'idle', total: 0, done: 0, failed: 0, error: null, template: 'ann woman, ', ...fields });
 
@@ -93,4 +93,13 @@ test('each style has a name and an example of its captions, and an unknown one s
 	assert.deepEqual([styleLabel('prose'), styleLabel('tags'), styleLabel('haiku')], ['Prose', 'Tags', 'haiku']);
 	assert.match(stylePlaceholder('tags'), /^1girl, /);
 	assert.equal(stylePlaceholder('haiku'), '');
+});
+
+test('each caption style has its own label, example and advice, and an unknown one has none', () => {
+	const styles = ['prose', 'tags', 'json'];
+
+	for (const read of [styleLabel, stylePlaceholder, styleHelp]) assert.equal(new Set(styles.map(read)).size, styles.length);
+	assert.equal(styleLabel('json'), 'JSON');
+	assert.match(styleHelp('json'), /high_level_description/);
+	assert.equal(styleHelp('haiku'), '');
 });

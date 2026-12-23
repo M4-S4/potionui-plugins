@@ -301,3 +301,17 @@ def test_an_unknown_caption_style_is_refused(item):
         dataset_items.set_caption(make_user(OWNER), item["id"], "text", style="haiku")
 
     assert caught.value.code == "invalid_caption_style"
+
+
+def test_a_json_caption_is_stored_on_one_line_may_be_longer_and_must_hold_the_keys_the_model_reads(item):
+    owner = make_user(OWNER)
+    caption = {"high_level_description": "é" * 3000, "compositional_deconstruction": {"elements": []}}
+
+    updated = dataset_items.set_caption(owner, item["id"], json.dumps(caption, indent=2, ensure_ascii=False), style="json")
+
+    assert dataset_items.caption_for(updated, "json") == json.dumps(caption, ensure_ascii=False)
+    for text in ("a smile", '{"high_level_description": "a smile"}', "[]"):
+        with pytest.raises(Invalid) as caught:
+            dataset_items.set_caption(owner, item["id"], text, style="json")
+        assert caught.value.code == "invalid_json_caption"
+    assert dataset_items.caption_for(dataset_items.set_caption(owner, item["id"], " ", style="json"), "json") == ""

@@ -23,6 +23,7 @@ class Recipe:
     face_min_score: float
     caption_instruction: str
     tag_instruction: str
+    json_instruction: str
     rank: int
     alpha: float
     learning_rate: float
@@ -44,6 +45,14 @@ class Recipe:
 
     def prompts(self, subject):
         return [template.format_map({SUBJECT: subject}) for template in self.sample_prompts]
+
+
+JSON_SHAPE = (
+    'Reply with one JSON object and nothing around it. Its keys, in this order: "high_level_description", one or two sentences that sum up the picture; '
+    '"style_description", an object with "aesthetics", "lighting", then "photo" and "medium" for a photograph, or "medium" and "art_style" for anything drawn or rendered; '
+    '"compositional_deconstruction", an object with "background", the setting on its own, then "elements", a list of '
+    '{"type": "obj", "desc": ...} for each person or thing and {"type": "text", "text": ..., "desc": ...} for lettering. '
+)
 
 
 CHARACTER = Recipe(
@@ -69,6 +78,10 @@ CHARACTER = Recipe(
         "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the pose, the expression, the framing, the clothing, the setting and the light. "
         "Do not tag the hair, the eyes, the skin or any permanent feature of the character, do not name the character or the series, "
         "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on the person in it. " + JSON_SHAPE
+        + 'Do not describe the face or any permanent feature of the person in any value, do not name the person, and do not add a trigger word.'
     ),
     rank=16,
     alpha=16.0,
@@ -110,6 +123,10 @@ STYLE = replace(
         "Do not tag the style, the medium, the technique, the palette or the artist, "
         "do not write a quality or score tag, and do not add a trigger word or a sentence."
     ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on its visual style. " + JSON_SHAPE
+        + 'Fill "style_description" with the lighting only, leave the style, the medium, the technique and the palette out of every value, do not name an artist, and do not add a trigger word.'
+    ),
     flip=True,
     sample_prompts=(
         "{subject}, a lighthouse on a rocky coast at dusk, waves breaking below",
@@ -133,6 +150,10 @@ OBJECT = replace(
         "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the angle, the framing, the setting, the light and what else is in the picture. "
         "Do not tag the shape, the colors, the material, the text or the logo of the object, do not name its brand or model, "
         "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on the object in it. " + JSON_SHAPE
+        + 'Do not describe the shape, the colors, the material, the text or the logo of the object in any value, do not name its brand or model, and do not add a trigger word.'
     ),
     sample_prompts=(
         "{subject} on a wooden kitchen table, soft morning light, close-up",

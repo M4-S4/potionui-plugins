@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import torch
 from PIL import Image, ImageOps
 
+from .captions import named
 from .errors import EngineError
 
 CAPTIONS_FILE = "captions.json"
@@ -133,7 +134,7 @@ def read_dataset(dataset, buckets):
             sizes = dict.fromkeys(bucket_size(width, height, buckets, area) for area in (buckets.area, *buckets.extra_areas))
         except ValueError as error:
             _fail(name, str(error))
-        caption, *variants = (f"{dataset.trigger} {dataset.class_word}, {text}" for text in texts)
+        caption, *variants = (named(text, dataset.trigger, dataset.class_word) for text in texts)
         items.append([Item(index, name, path, caption, width, height, bucket, digest, tuple(variants), face) for bucket in sizes])
     return tuple(copies[rank] for rank in range(len(buckets.extra_areas) + 1) for copies in items if rank < len(copies))
 

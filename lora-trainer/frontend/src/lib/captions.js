@@ -12,8 +12,18 @@ const NOTHING_TO_CAPTION = 'Every active image already has a caption';
 const STOPPED = 'Captioning stopped on an error';
 const STYLES = {
 	[PROSE]: { label: 'Prose', placeholder: 'Describe the pose, framing, clothing, setting and light' },
-	tags: { label: 'Tags', placeholder: '1girl, smile, upper body, park, daylight' }
+	tags: { label: 'Tags', placeholder: '1girl, smile, upper body, park, daylight' },
+	json: { label: 'JSON', placeholder: '{"high_level_description": "…", "compositional_deconstruction": {…}}' }
 };
+const HELP = {
+	[PROSE]: 'An image may have up to three caption variants; training picks one of its captions at random at each step.',
+	tags: 'Write them as tags separated by commas. A model that reads tags trains on these captions, the others on the prose ones.',
+	json: 'Write each one as a JSON object; the words go at the start of its high_level_description. A model that reads JSON trains on these captions, the others on the prose ones.'
+};
+
+export function styleHelp(style) {
+	return HELP[style] ?? '';
+}
 
 export function styleLabel(style) {
 	return STYLES[style]?.label ?? style;

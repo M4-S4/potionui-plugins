@@ -1,7 +1,7 @@
 <script>
 	import ActionButton from './ActionButton.svelte';
 	import { PROSE } from '../lib/items.js';
-	import { canResume, isFailed, isRunning, jobLine, jobPercent, startBlocker, styleLabel } from '../lib/captions.js';
+	import { canResume, isFailed, isRunning, jobLine, jobPercent, startBlocker, styleHelp, styleLabel } from '../lib/captions.js';
 
 	let { job, writer, uncaptioned, template, showTemplate = $bindable(), style = $bindable(PROSE), busy, onStart, onCancel } = $props();
 
@@ -32,11 +32,7 @@
 	{#if template}
 		<p class="text-xs text-fg-muted">
 			Training puts “{template.trim()}” at the start of every caption by itself, so write only the pose, framing, clothing, setting and light.
-			{#if style === PROSE}
-				An image may have up to three caption variants; training picks one of its captions at random at each step.
-			{:else}
-				Write them as tags separated by commas. A model that reads tags trains on these captions, the others on the prose ones.
-			{/if}
+			{styleHelp(style)}
 		</p>
 	{/if}
 	{#if !running && blocker}

@@ -12,6 +12,11 @@ from . import dataset_items, datasets, paths
 from .errors import Conflict, TrainerError
 from .recipes import RECIPES
 
+if __name__.count(".") >= 2:
+    from ..engine import captions as caption_text
+else:
+    from engine import captions as caption_text
+
 TMP_DIR = "tmp"
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 JPEG_QUALITY = 90
@@ -27,7 +32,7 @@ SEPARATORS = r"[\s,:;.\-]*"
 CAPTION_BREAK = re.compile(r"\n\s*\n")
 LIST_MARK = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+")
 MAX_CAPTIONS = 1 + dataset_items.MAX_VARIANTS
-INSTRUCTIONS = {dataset_items.PROSE: "caption_instruction", dataset_items.TAGS: "tag_instruction"}
+INSTRUCTIONS = {dataset_items.PROSE: "caption_instruction", dataset_items.TAGS: "tag_instruction", dataset_items.JSON: "json_instruction"}
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +139,17 @@ def _image(user, ref, storage):
         raise _refused("media_unreadable", UNREADABLE_MESSAGE) from None
 
 
+def _json_text(dataset, reply):
+    caption = caption_text.structured(reply[reply.find("{"): reply.rfind("}") + 1])
+    if caption is None:
+        return ""
+    text = caption_text.one_line({**caption, caption_text.HEADLINE: _clean(dataset, caption[caption_text.HEADLINE])})
+    return text if len(text) <= dataset_items.MAX_JSON_CAPTION else ""
+
+
 def _texts(dataset, reply, style):
+    if style == dataset_items.JSON:
+        return [text for text in [_json_text(dataset, reply)] if text]
     if style != dataset_items.PROSE:
         return [text for text in [_clean(dataset, reply)] if text]
     chunks = (_clean(dataset, LIST_MARK.sub("", chunk)) for chunk in CAPTION_BREAK.split(reply))

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from pathlib import Path
 
@@ -168,7 +169,7 @@ async def test_a_style_without_an_instruction_is_refused_before_any_call(writer,
     fill(dataset, library, 1)
 
     with pytest.raises(Invalid) as caught:
-        await captions.start(owner(), dataset["id"], "json")
+        await captions.start(owner(), dataset["id"], "haiku")
 
     assert caught.value.code == "invalid_caption_style"
     assert writer.calls == [] and dataset["id"] not in captions.JOBS
@@ -477,3 +478,33 @@ def test_the_template_and_the_full_caption_match_what_training_reads(dataset, li
     assert captions.template(dataset) == "zxq woman, "
     assert captions.full_caption(dataset, "standing in a park") == read[0].caption
     assert stored(dataset)[item["id"]] == "standing in a park"
+
+
+JSON_CAPTION = {"high_level_description": "Smiling in a park.", "compositional_deconstruction": {"background": "a park", "elements": []}}
+
+
+async def test_a_json_job_keeps_the_object_of_the_reply_on_one_line_without_the_words_training_adds(writer, dataset, library, remote):
+    fill(dataset, library, 1)
+    worded = {**JSON_CAPTION, "high_level_description": f"{dataset['trigger_word']} {dataset['class_word']}, Smiling in a park."}
+    writer.outcomes[1] = f"```json\n{json.dumps(worded, indent=2)}\n```"
+
+    await captions.start(owner(), dataset["id"], "json")
+    await captions.JOBS[dataset["id"]].task
+
+    [item] = dataset_items.list_for(owner(), dataset["id"])
+    assert [call["instruction"] for call in writer.calls] == [CHARACTER.json_instruction]
+    assert dataset_items.caption_for(item, "json") == json.dumps(JSON_CAPTION)
+    assert item["caption"] == ""
+
+
+@pytest.mark.parametrize("reply", ["A smile in a park", '{"high_level_description": "cut', '{"description": "other keys"}'])
+async def test_a_json_job_counts_a_reply_that_is_no_json_caption_as_failed_and_goes_on(writer, dataset, library, remote, reply):
+    fill(dataset, library, 2)
+    writer.outcomes[1], writer.outcomes[2] = reply, json.dumps(JSON_CAPTION)
+
+    await captions.start(owner(), dataset["id"], "json")
+    await captions.JOBS[dataset["id"]].task
+
+    assert [dataset_items.caption_for(item, "json") for item in dataset_items.list_for(owner(), dataset["id"])] == ["", json.dumps(JSON_CAPTION)]
+    job = captions.state(owner(), dataset["id"])
+    assert (job["state"], job["done"], job["failed"]) == ("done", 1, 1)

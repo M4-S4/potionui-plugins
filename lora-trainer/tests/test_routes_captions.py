@@ -83,7 +83,7 @@ async def test_a_job_and_a_suggestion_follow_the_style_asked_and_an_unknown_one_
         listed = (await client.get(f"{BASE}/datasets/{dataset['id']}/items")).json()["data"][0]
         suggested = (await client.post(f"{BASE}/items/{item['id']}/caption", params={"style": "tags"})).json()["data"]
         refused(await client.post(captions_url(dataset), params={"style": "haiku"}), 400, "invalid_caption_style")
-        refused(await client.post(f"{BASE}/items/{item['id']}/caption", params={"style": "json"}), 400, "invalid_caption_style")
+        refused(await client.post(f"{BASE}/items/{item['id']}/caption", params={"style": "haiku"}), 400, "invalid_caption_style")
 
     assert (listed["caption"], listed["styled_captions"]) == ("", {"tags": "caption 1"})
     assert suggested == {"text": "caption 2", "full": "zxq woman, caption 2", "variants": []}

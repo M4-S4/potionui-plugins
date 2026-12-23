@@ -16,6 +16,7 @@ from safetensors.torch import load_file
 
 from . import ENGINE_VERSION, checkpoint, memory, optim, speed_lora
 from .cache import TensorCache, fingerprint
+from .captions import class_text
 from .config import COMPILE_BLOCKS, load_config
 from .data import bucket_size, epoch_batches, face_weights, load_pixels, read_dataset
 from .errors import EngineError, classify
@@ -854,10 +855,6 @@ class Render(Run):
         self.module = module
         self.blocks = tuple(adapter.blocks(module))
         self.offload(adapter.blocks(module))
-
-
-def class_text(text, trigger):
-    return text.removeprefix(f"{trigger} ")
 
 
 def sample_seed(seeds, label):
