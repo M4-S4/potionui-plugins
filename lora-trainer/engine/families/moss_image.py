@@ -84,6 +84,7 @@ class MossImageAdapter(FlowAdapter):
             },
         },
     )
+    settings_tried = True
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="custom", steps=8)
 
     def target_for(self, owner, parent, name, widths):

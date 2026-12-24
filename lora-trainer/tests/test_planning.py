@@ -514,7 +514,7 @@ def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unkn
 
 
 UNTRIED = {
-    "z_image": z_image_file, "flux3_klein": flux3_file, "anima": anima_file, "qwen_image21": qwen_image21_file, "krea2": krea2_file,
+    "z_image": z_image_file, "flux3_klein": flux3_file, "qwen_image21": qwen_image21_file, "krea2": krea2_file,
     "ideogram4": ideogram_file, "sdxl": sdxl_file,
 }
 TRAINING_LORA = get("minimax_h3_image").training_lora
@@ -532,6 +532,16 @@ def test_a_family_never_trained_on_a_card_is_offered_with_computed_memory_and_a_
     assert (model["needs"]["estimated"], model["needs"]["steps_per_second"], model["needs"]["pixels"]) == (True, None, 1048576)
     assert model["needs"]["vram_mib"] >= get(family).working_mib + gpu_guard.HEADROOM_MIB
     assert model["note"].startswith(base_models.NEVER_TRAINED) and "base file" in model["note"]
+
+
+def test_a_family_only_trained_in_short_runs_is_offered_with_its_measures_and_a_note_that_says_what_was_not_measured(world):
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=anima_file, visible_to=(OWNER,))
+
+    (model,) = offered_models(world, ["new"])["models"]
+
+    assert (model["family"], model["refusal"], model["needs"]["estimated"]) == ("anima", None, False)
+    assert model["needs"]["steps_per_second"] > 0
+    assert model["note"].startswith(base_models.SHORT_RUNS_ONLY) and "base file" in model["note"]
 
 
 @pytest.mark.parametrize("family", UNTRIED)

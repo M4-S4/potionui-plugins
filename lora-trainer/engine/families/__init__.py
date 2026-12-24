@@ -106,6 +106,7 @@ class FamilyAdapter:
     companion_sha256: dict = {}
     recipe_settings: dict = {}
     training_lora: dict | None = None
+    settings_tried: bool = False
     working_mib: int = 4000
     ram_gb_min: int = 24
     base_note: str = "Choose the base file of this model, not a Turbo or distilled one."

@@ -50,6 +50,7 @@ class Flux2KleinAdapter(FlowAdapter):
         PRESET_ID, PRESET_NAME, denoiser_sha256=DISTILLED_SHA256, denoiser_file=DISTILLED_FILE, steps=8, resolution="1024x1024",
     )
     companion_sha256 = {"text_encoder": (TEXT_ENCODER_SHA256,)}
+    settings_tried = True
     recipe_settings = {"character": {"max_steps": 1200}}
 
     def forward(self, module, x, sigma, cond):

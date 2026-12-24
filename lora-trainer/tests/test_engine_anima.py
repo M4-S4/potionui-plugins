@@ -60,8 +60,8 @@ def test_a_file_missing_a_block_or_a_projection_is_refused_naming_it(adapter, tm
     assert words in refusal(adapter, write_header_file(tmp_path / "gap.safetensors", entries))
 
 
-def test_anima_is_offered_without_a_measured_memory_preset_and_reads_tags(adapter, tmp_path):
-    assert "anima" in FAMILIES and adapter.memory_presets == ()
+def test_anima_is_offered_and_reads_tags(adapter, tmp_path):
+    assert "anima" in FAMILIES
     assert adapter.caption_style == "tags"
     for stored in (BF16, INT8_CONVROT):
         assert adapter_for(load_edited(tmp_path, ("family", "anima"), ("weights.denoiser.format", stored))) is adapter
