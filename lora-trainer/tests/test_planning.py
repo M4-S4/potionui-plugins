@@ -53,7 +53,7 @@ def distinct_vectors(paths):
 
 
 def one_face_each(paths, min_score):
-    return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9}] for _ in paths]
+    return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9, "landmarks": []}] for _ in paths]
 
 
 @pytest.fixture

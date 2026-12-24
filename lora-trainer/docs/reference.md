@@ -71,7 +71,7 @@ The Check runs when you click **Launch**, or **Only check** to look without star
 | Similar captions | Warning | The caption of an image shares 80 % or more of its words with the caption of another image. The words count once each, without case, order or punctuation. |
 | Captions that repeat each other | Warning | Half of the pairs of captions of the dataset share 50 % or more of their words. Looked for from 10 captions on. |
 | No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
-| Several faces | Warning | Character only. More than one face was found on the image, people in the background included. |
+| Several faces | Warning | Character only. More than one face was found on the image, people in the background included. Faces are looked for on a copy of the image reduced to 640 pixels on its long side, so a very small face in the background can be missed. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
 | Base model refused | Blocking | The chosen base model cannot be trained on, such as the distilled FLUX.2 Klein, or MiniMax H3-Image without its training LoRA. |
 | Not enough disk space | Blocking | Less free disk than the run needs. |

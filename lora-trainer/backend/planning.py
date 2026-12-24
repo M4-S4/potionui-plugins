@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from src.plugin_api import generate_ulid
 
 from . import (
-    access, base_models, compat, dataset_items, dataset_versions, datasets, disk, fitting, gpu_guard, image_checks, limits, paths,
+    access, base_models, compat, dataset_items, dataset_versions, datasets, disk, faces, fitting, gpu_guard, image_checks, limits, paths,
     run_config, run_options, runs, settings, source, weights,
 )
 from . import preflight as checks
@@ -56,7 +56,7 @@ def _image_findings(user, dataset, recipe, buckets, style):
         images = _copies(user, items, folder, style)
         with gpu_guard.own():
             return image_checks.check_images(
-                images, recipe, dataset["trigger_word"], buckets, media.embed_images, media.detect_faces, style == dataset_items.PROSE,
+                images, recipe, dataset["trigger_word"], buckets, media.embed_images, faces.find, style == dataset_items.PROSE,
             )
 
 

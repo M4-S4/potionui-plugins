@@ -61,7 +61,7 @@ CHARACTER = Recipe(
     captions_median=0.5,
     caption_min_words=6,
     blur_variance=100.0,
-    face_min_score=0.5,
+    face_min_score=0.6,
     caption_instruction=(
         "Write three different captions for this photo, to train an image model on the person in it. "
         "Each caption is one or two plain sentences that describe the pose, the framing, the clothing, the setting and the light, "

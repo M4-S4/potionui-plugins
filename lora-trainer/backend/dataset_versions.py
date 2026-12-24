@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 
 from src.plugin_api import generate_ulid
 
-from . import database, dataset_items, datasets, paths
+from . import database, dataset_items, datasets, faces, paths
 from .errors import Invalid
 from .recipes import FACE as FACE_LIKENESS, RECIPES
 
@@ -81,18 +81,16 @@ def largest_face(found):
 
 def add_faces(entries, folder, detect):
     images = [folder / entry["file"] for entry in entries]
-    for entry, path, faces in zip(entries, images, detect(images)):
-        largest = largest_face(faces)
+    for entry, path, found in zip(entries, images, detect(images)):
+        largest = largest_face(found)
         box = None if largest is None else _box(largest, path)
         if box is not None:
             entry[FACE] = box
 
 
 def _find_faces(entries, staging, recipe):
-    from src.plugin_api import media
-
     try:
-        add_faces(entries, staging, partial(media.detect_faces, min_score=recipe.face_min_score))
+        add_faces(entries, staging, partial(faces.find, min_score=recipe.face_min_score))
     except FileNotFoundError:
         return
 

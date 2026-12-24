@@ -83,6 +83,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - **Other graphics cards.** The memory settings of a run now follow the size of the card: a smaller card keeps part of the model in the memory of the server, a larger one can take the bf16 base model of MOSS-Image. Only the 12 GB settings were measured.
 - **Add steps.** A finished run can train further from where it stopped, from its Result screen, without starting over.
 - **Start from.** A new run can start from a LoRA you already trained instead of the base model alone, on the same dataset or another one. The effect on quality was not measured.
+- **Faces found on large photos.** The check no longer reports several faces on a photo of one person because the photo is large. The face boxes and the likeness score of a run use the same reduced copy, so they rest on the real face.
 - **Captions typed quickly.** A caption you type while another change of the same image is being saved is no longer erased.
 - **Model list that fails to load.** The Training tab now offers to try again, and picks the recommended text encoder and VAE as soon as the list is read. They used to stay empty.
 

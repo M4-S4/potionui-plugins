@@ -1,7 +1,7 @@
 import math
 import statistics
 
-from . import checkpoints, dataset_versions, paths, runs
+from . import checkpoints, dataset_versions, faces, paths, runs
 from .engine_modules import run_files
 from .recipes import FACE, RECIPES
 
@@ -55,7 +55,7 @@ def _reference(run, vectors):
 
 def scorer(run, media):
     if recipe_of(run).likeness == FACE:
-        return FACE_MODELS, face_vectors(media.detect_faces, media.embed_faces)
+        return FACE_MODELS, face_vectors(faces.find, media.embed_faces)
     return IMAGE_MODELS, image_vectors(media.embed_images)
 
 
