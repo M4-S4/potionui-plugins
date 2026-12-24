@@ -258,6 +258,32 @@ def test_offloading_under_checkpointing_gives_the_same_outputs_and_gradients_and
     assert all(staged_ptr not in home[index] for index, entry in enumerate(moved) for staged_ptr in entry.block.seen[1][:2])
 
 
+class ScaledBlock(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.scale = nn.Parameter(torch.linspace(0.5, 1.5, WIDTH, dtype=torch.float64), requires_grad=False)
+        self.gain = nn.Parameter(torch.full((WIDTH,), 0.1))
+
+    def forward(self, x):
+        return (x + self.gain) * self.scale
+
+
+def test_a_frozen_weight_kept_for_the_backward_pass_stays_where_it_was_staged():
+    blocks = nn.ModuleList(ScaledBlock() for _ in range(BLOCKS))
+    kept = [block.scale for block in blocks]
+    offload_blocks(blocks, BLOCKS, torch.device("cpu"), stage=lambda home: home.to(torch.float32))
+    enable_checkpointing(blocks)
+
+    x = make_input()
+    for block in blocks:
+        x = block(x)
+    x.sum().backward()
+
+    assert x.dtype == torch.float32
+    assert all(entry.block.gain.grad.dtype == torch.float32 and entry.block.gain.grad.abs().sum() > 0 for entry in blocks)
+    assert all(entry.block.scale is scale and scale.dtype == torch.float64 for entry, scale in zip(blocks, kept))
+
+
 def test_undo_removes_the_hooks_and_leaves_the_weights_at_home():
     blocks = make_blocks(BufferedBlock)
     home = [homes(block) for block in blocks]

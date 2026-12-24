@@ -41,7 +41,7 @@ class AnimaAdapter(FlowAdapter):
             "compile": "blocks", "lora_compute": "model",
             "measured": {
                 "date": "2026-12-24", "card_gb": 12, "pixels": 1048576, "driver_peak_mib": 7286, "render_peak_mib": 7286,
-                "idle_mib": 1481, "weights_mib": 3988, "steps_per_second": [1.021, 1.021],
+                "idle_mib": 1481, "weights_mib": 3988, "steps_per_second": [1.005, 1.022],
             },
         },
     )
