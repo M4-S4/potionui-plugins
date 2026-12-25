@@ -20,7 +20,8 @@ class ZImageAdapter(FlowAdapter):
         latent_channels=16, latent_factor=8, latent_bytes=4, text_width=2560, text_bytes=4, template_tokens=8,
     )
     noise = {**LOGIT_NORMAL, "shift": 2.0}
-    sample_profiles = short_run_profiles(4.0, SAMPLE_SHIFT, faithful=(30, 73.1), fast=(15, 46.3))
+    likeness_tried = True
+    sample_profiles = short_run_profiles(4.0, SAMPLE_SHIFT, faithful=(30, 73.1))
     memory_presets = (
         short_run_preset("z-image-int8-12gb", INT8_CONVROT, weights_mib=5914, idle_mib=1036, driver_peak_mib=10241, steps_per_second=[0.345, 0.352]),
     )

@@ -24,6 +24,7 @@ class Flux3KleinAdapter(FlowAdapter):
         template_tokens=TEMPLATE_TOKENS + TEXT_PADDING - 1,
     )
     noise = {**LOGIT_NORMAL, "shift": SAMPLE_SHIFT}
+    likeness_tried = True
     sample_profiles = short_run_profiles(3.5, SAMPLE_SHIFT, faithful=(50, 91.7), fast=(25, 53.9))
     memory_presets = (
         short_run_preset("flux3-klein-int8-12gb", INT8_CONVROT, weights_mib=5538, idle_mib=1035, driver_peak_mib=9134, steps_per_second=[0.461, 0.484]),

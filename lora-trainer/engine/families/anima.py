@@ -24,6 +24,7 @@ class AnimaAdapter(FlowAdapter):
         latent_channels=16, latent_factor=8, latent_bytes=4, text_width=1024, text_bytes=4, template_tokens=1,
     )
     noise = dict(LOGIT_NORMAL)
+    likeness_tried = True
     sample_profiles = short_run_profiles(SAMPLE_CFG, SAMPLE_SHIFT, faithful=(30, 39.8), fast=(15, 31.7))
     memory_presets = (
         short_run_preset("anima-bf16-12gb", BF16, weights_mib=3988, idle_mib=1481, driver_peak_mib=7286, steps_per_second=[1.005, 1.022]),

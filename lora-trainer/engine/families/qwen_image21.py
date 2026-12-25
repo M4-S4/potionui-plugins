@@ -22,6 +22,7 @@ class QwenImage21Adapter(FlowAdapter):
         latent_channels=64, latent_factor=16, latent_bytes=4, text_width=4096, text_bytes=4, template_tokens=8,
     )
     noise = {**LOGIT_NORMAL, "shift": 2.2}
+    likeness_tried = True
     sample_profiles = short_run_profiles(SAMPLE_CFG, SAMPLE_SHIFT, faithful=(40, 159.0), fast=(20, 91.6))
     offloaded_speeds = {BF16: [0.213, 0.217]}
     working_mib = 3400

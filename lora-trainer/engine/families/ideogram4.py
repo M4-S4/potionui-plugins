@@ -29,6 +29,7 @@ class Ideogram4Adapter(FlowAdapter):
         latent_channels=128, latent_factor=16, latent_bytes=4, text_width=TEXT_LAYERS * 4096, text_bytes=2, template_tokens=8,
     )
     noise = {**LOGIT_NORMAL, "logit_mean": 1.0}
+    likeness_tried = True
     sample_profiles = short_run_profiles(1.0, 1.0, faithful=(12, 40.2))
     offloaded_speeds = {INT8_CONVROT: [0.194, 0.199]}
     working_mib = 4700

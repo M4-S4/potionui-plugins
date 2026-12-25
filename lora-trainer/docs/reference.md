@@ -321,18 +321,30 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 
 - The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
 - Two model families were measured on whole runs: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
-- Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead. The table gives what was measured at 1024 pixels. Their learning rate, their number of steps and the likeness of their LoRAs were not judged. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
+- Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, and its likeness was not judged. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
 
   | Family | Base model file | Blocks in the memory of the server | Memory taken on the card | Seconds a step | Seconds a sample, Faithful / Fast |
   |---|---|---|---|---|---|
   | SDXL | fp16 | none | 7 100 MiB | 0.5 | 26 / 23 |
   | Anima | bf16 | none | 5 800 MiB | 1.0 | 40 / 32 |
   | FLUX 3 Image Klein | int8 | none | 8 100 MiB | 2.1 | 92 / 54 |
-  | Z-Image | int8 | none | 9 200 MiB | 2.9 | 73 / 46 |
+  | Z-Image | int8 | none | 9 200 MiB | 2.9 | 73 |
   | Qwen-Image 2.1 | bf16 | 20 of 32 | 9 400 MiB | 4.7 | 159 / 92 |
   | MiniMax H3-Image | int8 | 40 of 50 | 9 000 MiB | 4.7 | 23 |
   | Ideogram 4.6 | int8 | 14 of 34 | 10 500 MiB | 5.1 | 40 |
   | Krea 2 | int8 | 19 of 28 | 10 200 MiB | 8.1 | 272 / not timed |
+- Likeness by training step, with the default settings of a Character run: one run and one person for each family, four samples at each step, drawn with Fast where the family has it. All seven were trained on prose captions, Anima and Ideogram 4.6 included, so tags and JSON captions were not measured. The score compares the faces with the images of the dataset, and four samples leave a wide margin, so read the shape of a row and not the gap between two families.
+
+  | Family | Before | 300 | 600 | 900 | 1200 | What the samples show |
+  |---|---|---|---|---|---|---|
+  | SDXL | 0.20 | 0.57 | 0.59 | 0.58 | 0.61 | The face looks harder and older than the person from step 300 |
+  | Anima | 0.01 | 0.61 | 0.67 | 0.66 | 0.70 | Strong colours at times |
+  | FLUX 3 Image Klein | 0.15 | 0.44 | 0.62 | 0.65 | 0.67 | |
+  | Z-Image | 0.13 | 0.38 | 0.61 | 0.63 | 0.62 | Drawn in 15 steps, several samples were blurred |
+  | Qwen-Image 2.1 | 0.17 | 0.53 | 0.66 | 0.68 | not played | |
+  | MiniMax H3-Image | 0.26 | 0.45 | 0.56 | 0.60 | 0.58 | |
+  | Ideogram 4.6 | 0.28 | 0.36 | 0.49 | 0.56 | 0.60 | The hair stays brown where the person has red hair, at step 1200 too |
+- Z-Image has no Fast samples: with the same LoRA, two samples drawn in 15 and in 20 steps were blurred, and sharp in 30.
 - MiniMax H3-Image is a distilled model that draws in 6 steps. Its training needs the file `minimax_h3_image_training_adapter_v1.safetensors` among the LoRAs of the server; the plugin recognises it by its content, whatever its name. It is used during the training steps only: the samples are drawn without it and the exported LoRA does not contain it. On a 12 GB card nearly the whole model waits in the memory of the server, which needs about 64 GB, and each step is slower for it. Its text encoder also goes through the card block by block.
 - On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate. A time is given for it only with the card and the base model file of the table above; otherwise it appears once a run has ended with these settings on the server.
 - FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Trigger word only, Style, Object and LoKr were not tried with it, so New run gives no time for Trigger word only. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.

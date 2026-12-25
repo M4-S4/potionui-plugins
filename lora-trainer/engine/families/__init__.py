@@ -107,6 +107,7 @@ class FamilyAdapter:
     recipe_settings: dict = {}
     training_lora: dict | None = None
     settings_tried: bool = False
+    likeness_tried: bool = False
     offloaded_speeds: dict = {}
     working_mib: int = 4000
     ram_gb_min: int = 24

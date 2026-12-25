@@ -32,6 +32,7 @@ class MiniMaxH3ImageAdapter(FlowAdapter):
         latent_channels=24, latent_factor=16, latent_bytes=4, text_width=TEXT_WIDTH, text_bytes=4, template_tokens=0,
     )
     noise = {**LOGIT_NORMAL, "uniform_ratio": 1.0, "grid_steps": STEPS}
+    likeness_tried = True
     sample_profiles = short_run_profiles(1.0, 1.0, faithful=(STEPS, 22.6))
     offloaded_speeds = {INT8_CONVROT: [0.21, 0.215]}
     working_mib = 3100

@@ -11,6 +11,10 @@ FEW_RUNS_ONLY = (
     "This model family was only trained in a few runs: its memory and its time were measured on a 12 GB card, "
     "the likeness of its LoRAs was not, and its settings may need changes."
 )
+ONE_PERSON_ONLY = (
+    "This model family was only tried on one person: its memory, its time and the likeness of its LoRAs were measured on a 12 GB card, "
+    "and its settings may need changes."
+)
 
 
 def caption_styles() -> list:
@@ -69,7 +73,11 @@ def _needs(preset):
 def _note(adapter):
     if adapter.settings_tried:
         return None
-    return f"{FEW_RUNS_ONLY if adapter.memory_presets or adapter.offloaded_speeds else NEVER_TRAINED} {adapter.base_note}"
+    if not (adapter.memory_presets or adapter.offloaded_speeds):
+        tried = NEVER_TRAINED
+    else:
+        tried = ONE_PERSON_ONLY if adapter.likeness_tried else FEW_RUNS_ONLY
+    return f"{tried} {adapter.base_note}"
 
 
 def _model(model_id, path, adapter, found):

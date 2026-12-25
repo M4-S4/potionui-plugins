@@ -529,7 +529,7 @@ def test_a_family_kept_partly_in_ram_on_the_card_it_was_tried_on_is_offered_with
     assert model["memory_preset"] == f"{family.replace('_', '-')}-{model['format']}"
     assert (model["needs"]["estimated"], model["needs"]["steps_per_second"], model["needs"]["pixels"]) == (True, None, 1048576)
     assert model["needs"]["vram_mib"] >= get(family).working_mib + gpu_guard.HEADROOM_MIB
-    assert model["note"].startswith(base_models.FEW_RUNS_ONLY) and "base file" in model["note"]
+    assert model["note"].startswith(base_models.FEW_RUNS_ONLY if family == "krea2" else base_models.ONE_PERSON_ONLY) and "base file" in model["note"]
 
 
 def test_a_family_never_trained_on_a_card_says_so(world, monkeypatch):
@@ -540,7 +540,7 @@ def test_a_family_never_trained_on_a_card_says_so(world, monkeypatch):
 
 
 @pytest.mark.parametrize("family", TIMED)
-def test_a_family_only_trained_in_a_few_runs_is_offered_with_its_measures_and_a_note_that_says_what_was_not_measured(world, family):
+def test_a_family_tried_on_one_person_is_offered_with_its_measures_and_a_note_that_says_so(world, family):
     kind = "checkpoint" if get(family).single_file else "diffusion_model"
     world.catalogue.add("new", kind, "4" * 64, build=TIMED[family], visible_to=(OWNER,))
 
@@ -548,7 +548,7 @@ def test_a_family_only_trained_in_a_few_runs_is_offered_with_its_measures_and_a_
 
     assert (model["family"], model["refusal"], model["needs"]["estimated"]) == (family, None, False)
     assert model["needs"]["steps_per_second"] > 0
-    assert model["note"].startswith(base_models.FEW_RUNS_ONLY) and "base file" in model["note"]
+    assert model["note"].startswith(base_models.ONE_PERSON_ONLY) and "base file" in model["note"]
 
 
 @pytest.mark.parametrize("family", COMPUTED)

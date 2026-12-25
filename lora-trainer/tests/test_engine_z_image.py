@@ -108,3 +108,7 @@ def test_the_export_names_the_architecture_and_the_noise_settings(adapter, tmp_p
 
     assert metadata["modelspec.architecture"] == "z-image"
     assert metadata["modelspec.trigger_phrase"] == metadata["dataset.trigger"]
+
+
+def test_the_samples_are_never_drawn_with_the_few_steps_that_leave_them_blurred(adapter):
+    assert min(profile["steps"] for profile in adapter.sample_profiles.values()) >= 30
