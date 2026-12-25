@@ -68,8 +68,8 @@ def test_a_quantised_checkpoint_is_refused_and_a_mixed_one_is_named_after_its_wi
     assert adapter.layout(write_header_file(tmp_path / "mixed.safetensors", mixed)).format == "fp32"
 
 
-def test_sdxl_is_offered_without_a_measured_memory_preset(adapter, tmp_path):
-    assert "sdxl" in FAMILIES and adapter.memory_presets == ()
+def test_sdxl_is_offered(adapter, tmp_path):
+    assert "sdxl" in FAMILIES
     for stored in adapter.formats:
         assert adapter_for(load_edited(tmp_path, ("family", "sdxl"), ("weights.denoiser.format", stored))) is adapter
 

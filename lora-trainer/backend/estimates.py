@@ -1,4 +1,4 @@
-from . import access, cards, datasets, gpu_guard, history, presets
+from . import access, cards, datasets, fitting, gpu_guard, history, presets
 from .engine_modules import families
 from .errors import Invalid
 from .recipes import RECIPES
@@ -51,6 +51,15 @@ def _place(card):
     return (REFERENCE if card == cards.REFERENCE else SCALED), factors
 
 
+def _offloaded_speeds(adapter, preset_id, card):
+    if card != cards.REFERENCE or not preset_id:
+        return None
+    return next((
+        speeds for denoiser_format, speeds in adapter.offloaded_speeds.items()
+        if fitting.kept_partly_in_ram(adapter, denoiser_format, preset_id)
+    ), None)
+
+
 def timing(adapter, preset_id, card) -> dict:
     preset = next((preset for preset in adapter.memory_presets if preset["id"] == preset_id), None)
     measured = {} if preset is None else preset["measured"]
@@ -58,7 +67,7 @@ def timing(adapter, preset_id, card) -> dict:
     slowdown = measured.get("preservation_slowdown")
     own = history.measured(adapter.family, preset_id, card, pixels, slowdown)
     source, factors = _place(card)
-    speeds = measured.get("steps_per_second")
+    speeds = _offloaded_speeds(adapter, preset_id, card) if preset is None else measured.get(fitting.SPEED)
     if own["seconds_per_step"] is not None:
         step = {"seconds": _span(own["seconds_per_step"], [1, 1]), "source": SERVER}
     elif speeds:
@@ -69,7 +78,7 @@ def timing(adapter, preset_id, card) -> dict:
         "step": step,
         "pixels": pixels,
         "preservation_slowdown": slowdown,
-        "images": _images(adapter, own["images"], factors, source, preset is not None),
+        "images": _images(adapter, own["images"], factors, source, preset is not None or speeds is not None),
         "preparing_seconds": own["preparing_seconds"],
         "reference_card": cards.REFERENCE,
     }

@@ -61,8 +61,8 @@ def test_a_file_missing_a_block_or_a_projection_is_refused_naming_it(adapter, tm
     assert words in refusal(adapter, write_header_file(tmp_path / "gap.safetensors", entries))
 
 
-def test_krea2_is_offered_without_a_measured_memory_preset_and_reads_prose(adapter, tmp_path):
-    assert "krea2" in FAMILIES and adapter.memory_presets == ()
+def test_krea2_is_offered_and_reads_prose(adapter, tmp_path):
+    assert "krea2" in FAMILIES
     assert adapter.caption_style == "prose"
     for stored in (BF16, INT8_CONVROT):
         assert adapter_for(load_edited(tmp_path, ("family", "krea2"), ("weights.denoiser.format", stored))) is adapter

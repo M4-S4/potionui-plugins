@@ -2,9 +2,10 @@ import math
 
 import torch
 
+from ..config import INT8_CONVROT
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from . import Footprint, ideogram4_io, register
-from .flow import LOGIT_NORMAL, TRAJECTORY_DTYPE, FlowAdapter, load_test_recipe
+from .flow import LOGIT_NORMAL, TRAJECTORY_DTYPE, FlowAdapter, load_test_recipe, short_run_profiles
 
 TEXT_LAYERS = 13
 PRESET_NAME = "Ideogram 4.6"
@@ -28,7 +29,9 @@ class Ideogram4Adapter(FlowAdapter):
         latent_channels=128, latent_factor=16, latent_bytes=4, text_width=TEXT_LAYERS * 4096, text_bytes=2, template_tokens=8,
     )
     noise = {**LOGIT_NORMAL, "logit_mean": 1.0}
-    sample_profiles = {"faithful": {"steps": 12, "cfg": 1.0, "shift": 1.0}}
+    sample_profiles = short_run_profiles(1.0, 1.0, faithful=(12, 40.2))
+    offloaded_speeds = {INT8_CONVROT: [0.194, 0.199]}
+    working_mib = 4700
     caption_style = "json"
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, steps=None)
 

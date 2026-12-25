@@ -18,6 +18,7 @@ MIB = 1024 * 1024
 CARD_GB = 12
 COMPUTED_VRAM_GB = (0, 16)
 CARD_TOO_SMALL = "card_too_small"
+IN_RAM = "blocks-in-ram"
 
 
 def _heavier(preset, mib, name):
@@ -34,6 +35,10 @@ def _heavier(preset, mib, name):
 
 def _name(adapter, denoiser_format):
     return f"{adapter.family.replace('_', '-')}-{denoiser_format}"
+
+
+def kept_partly_in_ram(adapter, denoiser_format, preset_id):
+    return preset_id.startswith(f"{_name(adapter, denoiser_format)}-") and preset_id.endswith(IN_RAM)
 
 
 def _computed(adapter, denoiser_format, path):
@@ -67,7 +72,7 @@ def _known(adapter, denoiser_format, path):
     weighed = next((preset for preset in adapter.memory_presets if WEIGHTS in preset[MEASURED]), None)
     if weighed is None:
         return None
-    more = path.stat().st_size / MIB - weighed[MEASURED][WEIGHTS]
+    more = adapter.weight_bytes(path) / MIB - weighed[MEASURED][WEIGHTS]
     preset = _heavier(weighed, more, _name(adapter, denoiser_format))
     ram = weighed["ram_gb_min"] + max(0, math.ceil(more / MIB_PER_GB))
     return {**preset, FORMAT: denoiser_format, "ram_gb_min": ram}
@@ -81,7 +86,7 @@ def _offloaded(adapter, preset, path, room):
     for count, size in enumerate(blocks, 1):
         freed += size
         if freed >= missing:
-            fitted = _heavier(preset, staged - freed, f"{preset['id']}-{count}-blocks-in-ram")
+            fitted = _heavier(preset, staged - freed, f"{preset['id']}-{count}-{IN_RAM}")
             ram = preset["ram_gb_min"] + math.ceil(freed / MIB_PER_GB)
             return {**fitted, "offloaded_blocks": count, "compile": config.COMPILE_OFF, "ram_gb_min": ram}
     needed = math.ceil((missing - freed + room + DESKTOP_MIB) / MIB_PER_GB)

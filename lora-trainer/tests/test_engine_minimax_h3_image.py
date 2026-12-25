@@ -68,7 +68,7 @@ def test_the_family_trains_only_with_its_training_lora(adapter, tmp_path):
 
     assert adapter.training_lora["file"] in caught.value.message
     assert adapter_for(load_edited(tmp_path, *edits, ("training.training_lora", TRAINING_LORA))) is adapter
-    assert "minimax_h3_image" in FAMILIES and adapter.memory_presets == ()
+    assert "minimax_h3_image" in FAMILIES
 
 
 def test_the_noise_levels_drawn_are_the_six_the_model_knows_each_as_often(adapter):

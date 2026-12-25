@@ -7,7 +7,7 @@ from ..lora import KIND_LINEAR, KIND_LORA, Target
 from . import Footprint, LoadTestRecipe, pack, register, running_device, sdxl_io
 from .flow import (
     LOAD_TEST_MODE, LOAD_TEST_SETTINGS, LOAD_TEST_STRENGTH, LOGIT_NORMAL, MODEL_REF, TRAJECTORY_DTYPE, UNGUIDED_EPSILON, FlowAdapter,
-    forward_without_padding, stem,
+    forward_without_padding, short_run_preset, short_run_profiles, stem,
 )
 from .sdxl_io import BLOCKS, CONTEXT_WIDTH, ENDS, FILE_FORMATS, POOLED_WIDTH, PROJECTIONS, STAGES, checkpoint_name
 
@@ -66,10 +66,10 @@ class SdxlAdapter(FlowAdapter):
         latent_channels=4, latent_factor=LATENT_FACTOR, latent_bytes=4, text_width=CONTEXT_WIDTH, text_bytes=4, template_tokens=78,
     )
     noise = {**LOGIT_NORMAL, "uniform_ratio": 1.0}
-    sample_profiles = {
-        "faithful": {"steps": 30, "cfg": 5.0, "shift": 1.0},
-        "fast": {"steps": 15, "cfg": 5.0, "shift": 1.0},
-    }
+    sample_profiles = short_run_profiles(5.0, 1.0, faithful=(30, 25.6), fast=(15, 22.6))
+    memory_presets = (
+        short_run_preset("sdxl-fp16-12gb", FILE_FORMATS["F16"], weights_mib=4897, idle_mib=1036, driver_peak_mib=8093, steps_per_second=[1.8, 2.18]),
+    )
     formats = tuple(FILE_FORMATS.values())
     lora_kinds = (KIND_LORA,)
     single_file = True

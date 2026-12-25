@@ -1,6 +1,7 @@
+from ..config import INT8_CONVROT
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from . import Footprint, flux3_klein_io, register
-from .flow import LOGIT_NORMAL, FlowAdapter, fused_target, load_test_recipe
+from .flow import LOGIT_NORMAL, FlowAdapter, fused_target, load_test_recipe, short_run_preset, short_run_profiles
 from .flux3_klein_io import FUSED_QKV, SPLIT_QKV
 
 PRESET_ID = "01M506YWDFE0W3R42YPDXWRZYW"
@@ -23,10 +24,10 @@ class Flux3KleinAdapter(FlowAdapter):
         template_tokens=TEMPLATE_TOKENS + TEXT_PADDING - 1,
     )
     noise = {**LOGIT_NORMAL, "shift": SAMPLE_SHIFT}
-    sample_profiles = {
-        "faithful": {"steps": 50, "cfg": 3.5, "shift": SAMPLE_SHIFT},
-        "fast": {"steps": 25, "cfg": 3.5, "shift": SAMPLE_SHIFT},
-    }
+    sample_profiles = short_run_profiles(3.5, SAMPLE_SHIFT, faithful=(50, 91.7), fast=(25, 53.9))
+    memory_presets = (
+        short_run_preset("flux3-klein-int8-12gb", INT8_CONVROT, weights_mib=5538, idle_mib=1035, driver_peak_mib=9134, steps_per_second=[0.461, 0.484]),
+    )
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="custom", cfg=3.5)
 
     def paths(self, blocks, index, has):

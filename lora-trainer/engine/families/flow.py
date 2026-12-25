@@ -4,7 +4,7 @@ import torch
 from torch import nn
 
 from .. import ENGINE_VERSION
-from ..config import BF16, INT8_CONVROT, NOISE_SAMPLER
+from ..config import ALL_BLOCKS, BF16, COMPILE_BLOCKS, COMPUTE_MODEL, INT8_CONVROT, NOISE_SAMPLER
 from ..errors import EngineError
 from ..lora import KIND_FUSED_QKV, KIND_LINEAR, Target
 from ..noise import draw, time_shift
@@ -17,6 +17,8 @@ LOAD_TEST_MODE = "txt2img"
 LOAD_TEST_SETTINGS = {"steps": 4, "resolution": "512x512"}
 LOAD_TEST_STRENGTH = 1.0
 MODEL_REF = "model:{}"
+SHORT_RUNS = {"date": "2026-12-24", "card_gb": 12}
+SAMPLE_SIDE = 1024
 LOGIT_NORMAL = {
     "sampler": NOISE_SAMPLER, "logit_mean": 0.0, "logit_std": 1.0, "cutoff": 1.0, "uniform_ratio": 0.0, "grid_steps": 1000, "shift": 1.0,
 }
@@ -64,6 +66,21 @@ def load_test_recipe(preset_id, preset_name, denoiser_sha256=None, denoiser_file
         }
 
     return LoadTestRecipe(preset_id, preset_name, LOAD_TEST_MODE, form, denoiser_sha256, denoiser_file)
+
+
+def short_run_preset(name, stored, **measures):
+    return {
+        "id": name, "format": stored, "vram_gb": [11.5, 16], "ram_gb_min": 24, "gradient_checkpointing": ALL_BLOCKS, "offloaded_blocks": 0,
+        "text_encoder_on_cpu": True, "decode_on_cpu": True, "compile": COMPILE_BLOCKS, "lora_compute": COMPUTE_MODEL,
+        "measured": {**SHORT_RUNS, "pixels": SAMPLE_SIDE**2, **measures},
+    }
+
+
+def short_run_profiles(cfg, shift, **timed):
+    return {
+        name: {"steps": steps, "cfg": cfg, "shift": shift, "measured": {**SHORT_RUNS, "side": SAMPLE_SIDE, "seconds_per_image": seconds}}
+        for name, (steps, seconds) in timed.items()
+    }
 
 
 def stem(path):

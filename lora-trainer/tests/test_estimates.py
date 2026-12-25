@@ -82,6 +82,31 @@ def test_an_unknown_card_is_told_the_time_of_the_reference_card_and_that_it_is_n
     assert timing(card)["step"] == {"seconds": pytest.approx([MOSS_STEP] * 2), "source": estimates.OTHER}
 
 
+OFFLOADED = {
+    "qwen_image21": "qwen-image21-bf16-20-blocks-in-ram", "ideogram4": "ideogram4-int8_convrot-15-blocks-in-ram",
+    "krea2": "krea2-int8_convrot-20-blocks-in-ram", "minimax_h3_image": "minimax-h3-image-int8_convrot-40-blocks-in-ram",
+}
+
+
+@pytest.mark.parametrize("family", OFFLOADED)
+def test_a_family_kept_partly_in_ram_has_a_time_on_the_card_it_was_tried_on(server, family):
+    found = timing(family=family, preset=OFFLOADED[family])
+    (speeds,) = get(family).offloaded_speeds.values()
+
+    assert found["step"] == {"seconds": pytest.approx([len(speeds) / sum(speeds)] * 2), "source": estimates.REFERENCE}
+    assert found["images"]["faithful"]["source"] == estimates.REFERENCE
+
+
+@pytest.mark.parametrize(("card", "preset"), [
+    ("GeForce RTX 3060", OFFLOADED["qwen_image21"]), (cards.REFERENCE, "qwen-image21-int8_convrot-8-blocks-in-ram"),
+    (cards.REFERENCE, "qwen-image21-bf16"), (cards.REFERENCE, None),
+])
+def test_a_family_kept_partly_in_ram_has_no_time_for_another_card_another_format_or_a_model_that_fits(server, card, preset):
+    found = timing(card, "qwen_image21", preset)
+
+    assert (found["step"], found["images"]) == (None, {})
+
+
 def test_a_memory_preset_nobody_timed_gives_no_training_time_until_a_run_ended_here(server):
     assert timing(preset="fitted")["step"] is None
     assert timing(preset="fitted")["images"] == {}

@@ -1,6 +1,7 @@
+from ..config import INT8_CONVROT
 from ..core_versions import VALIDATED_CORE_VERSIONS
 from . import Footprint, krea2_io, register
-from .flow import LOGIT_NORMAL, FlowAdapter, load_test_recipe
+from .flow import LOGIT_NORMAL, FlowAdapter, load_test_recipe, short_run_profiles
 
 TEXT_LAYERS = 12
 PRESET_ID = "4TK1KBQZ2XMB8ME0PTMXS1YJQP"
@@ -24,7 +25,9 @@ class Krea2Adapter(FlowAdapter):
     )
     noise = {**LOGIT_NORMAL, "shift": SHIFT_AT_1024}
     sample_profiles = {
-        "faithful": {"steps": 52, "cfg": SAMPLE_CFG, "shift": SHIFT_AT_1024},
+        **short_run_profiles(SAMPLE_CFG, SHIFT_AT_1024, faithful=(52, 271.7)),
         "fast": {"steps": 26, "cfg": SAMPLE_CFG, "shift": SHIFT_AT_1024},
     }
+    offloaded_speeds = {INT8_CONVROT: [0.124]}
+    working_mib = 4500
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="base", cfg=SAMPLE_CFG)

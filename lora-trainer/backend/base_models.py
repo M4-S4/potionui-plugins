@@ -7,8 +7,8 @@ NEVER_TRAINED = (
     "No LoRA of this model family was trained on a graphics card yet: its memory is computed from the size of the file, its time is unknown, "
     "and its settings were not tried."
 )
-SHORT_RUNS_ONLY = (
-    "This model family was only trained in short runs: its memory and its time were measured on a 12 GB card, "
+FEW_RUNS_ONLY = (
+    "This model family was only trained in a few runs: its memory and its time were measured on a 12 GB card, "
     "the likeness of its LoRAs was not, and its settings may need changes."
 )
 
@@ -69,7 +69,7 @@ def _needs(preset):
 def _note(adapter):
     if adapter.settings_tried:
         return None
-    return f"{SHORT_RUNS_ONLY if adapter.memory_presets else NEVER_TRAINED} {adapter.base_note}"
+    return f"{FEW_RUNS_ONLY if adapter.memory_presets or adapter.offloaded_speeds else NEVER_TRAINED} {adapter.base_note}"
 
 
 def _model(model_id, path, adapter, found):

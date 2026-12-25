@@ -2,6 +2,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from functools import partial
 
 import pytest
 
@@ -513,17 +514,14 @@ def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unkn
     assert refused(Invalid, offered_models, world, asked, family="unheard_of").code == "invalid_family"
 
 
-UNTRIED = {
-    "z_image": z_image_file, "flux3_klein": flux3_file, "qwen_image21": qwen_image21_file, "krea2": krea2_file,
-    "ideogram4": ideogram_file, "sdxl": sdxl_file,
-}
+TIMED = {"anima": anima_file, "z_image": partial(z_image_file, dtype="I8"), "flux3_klein": partial(flux3_file, dtype="I8"), "sdxl": sdxl_file}
+COMPUTED = {"qwen_image21": qwen_image21_file, "krea2": krea2_file, "ideogram4": ideogram_file}
 TRAINING_LORA = get("minimax_h3_image").training_lora
 
 
-@pytest.mark.parametrize("family", UNTRIED)
-def test_a_family_never_trained_on_a_card_is_offered_with_computed_memory_and_a_note_that_says_so(world, family):
-    kind = "checkpoint" if get(family).single_file else "diffusion_model"
-    world.catalogue.add("new", kind, "4" * 64, build=UNTRIED[family], visible_to=(OWNER,))
+@pytest.mark.parametrize("family", COMPUTED)
+def test_a_family_kept_partly_in_ram_on_the_card_it_was_tried_on_is_offered_with_computed_memory(world, family):
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=COMPUTED[family], visible_to=(OWNER,))
 
     (model,) = offered_models(world, ["new"])["models"]
 
@@ -531,29 +529,36 @@ def test_a_family_never_trained_on_a_card_is_offered_with_computed_memory_and_a_
     assert model["memory_preset"] == f"{family.replace('_', '-')}-{model['format']}"
     assert (model["needs"]["estimated"], model["needs"]["steps_per_second"], model["needs"]["pixels"]) == (True, None, 1048576)
     assert model["needs"]["vram_mib"] >= get(family).working_mib + gpu_guard.HEADROOM_MIB
-    assert model["note"].startswith(base_models.NEVER_TRAINED) and "base file" in model["note"]
+    assert model["note"].startswith(base_models.FEW_RUNS_ONLY) and "base file" in model["note"]
 
 
-def test_a_family_only_trained_in_short_runs_is_offered_with_its_measures_and_a_note_that_says_what_was_not_measured(world):
-    world.catalogue.add("new", "diffusion_model", "4" * 64, build=anima_file, visible_to=(OWNER,))
+def test_a_family_never_trained_on_a_card_says_so(world, monkeypatch):
+    monkeypatch.setattr(type(get("krea2")), "offloaded_speeds", {})
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=krea2_file, visible_to=(OWNER,))
+
+    assert offered_models(world, ["new"])["models"][0]["note"].startswith(base_models.NEVER_TRAINED)
+
+
+@pytest.mark.parametrize("family", TIMED)
+def test_a_family_only_trained_in_a_few_runs_is_offered_with_its_measures_and_a_note_that_says_what_was_not_measured(world, family):
+    kind = "checkpoint" if get(family).single_file else "diffusion_model"
+    world.catalogue.add("new", kind, "4" * 64, build=TIMED[family], visible_to=(OWNER,))
 
     (model,) = offered_models(world, ["new"])["models"]
 
-    assert (model["family"], model["refusal"], model["needs"]["estimated"]) == ("anima", None, False)
+    assert (model["family"], model["refusal"], model["needs"]["estimated"]) == (family, None, False)
     assert model["needs"]["steps_per_second"] > 0
-    assert model["note"].startswith(base_models.SHORT_RUNS_ONLY) and "base file" in model["note"]
+    assert model["note"].startswith(base_models.FEW_RUNS_ONLY) and "base file" in model["note"]
 
 
-@pytest.mark.parametrize("family", UNTRIED)
-def test_a_run_of_a_family_never_trained_on_a_card_is_created_with_its_computed_memory_settings(world, family):
-    kind = "checkpoint" if get(family).single_file else "diffusion_model"
-    world.catalogue.add("new", kind, "4" * 64, build=UNTRIED[family], visible_to=(OWNER,))
+@pytest.mark.parametrize("family", COMPUTED)
+def test_a_run_of_a_family_without_a_measured_preset_is_created_with_its_computed_memory_settings(world, family):
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=COMPUTED[family], visible_to=(OWNER,))
     _, added = world.fill()
     for item in added:
         dataset_items.set_caption(world.owner, item["id"], '{"high_level_description": "a smile", "compositional_deconstruction": {"background": "a park"}}', style=get(family).caption_style)
-    models = {"denoiser": "new"} if get(family).single_file else {**MODELS, "denoiser": "new"}
 
-    run = create(world, request={"models": models})
+    run = create(world, request={"models": {**MODELS, "denoiser": "new"}})
 
     preset = run["config"]["memory_preset"]
     assert run["config"]["family"] == family
