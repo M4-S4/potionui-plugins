@@ -48,7 +48,7 @@ The home page lists your datasets, with the number of images and results of each
 
 ![Two finished trainings of Lumi, each exported, with its file, its test and Clean up](https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/lora-trainer/docs/screenshots/home-dark.webp)
 
-On a 12 GB card, the 900 steps of a default Character run take about 30 minutes at the speed of our tests (an estimated 1 h 10 with **Trigger word only**), and its samples add about 20 minutes. The 1800 steps of a default Style or Object run take about 1 h 20. Without a C compiler on the server the 900 steps take an estimated 45 minutes; see [Speed](docs/reference.md#speed).
+On a 12 GB card, the 900 steps of a default Character run take about 30 minutes at the speed of our tests (an estimated 1 h 10 with **Trigger word only**), and its samples add about 20 minutes. A Style run of 20 images takes 1500 steps, about 50 minutes, and an Object run of 15 images 1200 steps, about 40 minutes. Without a C compiler on the server the 900 steps take an estimated 45 minutes; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
@@ -58,7 +58,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Limits worth knowing
 
-- Three recipes: a person (character), a style and an object. Character was measured on MOSS-Image and, with one run on one person, on FLUX.2 Klein 4B. Style and Object keep the settings Character had before (1800 steps, alpha 1) and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
+- Three recipes: a person (character), a style and an object. Character was measured on MOSS-Image and, with one run on one person, on FLUX.2 Klein 4B. Style and Object follow common practice and were not measured on a real run yet; their likeness score compares whole images with the image embedder of the server.
 - FLUX.2 Klein 4B trains from its bf16 base model only. MOSS-Image trains from its int8 base model, or from its bf16 one with memory settings that were computed, not measured.
 - Anima, Z-Image, FLUX 3 Image Klein, SDXL, Qwen-Image 2.1, Ideogram 4.6 and MiniMax H3-Image were tried on one person only, on a 12 GB card: each learned the face, and their settings may need changes. Ideogram 4.6 missed the hair colour with a noise setting that this version corrects, and was not tried again since. Krea 2 had one run of 900 steps whose likeness was not judged. The [reference](docs/reference.md) gives the scores. The Training tab says so when you choose one.
 - With a 12 GB card, Qwen-Image 2.1, Krea 2, Ideogram 4.6 and MiniMax H3-Image keep part of the model in the memory of the server, which makes each step slower.
@@ -74,6 +74,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ### Next version
 
+- **Presets that follow your dataset.** The recommended steps now depend on what you train, on the model and on the number of images, and the card says when they were changed for your images. Style and Object take alpha 16, a second training size of 768 pixels and 5 % of steps without the caption, like Character, instead of 1800 steps with alpha 1. The alpha follows the rank. Only Character with 17 images was measured; the rest follows common practice, see the [reference](docs/reference.md#what-the-presets-adapt-to).
 - **Tabs in each dataset.** A dataset now holds everything about its subject in three tabs: **Images** with their captions, **Training** to choose the settings and launch, and **Results** with its finished trainings and its other runs. What you chose in Training stays while you look at another tab. The finished trainings and the list of runs moved there from the first page.
 - **Simpler training settings.** Choose the base model, then one of three presets, **Quick try**, **Recommended** or **Trigger word only**, each with its time for that model. One **Launch** button checks the images and starts the run. The other settings are folded in three groups and can be opened before any check.
 - **Time and memory before you launch.** A summary gives the total time, the hour the run should be ready, and the memory needed against the free memory of the card. The times come from the last runs of your server once it has some, and from our tests until then; on another graphics card they are an estimate, shown as a range and marked as such.

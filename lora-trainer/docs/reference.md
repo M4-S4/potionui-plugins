@@ -99,11 +99,39 @@ Choose the base model first: the presets and their times follow it.
 
 | Preset | What it sets | What to expect |
 |---|---|---|
-| Quick try | Two thirds of the steps of the recipe (600 for a Character on MOSS-Image, 800 on FLUX.2 Klein 4B), Fast samples, no samples before training | A first look at whether the images work, with a weaker likeness. |
-| Recommended | The options of the recipe, listed below | The default. Measured for Character only, on MOSS-Image and FLUX.2 Klein 4B. |
+| Quick try | Two thirds of the recommended steps (600 for a Character of 17 images on MOSS-Image, 800 on FLUX.2 Klein 4B), Fast samples, no samples before training | A first look at whether the images work, with a weaker likeness. |
+| Recommended | The options of the recipe, listed below, with the steps set for your images | The default. Measured for Character only, on MOSS-Image and FLUX.2 Klein 4B. |
 | Trigger word only | Recommended, with the preservation on | What you trained appears far less without the trigger word. |
 
 When you change an option, no preset is marked any more, except for the seed and the sample prompts; choosing a card brings its options back. A run that starts from a LoRA keeps the rank, the alpha and the adapter of that LoRA with every preset.
+
+### What the presets adapt to
+
+- **What you train and the model.** Each recipe starts from its own number of steps, for a dataset of a given size. Some models have their own values:
+
+  | | Steps | For | Learning rate |
+  |---|---|---|---|
+  | Character | 900 | 17 images | 0.0001 |
+  | Character on FLUX.2 Klein 4B | 1200 | 17 images | 0.0001 |
+  | Style | 1500 | 20 images | 0.0001 |
+  | Style on SDXL | 900 | 20 images | 0.0001 |
+  | Object | 1200 | 15 images | 0.0001 |
+  | Style on Anima | 2100 | 20 images | 0.00002 |
+  | Object on Anima | 2100 | 15 images | 0.00002 |
+
+- **The number of images.** Only the images that are not excluded count. The steps follow the square root of their number, so four times the images give twice the steps, and are rounded to a multiple of 300 so that the last checkpoint comes at the usual interval. They never go above twice the number of the table, nor below what 10 images give. The presets follow when you add, remove or exclude images; the settings you changed yourself stay.
+
+  | Images | 10 | 17 | 20 | 30 | 50 | 80 |
+  |---|---|---|---|---|---|---|
+  | Character | 600 | 900 | 900 | 1200 | 1500 | 1800 |
+  | Character on FLUX.2 Klein 4B | 900 | 1200 | 1200 | 1500 | 2100 | 2400 |
+  | Style | 1200 | 1500 | 1500 | 1800 | 2400 | 3000 |
+  | Object | 900 | 1200 | 1500 | 1800 | 2100 | 2400 |
+
+- **The rank.** The alpha follows the rank you type as long as the two are equal.
+- **The graphics card.** It sets the memory settings and the times, never what the LoRA learns: the same dataset gets the same steps on every card.
+
+Only the Character steps for 17 images were measured. The rest comes from what the makers of the models and of training tools advise, which differs widely from one to the other, and was not measured here.
 
 ### Time and memory
 
@@ -147,15 +175,15 @@ The run works on its own copy of the LoRA, so the first run can be cleaned up af
 
 | Option | Default | Range |
 |---|---|---|
-| Steps | 900 with Character (1200 on FLUX.2 Klein 4B), 1800 with Style and Object | 1 to 20 000 |
+| Steps | from the recipe, the model and the number of images, see [What the presets adapt to](#what-the-presets-adapt-to) | 1 to 20 000 |
 | Rank | 16 | 1 to 128 |
-| Alpha | 16 with Character, 1 with Style and Object | above 0, at most 128 |
-| Learning rate | 0.0001 | 0.000001 to 0.01 |
+| Alpha | the same as the rank | above 0, at most 128 |
+| Learning rate | 0.0001 (0.00002 with Style and Object on Anima) | 0.000001 to 0.01 |
 | Scheduler | constant | constant, constant with warmup, cosine |
 | Warmup steps | 0 | 0 to Steps |
 | Resolution | 1024 | 512, 768 or 1024 pixels of side, as an area: images keep their shape |
-| Also train at | 768 with Character when Resolution is 1024, none otherwise | the other sides of the family |
-| Caption dropout | 0.05 with Character, 0 with Style and Object | 0 to less than 1 |
+| Also train at | 768 when Resolution is 1024, none otherwise | the other sides of the family |
+| Caption dropout | 0.05 (0 on MiniMax H3-Image) | 0 to less than 1 |
 | Upscale small images | off | on or off |
 | Seed | drawn at random | 0 to 2 147 483 647 |
 | Checkpoint every | 300 steps | 1 to Steps |
@@ -319,7 +347,7 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 
 ## Limits
 
-- The Style and Object recipes have not been measured on a real run yet: they keep 1800 steps and alpha 1, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
+- The Style and Object recipes have not been measured on a real run yet: their settings follow common practice, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
 - Two model families were measured on whole runs: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
 - Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, and its likeness was not judged. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
 

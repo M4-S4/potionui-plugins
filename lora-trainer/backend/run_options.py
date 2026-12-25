@@ -1,6 +1,5 @@
 import random
 from copy import deepcopy
-from dataclasses import replace
 from functools import partial
 
 from . import extra_loras
@@ -124,7 +123,6 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     raw = {} if raw is None else raw
     if not isinstance(raw, dict):
         raise _invalid("options", "a mapping of option names to values")
-    recipe = replace(recipe, **adapter.recipe_settings.get(recipe.id, {}))
     max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
     rank = _whole(RANK, raw.get(RANK, recipe.rank), 1, RANK_LIMIT)
     offered = choices(adapter)
@@ -132,7 +130,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     extras = [side for side in recipe.extra_sides if side in offered[RESOLUTION] and side < resolution]
     rules = {
         RANK: (rank, _kept),
-        ALPHA: (recipe.alpha, _alpha),
+        ALPHA: (recipe.alpha * rank / recipe.rank, _alpha),
         LEARNING_RATE: (recipe.learning_rate, _learning_rate),
         MAX_STEPS: (max_steps, _kept),
         RESOLUTION: (resolution, _kept),

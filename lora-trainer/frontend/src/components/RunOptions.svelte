@@ -7,9 +7,11 @@
 
 	const FIXED_NOTE = 'As in the LoRA this run starts from.';
 	const STEPS = 'max_steps';
+	const RANK = 'rank';
+	const ALPHA_HELP = 'Usually the same as the rank: it follows the rank as long as the two are equal.';
 	const EXPERT_NUMBERS = [
-		['rank', 'Rank'],
-		['alpha', 'Alpha'],
+		[RANK, 'Rank'],
+		['alpha', 'Alpha', ALPHA_HELP],
 		['learning_rate', 'Learning rate'],
 		['warmup_steps', 'Warmup steps'],
 		['seed', 'Seed']
@@ -33,10 +35,21 @@
 	const FULL_ROW = 'sm:col-span-2 lg:col-span-4';
 
 	let lowered = $state([]);
+	let paired = false;
 	const summaries = $derived(optionSummaries(form));
 
 	const plain = (values) => values.map((value) => ({ value, label: value }));
 	const squares = (sides) => sides.map((side) => ({ value: side, label: `${side}x${side}` }));
+
+	function pair() {
+		paired = form.alpha === form.rank;
+	}
+
+	function follow() {
+		if (paired) form = { ...form, alpha: form.rank };
+	}
+
+	const CHANGED = { [STEPS]: fit, [RANK]: follow };
 
 	function fit() {
 		const result = fitToSteps(form);
@@ -50,7 +63,7 @@
 	<div class="flex flex-col gap-1 {span}">
 		<label class={LABEL}>
 			{label}
-			<input class={FIELD} type="number" step="any" bind:value={form[name]} disabled={fixed.includes(name)} onchange={name === STEPS ? fit : undefined} />
+			<input class={FIELD} type="number" step="any" bind:value={form[name]} disabled={fixed.includes(name)} onfocus={name === RANK ? pair : undefined} onchange={CHANGED[name]} />
 		</label>
 		{#if note}<span class={HELP}>{note}</span>{/if}
 	</div>

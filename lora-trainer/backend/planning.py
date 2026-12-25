@@ -10,7 +10,7 @@ from src.plugin_api import generate_ulid
 
 from . import (
     access, base_models, compat, dataset_items, dataset_versions, datasets, disk, faces, fitting, gpu_guard, image_checks, limits, paths,
-    run_config, run_options, runs, settings, source, weights,
+    run_config, run_options, runs, settings, source, tuning, weights,
 )
 from . import preflight as checks
 from .engine_modules import config as engine_config
@@ -48,10 +48,9 @@ def _copies(user, items, folder, style):
     return images
 
 
-def _image_findings(user, dataset, recipe, buckets, style):
+def _image_findings(user, items, dataset, recipe, buckets, style):
     from src.plugin_api import media
 
-    items = [item for item in dataset_items.list_for(user, dataset["id"]) if item["state"] == dataset_items.ACTIVE]
     with _scratch() as folder:
         images = _copies(user, items, folder, style)
         with gpu_guard.own():
@@ -89,17 +88,18 @@ def _estimated(full, adapter, layout):
 def _plan(user, app, dataset_id, request):
     access.check_training(user)
     dataset = datasets.own(user, dataset_id)
-    recipe = RECIPES[dataset["recipe"]]
     found = weights.resolve(user, request.get("models"))
     denoiser = found[weights.DENOISER]
     single = weights.alone(request["models"])
     family = base_models.family_asked(request, base_models.family_of(denoiser["path"], single))
     adapter = families.get(family)
+    items = dataset_items.active(user, dataset_id)
+    recipe = tuning.tuned(RECIPES[dataset["recipe"]], adapter, len(items))
     origin = source.find(user, request.get(source.START_FROM), family, denoiser["sha256"])
     options = run_options.settle(recipe, adapter, dataset, source.options(origin, request.get("options")))
     findings, layout = _readiness(app, adapter, denoiser["path"], lambda path: base_models.layout(adapter, path, single))
     buckets = engine_config.Buckets(**run_config.buckets(adapter, options))
-    findings += _image_findings(user, dataset, recipe, buckets, adapter.caption_style)
+    findings += _image_findings(user, items, dataset, recipe, buckets, adapter.caption_style)
     plan = SimpleNamespace(
         findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None, origin=origin,
         caption_style=adapter.caption_style,

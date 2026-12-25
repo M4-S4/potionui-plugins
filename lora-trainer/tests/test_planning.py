@@ -229,6 +229,13 @@ def test_warnings_alone_do_not_block_and_the_preflight_reports_options_and_estim
     assert result["free_bytes"] == PLENTY
 
 
+@pytest.mark.parametrize("count, steps", [(COUNT, 900), (28, 1200)])
+def test_a_check_without_options_takes_the_steps_for_the_number_of_images(world, count, steps):
+    world.fill(count)
+
+    assert preflight(world)["options"]["max_steps"] == steps
+
+
 def test_a_launchable_request_creates_a_queued_run_on_the_frozen_version(world):
     world.fill()
 

@@ -10,6 +10,8 @@ PRESET_NAME = "Anima"
 SAMPLE_CFG = 4.5
 SAMPLE_SHIFT = 3.0
 
+GENTLE_SETTINGS = {"learning_rate": 2e-5, "max_steps": 2100}
+
 
 @register
 class AnimaAdapter(FlowAdapter):
@@ -30,6 +32,7 @@ class AnimaAdapter(FlowAdapter):
         short_run_preset("anima-bf16-12gb", BF16, weights_mib=3988, idle_mib=1481, driver_peak_mib=7286, steps_per_second=[1.005, 1.022]),
     )
     caption_style = "tags"
+    recipe_settings = {recipe: GENTLE_SETTINGS for recipe in ("style", "object")}
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, cfg=4.5)
 
     def forward(self, module, x, sigma, cond):

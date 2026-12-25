@@ -1,4 +1,4 @@
-from . import access, cards, datasets, fitting, gpu_guard, history, presets
+from . import access, cards, dataset_items, datasets, fitting, gpu_guard, history, presets, tuning
 from .engine_modules import families
 from .errors import Invalid
 from .recipes import RECIPES
@@ -90,9 +90,12 @@ def presets_for(user, dataset_id, family, preset_id) -> dict:
     if family not in families.FAMILIES:
         raise Invalid("invalid_family", f"The model family must be one of {', '.join(families.FAMILIES)}.")
     adapter = families.get(family)
+    recipe = RECIPES[dataset["recipe"]]
+    images = len(dataset_items.active(user, dataset_id))
     card = cards.installed()
     return {
-        "presets": presets.offered(RECIPES[dataset["recipe"]], adapter, dataset),
+        "presets": presets.offered(tuning.tuned(recipe, adapter, images), adapter, dataset),
+        "basis": tuning.basis(recipe, adapter, images),
         "card": {"name": card, "total_mib": gpu_guard.total_mib()},
         "timing": timing(adapter, preset_id, card),
     }

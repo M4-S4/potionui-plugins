@@ -1,10 +1,11 @@
 import os
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from backend import dataset_items, dataset_versions, datasets, extra_loras, paths, run_config, run_options, runs
+from backend import dataset_items, dataset_versions, datasets, extra_loras, paths, run_config, run_options, runs, tuning
 from backend.errors import Invalid
 from backend.recipes import CHARACTER, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
@@ -96,19 +97,37 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
     assert len({settle(raw)["seed"] for _ in range(5)}) > 1
 
 
-@pytest.mark.parametrize("recipe", [STYLE, OBJECT])
-def test_the_recipes_that_were_not_measured_keep_the_longer_and_weaker_training(recipe):
-    options = settle({}, recipe)
-
-    assert (options["rank"], options["alpha"], options["learning_rate"], options["max_steps"]) == (16, 1.0, 1e-4, 1800)
-    assert (options["extra_resolutions"], options["caption_dropout"]) == ([], 0.0)
+def test_the_default_alpha_follows_the_rank_asked_for():
+    assert [settle(raw)["alpha"] for raw in ({}, {"rank": 32}, {"rank": 32, "alpha": 8})] == [16.0, 32.0, 8.0]
 
 
-def test_a_character_on_klein_trains_for_the_steps_its_own_trial_kept_and_the_other_recipes_do_not_change():
-    klein = get("flux2_klein")
-    steps = [run_options.settle(recipe, klein, DATASET, raw)["max_steps"] for recipe, raw in ((CHARACTER, {}), (CHARACTER, {"max_steps": 600}), (STYLE, {}))]
+def tuned(family, recipe, images):
+    return tuning.tuned(recipe, get(family), images)
 
-    assert steps == [1200, 600, 1800]
+
+@pytest.mark.parametrize("family, recipe, images, steps", [
+    ("moss_image", CHARACTER, 17, 900), ("moss_image", CHARACTER, 10, 600), ("moss_image", CHARACTER, 30, 1200), ("moss_image", CHARACTER, 200, 1800),
+    ("flux2_klein", CHARACTER, 17, 1200), ("moss_image", STYLE, 20, 1500), ("moss_image", STYLE, 50, 2400),
+    ("moss_image", OBJECT, 15, 1200), ("sdxl", STYLE, 27, 900), ("anima", STYLE, 20, 2100),
+])
+def test_the_steps_grow_slower_than_the_images_from_the_number_each_model_and_recipe_starts_at(family, recipe, images, steps):
+    assert tuned(family, recipe, images).max_steps == steps
+
+
+@pytest.mark.parametrize("recipe", [CHARACTER, STYLE, OBJECT])
+def test_every_step_count_ends_on_a_checkpoint_never_falls_with_more_images_and_stays_within_twice_the_start(recipe):
+    steps = [tuned("moss_image", recipe, images).max_steps for images in range(201)]
+
+    assert steps == sorted(steps) and steps[0] == steps[recipe.min_images] and steps[-1] == 2 * recipe.max_steps
+    assert not [count for count in steps if count % recipe.checkpoint_every]
+
+
+def test_only_the_steps_change_with_the_images():
+    assert replace(tuned("moss_image", STYLE, 80), max_steps=STYLE.max_steps) == STYLE
+
+
+def test_anima_learns_a_style_or_an_object_at_the_rate_its_makers_advise_and_a_person_at_the_rate_that_was_tried():
+    assert [tuned("anima", recipe, 20).learning_rate for recipe in (CHARACTER, STYLE, OBJECT)] == [1e-4, 2e-5, 2e-5]
 
 
 @pytest.mark.parametrize("resolution, extras", [(1024, [768]), (768, []), (512, [])])
@@ -117,7 +136,7 @@ def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chos
 
 
 def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
-    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, recipe_settings={}, lora_kinds=LORA_KINDS)
+    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, lora_kinds=LORA_KINDS)
 
     assert run_options.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 

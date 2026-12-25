@@ -29,6 +29,7 @@ class Recipe:
     scheduler: str
     warmup_steps: int
     max_steps: int
+    step_images: int
     checkpoint_every: int
     sample_every: int
     batch_size: int
@@ -88,6 +89,7 @@ CHARACTER = Recipe(
     scheduler=config.CONSTANT,
     warmup_steps=0,
     max_steps=900,
+    step_images=17,
     checkpoint_every=300,
     sample_every=300,
     batch_size=1,
@@ -101,11 +103,12 @@ CHARACTER = Recipe(
         "{subject}, full-body shot, walking in a park on a sunny day",
     ),
 )
-UNMEASURED = replace(CHARACTER, alpha=1.0, max_steps=1800, caption_dropout=0.0, extra_sides=())
 STYLE = replace(
-    UNMEASURED,
+    CHARACTER,
     id="style",
     advised_images=20,
+    max_steps=1500,
+    step_images=20,
     caption_instruction=(
         "Write three different captions for this image, to train an image model on its visual style. "
         "Each caption is one or two plain sentences that describe what the image shows: the subjects, their pose, the setting and the framing, "
@@ -132,8 +135,10 @@ STYLE = replace(
     likeness=IMAGE,
 )
 OBJECT = replace(
-    UNMEASURED,
+    CHARACTER,
     id="object",
+    max_steps=1200,
+    step_images=15,
     caption_instruction=(
         "Write three different captions for this photo, to train an image model on the object in it. "
         "Each caption is one or two plain sentences that describe the angle, the framing, the setting, the light and what else is in the picture, "

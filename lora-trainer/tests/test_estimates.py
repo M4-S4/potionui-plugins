@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from backend import cards, datasets, estimates, gpu_guard, paths, runs
+from backend import cards, dataset_items, datasets, estimates, gpu_guard, paths, runs
 from backend.errors import Forbidden, Invalid
 from engine.families import get
 from engine.protocol import COUNT, EVENTS_FILE, PHASE, PROGRESS, SAMPLING, STARTED, TRAINING
@@ -171,8 +171,14 @@ def dataset(server, catalogue, monkeypatch):
     return datasets.create(make_user(OWNER), "Portraits", "character", "zxq", "woman")
 
 
+def filled(library, dataset, count):
+    refs = [library.image(OWNER, f"{number}.png", color=(number, 0, 0)) for number in range(count)]
+    return dataset_items.add(make_user(OWNER), dataset["id"], refs)["added"]
+
+
 @pytest.mark.parametrize(("family", "steps", "quick"), [(MOSS, 900, 600), (KLEIN, 1200, 800)])
-def test_the_presets_are_whole_sets_of_options_that_follow_the_family(dataset, family, steps, quick):
+def test_the_presets_are_whole_sets_of_options_that_follow_the_family(library, dataset, family, steps, quick):
+    filled(library, dataset, 17)
     found = estimates.presets_for(make_user(OWNER), dataset["id"], family, None)
     options = {preset["id"]: preset["options"] for preset in found["presets"]}
 
@@ -181,6 +187,18 @@ def test_the_presets_are_whole_sets_of_options_that_follow_the_family(dataset, f
     assert options["quick"] == {**options["recommended"], "max_steps": quick, "sample_quality": "fast", "samples_at_start": False}
     assert options["trigger_only"] == {**options["recommended"], "preservation": 1.0, "preservation_every": 1}
     assert found["card"] == {"name": cards.REFERENCE, "total_mib": 12282}
+
+
+def test_the_presets_follow_the_images_left_in_the_dataset_and_say_what_they_start_from(library, dataset):
+    items = filled(library, dataset, 41)
+    asked = make_user(OWNER), dataset["id"], KLEIN, None
+    many = estimates.presets_for(*asked)
+    for item in items[17:]:
+        dataset_items.set_state(make_user(OWNER), item["id"], "excluded")
+    few = estimates.presets_for(*asked)
+
+    assert [[preset["options"]["max_steps"] for preset in found["presets"]] for found in (many, few)] == [[1200, 1800, 1800], [800, 1200, 1200]]
+    assert [found["basis"] for found in (many, few)] == [{"images": count, "reference_images": 17, "reference_steps": 1200} for count in (41, 17)]
 
 
 def test_the_presets_are_refused_to_who_cannot_train_and_for_a_family_that_is_not_offered(dataset):

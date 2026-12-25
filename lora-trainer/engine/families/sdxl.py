@@ -73,6 +73,7 @@ class SdxlAdapter(FlowAdapter):
     )
     formats = tuple(FILE_FORMATS.values())
     lora_kinds = (KIND_LORA,)
+    recipe_settings = {"style": {"max_steps": 900}}
     single_file = True
     preset_fields = {}
     load_test = LoadTestRecipe(PRESET_ID, PRESET_NAME, LOAD_TEST_MODE, load_test_form)

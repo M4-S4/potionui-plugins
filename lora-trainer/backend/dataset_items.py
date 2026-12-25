@@ -67,6 +67,10 @@ def list_for(user, dataset_id):
     return database.rows(f"SELECT * FROM {TABLE} WHERE dataset_id = ? ORDER BY id", (dataset_id,))
 
 
+def active(user, dataset_id):
+    return [item for item in list_for(user, dataset_id) if item["state"] == ACTIVE]
+
+
 def owned(user, item_id):
     item = datasets.child(user, TABLE, item_id, "item")
     datasets.own(user, item["dataset_id"])

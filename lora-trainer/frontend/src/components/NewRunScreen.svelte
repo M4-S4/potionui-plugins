@@ -11,9 +11,10 @@
 	import { createRun, findPresets, getLibraryItem, listSources, runPreflight } from '../lib/client.js';
 	import { readTiming } from '../lib/estimate.js';
 	import { createItemEditor } from '../lib/itemEditor.js';
+	import { itemCounts } from '../lib/items.js';
 	import { createThumbnails } from '../lib/media.js';
 	import { BASE_MODEL, MODEL_ROLES, groupFindings, planOf } from '../lib/preflight.js';
-	import { RECOMMENDED, presetCards, presetForm, presetOf, readPresets } from '../lib/presets.js';
+	import { RECOMMENDED, presetCards, presetForm, presetOf, readBasis, readPresets, refreshed } from '../lib/presets.js';
 	import { checkRecord, checked, isStale, launchBody, launchReady, refusedFindings, restoreCheck, savedChecks, startOf, verdictOf } from '../lib/runCheck.js';
 	import { optionsOf } from '../lib/runForm.js';
 	import { SHAPE_OPTIONS, startGroups, startOrigin, withOrigin } from '../lib/startFrom.js';
@@ -36,6 +37,7 @@
 	let sources = $state.raw([]);
 	let startFrom = $state('');
 	let presets = $state.raw([]);
+	let basis = $state.raw(null);
 	let timing = $state.raw(null);
 	let card = $state.raw(null);
 	let findings = $state(null);
@@ -56,7 +58,8 @@
 	const origin = $derived(startOrigin(sources, chosenBase, startFrom));
 	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? offer.family, base?.singleFile), origin));
 	const options = $derived(form && optionsOf(form));
-	const cards = $derived(presetCards(presets, dataset, origin, Boolean(base?.note)));
+	const cards = $derived(presetCards(presets, dataset, origin, Boolean(base?.note), basis));
+	const images = $derived(itemCounts(items).active);
 	const preset = $derived(presetOf(form, presets, origin));
 	const stale = $derived(isStale(check, plan, form, items));
 	const ready = $derived(launchReady(check, plan, form, items));
@@ -71,7 +74,7 @@
 	});
 
 	$effect(() => {
-		if (active) untrack(() => loaded && refresh());
+		if (active && images >= 0) untrack(() => loaded && refresh());
 	});
 
 	async function load() {
@@ -125,9 +128,12 @@
 		}
 		const wanted = preset;
 		presets = readPresets(result.data);
+		basis = readBasis(result.data);
 		timing = readTiming(result.data.timing);
 		card = result.data.card;
-		if (!form || moved) choosePreset(presets.some(({ id }) => id === wanted) ? wanted : RECOMMENDED);
+		const same = presets.find(({ id }) => id === wanted);
+		if (!form || moved) choosePreset(same ? wanted : RECOMMENDED);
+		else if (same) form = refreshed(form, same, origin);
 	}
 
 	function choosePreset(id) {
