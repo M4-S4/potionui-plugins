@@ -26,4 +26,5 @@ class QwenImage21Adapter(FlowAdapter):
     sample_profiles = short_run_profiles(SAMPLE_CFG, SAMPLE_SHIFT, faithful=(40, 159.0), fast=(20, 91.6))
     offloaded_speeds = {BF16: [0.213, 0.217]}
     working_mib = 3400
+    kept_block_mib = 920
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="custom", cfg=SAMPLE_CFG)

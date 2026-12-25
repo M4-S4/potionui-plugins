@@ -129,6 +129,53 @@ def test_the_unchecked_blocks_reach_the_checkpointing_of_the_model_blocks(make_r
     assert calls == [(DEPTH, 1)]
 
 
+def run_out_of_memory_at(monkeypatch, step):
+    trainer = importlib.import_module("engine.training").Trainer
+    forward, failures = trainer.micro_step, []
+
+    def hooked(self, batch):
+        loss = forward(self, batch)
+        if self.step == step - 1 and self.denoiser.keeps_blocks:
+            failures.append(step)
+            raise torch.OutOfMemoryError("CUDA out of memory")
+        return loss
+
+    monkeypatch.setattr(trainer, "micro_step", hooked)
+    return failures
+
+
+@pytest.mark.parametrize("step", [1, 3])
+@pytest.mark.parametrize("compiled", [False, True])
+def test_a_run_whose_kept_blocks_do_not_fit_goes_on_without_them_to_the_same_weights(make_run, monkeypatch, fresh_compiler, step, compiled):
+    monkeypatch.setattr(compilation(), "missing_for_compilation", lambda device: None)
+    monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend="eager"))
+    mode = {"memory_preset__compile": "blocks"} if compiled else {}
+    plain = make_run("plain", **mode)
+    assert run(plain) == 0
+    failures = run_out_of_memory_at(monkeypatch, step)
+    kept = make_run("kept", memory_preset__unchecked_blocks=1, **mode)
+    assert run(kept) == 0
+    assert failures == [step]
+    (warning,) = warnings_of(kept)
+    assert warning.startswith("the graphics card ran out of memory with 1 blocks kept")
+    assert finished(kept)["step"] == 4
+    for name, tensor in lora_weights(plain, 4).items():
+        torch.testing.assert_close(lora_weights(kept, 4)[name], tensor, atol=1e-6, rtol=0)
+
+
+def test_a_run_that_keeps_no_block_still_ends_when_the_card_runs_out_of_memory(make_run, monkeypatch):
+    trainer = importlib.import_module("engine.training").Trainer
+
+    def full(self, batch):
+        raise torch.OutOfMemoryError("CUDA out of memory")
+
+    monkeypatch.setattr(trainer, "micro_step", full)
+    run_dir = make_run(memory_preset__unchecked_blocks=1)
+    assert run(run_dir) == 1
+    assert len(warnings_of(run_dir)) == 1
+    assert of_type(events(run_dir), "error")[-1]["class"] == "out_of_memory"
+
+
 @pytest.mark.parametrize("key", ["unchecked_blocks", "offloaded_blocks"])
 def test_more_unchecked_or_offloaded_blocks_than_the_model_has_fail_the_run_as_a_config_error(make_run, key):
     run_dir = make_run(**{f"memory_preset__{key}": DEPTH + 1, "training__max_steps": 1})

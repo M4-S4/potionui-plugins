@@ -30,4 +30,5 @@ class Krea2Adapter(FlowAdapter):
     }
     offloaded_speeds = {INT8_CONVROT: [0.124]}
     working_mib = 4500
+    kept_block_mib = 1350
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="base", cfg=SAMPLE_CFG)

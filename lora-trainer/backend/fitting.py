@@ -1,4 +1,5 @@
 import math
+import re
 from copy import deepcopy
 
 from .engine_modules import config
@@ -19,6 +20,11 @@ CARD_GB = 12
 COMPUTED_VRAM_GB = (0, 16)
 CARD_TOO_SMALL = "card_too_small"
 IN_RAM = "blocks-in-ram"
+KEPT = "blocks-kept"
+KEPT_SUFFIX = re.compile(rf"-\d+-{KEPT}$")
+KEPT_SHARE = 0.9
+DEQUANTIZED = 2
+ENCODER_MIB = 20480
 
 
 def _heavier(preset, mib, name):
@@ -39,6 +45,10 @@ def _name(adapter, denoiser_format):
 
 def kept_partly_in_ram(adapter, denoiser_format, preset_id):
     return preset_id.startswith(f"{_name(adapter, denoiser_format)}-") and preset_id.endswith(IN_RAM)
+
+
+def base_id(preset_id):
+    return preset_id and KEPT_SUFFIX.sub("", preset_id)
 
 
 def _computed(adapter, denoiser_format, path):
@@ -96,6 +106,30 @@ def _offloaded(adapter, preset, path, room):
     )
 
 
+def _blocks_kept(adapter, preset, path, spare):
+    copies = DEQUANTIZED if preset[FORMAT] == config.INT8_CONVROT else 0
+    count = used = 0
+    for size in reversed(adapter.block_bytes(path)):
+        cost = adapter.kept_block_mib + copies * size / MIB
+        if used + cost > spare:
+            break
+        count, used = count + 1, used + cost
+    return count, used
+
+
+def _roomy(adapter, preset, path, room):
+    need = preset_need_mib(preset)
+    decoding = DECODING_MIB if need + DECODING_MIB <= room else 0
+    count, used = _blocks_kept(adapter, preset, path, room * KEPT_SHARE - need)
+    fitted = _heavier(preset, max(used, decoding), f"{preset['id']}-{count}-{KEPT}")
+    measured = preset[MEASURED]
+    fitted[MEASURED][RENDER_PEAK] = measured.get(RENDER_PEAK, measured[RUN_PEAK]) + decoding
+    return {
+        **fitted, "unchecked_blocks": count, "decode_on_cpu": not decoding, "compile": config.COMPILE_BLOCKS,
+        "text_encoder_gpu_min_free_mib": preset.get("text_encoder_gpu_min_free_mib", ENCODER_MIB),
+    }
+
+
 def choose(adapter, denoiser_format, path, total_mib):
     preset = _known(adapter, denoiser_format, path)
     if preset is None or total_mib is None:
@@ -105,6 +139,4 @@ def choose(adapter, denoiser_format, path, total_mib):
     tried = ESTIMATED not in preset[MEASURED] and total_mib >= low
     if not tried and preset_need_mib(preset) > room:
         return _offloaded(adapter, preset, path, room)
-    if preset["decode_on_cpu"] and total_mib > high and preset_need_mib(preset) + DECODING_MIB <= room:
-        return {**preset, "decode_on_cpu": False}
-    return preset
+    return _roomy(adapter, preset, path, room) if total_mib > high else preset

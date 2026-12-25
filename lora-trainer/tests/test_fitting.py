@@ -12,6 +12,8 @@ NEED = 9000 + gpu_guard.HEADROOM_MIB
 BLOCK = 100
 WORKING = 4000
 BLOCKS = 40
+KEPT_BLOCK = 500
+PRO_CARD = 97887
 PRESET = {
     "id": "small-12gb", "format": FORMAT, "vram_gb": [11.5, 16], "ram_gb_min": 24, "offloaded_blocks": 0, "compile": "blocks",
     "decode_on_cpu": True,
@@ -22,10 +24,10 @@ PRESET = {
 }
 
 
-def adapter(presets=(PRESET,), blocks=BLOCKS):
+def adapter(presets=(PRESET,), blocks=BLOCKS, kept=KEPT_BLOCK):
     return SimpleNamespace(
         family="moss_image", label="MOSS-Image", memory_presets=presets, block_bytes=lambda path: [BLOCK * MIB] * blocks,
-        weight_bytes=lambda path: path.stat().st_size, working_mib=WORKING, ram_gb_min=24, resolutions=(512, 1024),
+        weight_bytes=lambda path: path.stat().st_size, working_mib=WORKING, kept_block_mib=kept, ram_gb_min=24, resolutions=(512, 1024),
     )
 
 
@@ -45,8 +47,62 @@ def test_a_card_of_the_measured_size_or_of_unknown_size_keeps_the_measured_prese
     assert choose(total) == PRESET
 
 
-def test_a_larger_card_decodes_the_samples_on_the_card():
-    assert choose(24576) == {**PRESET, "decode_on_cpu": False}
+def test_a_larger_card_decodes_on_the_card_compiles_and_writes_the_captions_there_when_the_encoder_fits():
+    preset = choose(24576)
+
+    assert (preset["decode_on_cpu"], preset["compile"], preset["offloaded_blocks"]) == (False, "blocks", 0)
+    assert preset["text_encoder_gpu_min_free_mib"] == fitting.ENCODER_MIB
+    assert choose(24576, presets=({**PRESET, "text_encoder_gpu_min_free_mib": 9200},))["text_encoder_gpu_min_free_mib"] == 9200
+
+
+def test_a_larger_card_keeps_as_many_blocks_as_fit_with_their_dequantized_weights_and_a_margin():
+    preset = choose(24576)
+    room = 24576 - fitting.DESKTOP_MIB
+    cost = KEPT_BLOCK + 2 * BLOCK
+    count = preset["unchecked_blocks"]
+
+    assert 0 < count < BLOCKS
+    assert gpu_guard.preset_need_mib(preset) == NEED + count * cost
+    assert NEED + count * cost <= room * 0.9 < NEED + (count + 1) * cost
+    assert preset["id"] == f"small-12gb-{count}-blocks-kept" and fitting.base_id(preset["id"]) == PRESET["id"]
+
+
+def test_weights_that_are_not_quantized_are_not_counted_twice():
+    preset = choose(24576, denoiser_format="bf16", presets=({**PRESET, "format": "bf16"},))
+
+    assert gpu_guard.preset_need_mib(preset) == NEED + preset["unchecked_blocks"] * KEPT_BLOCK
+    assert preset["unchecked_blocks"] > choose(24576)["unchecked_blocks"]
+
+
+def test_a_card_with_room_for_everything_keeps_every_block_and_asks_for_no_more():
+    preset = choose(PRO_CARD)
+
+    assert preset["unchecked_blocks"] == BLOCKS
+    assert gpu_guard.preset_need_mib(preset) == NEED + BLOCKS * (KEPT_BLOCK + 2 * BLOCK)
+
+
+def test_drawing_the_samples_needs_the_decoding_but_not_the_kept_blocks():
+    need = gpu_guard.preset_need_mib(choose(PRO_CARD), gpu_guard.RENDER_PEAK)
+
+    assert need == 9500 - 1000 + gpu_guard.HEADROOM_MIB + fitting.DECODING_MIB
+
+
+def test_a_run_that_keeps_no_block_still_counts_the_decoding_of_its_samples():
+    preset = choose(24576, kept=50000)
+
+    assert (preset["unchecked_blocks"], preset["decode_on_cpu"]) == (0, False)
+    assert gpu_guard.preset_need_mib(preset) == NEED + fitting.DECODING_MIB
+
+
+def test_a_card_larger_than_the_measured_ones_without_room_for_the_decoding_leaves_it_to_the_processor(tmp_path):
+    preset = untried(24576, tmp_path, mib=16000)
+
+    assert (preset["decode_on_cpu"], preset["offloaded_blocks"]) == (True, 0)
+
+
+@pytest.mark.parametrize("preset_id", [None, "small-12gb", "small-12gb-4-blocks-in-ram"])
+def test_only_a_preset_that_keeps_blocks_is_read_as_another_one(preset_id):
+    assert fitting.base_id(preset_id) == preset_id
 
 
 def test_a_smaller_card_keeps_just_enough_blocks_in_the_memory_of_the_server():
@@ -83,8 +139,9 @@ def test_a_format_nobody_measured_needs_what_its_heavier_weights_add_to_the_meas
     large = choose(24576, path, "bf16")
     small = choose(12282, path, "bf16", blocks=2 * BLOCKS)
 
-    assert gpu_guard.preset_need_mib(large) == NEED + 5000
-    assert (large["id"], large["format"], large["offloaded_blocks"], large["ram_gb_min"]) == ("moss-image-bf16", "bf16", 0, 29)
+    assert gpu_guard.preset_need_mib(large) == NEED + 5000 + max(fitting.DECODING_MIB, large["unchecked_blocks"] * KEPT_BLOCK)
+    assert (large["format"], large["offloaded_blocks"], large["ram_gb_min"]) == ("bf16", 0, 29)
+    assert fitting.base_id(large["id"]) == "moss-image-bf16"
     assert large["measured"]["estimated"] is True
     assert small["offloaded_blocks"] > 0 and gpu_guard.preset_need_mib(small) <= 12282 - fitting.DESKTOP_MIB
 

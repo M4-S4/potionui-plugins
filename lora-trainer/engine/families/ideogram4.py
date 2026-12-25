@@ -33,6 +33,7 @@ class Ideogram4Adapter(FlowAdapter):
     sample_profiles = short_run_profiles(1.0, 1.0, faithful=(12, 40.2))
     offloaded_speeds = {INT8_CONVROT: [0.194, 0.199]}
     working_mib = 4700
+    kept_block_mib = 1260
     caption_style = "json"
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, steps=None)
 

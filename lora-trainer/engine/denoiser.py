@@ -27,6 +27,8 @@ class Denoiser:
             self.module = adapter.move(module, device)
         self.injection = None
         self.training_lora = None
+        self.uncheck = None
+        self.keeps_blocks = False
 
     def _check_counts(self):
         for key in BLOCK_COUNTS:
@@ -67,7 +69,13 @@ class Denoiser:
     def checkpoint_gradients(self):
         preset = self.config.memory_preset
         if preset.gradient_checkpointing == ALL_BLOCKS:
-            memory.enable_checkpointing(self.layers, preset.unchecked_blocks)
+            self.uncheck = memory.enable_checkpointing(self.layers, preset.unchecked_blocks)
+            self.keeps_blocks = preset.unchecked_blocks > 0
+
+    def check_every_block(self):
+        self.uncheck()
+        self.uncheck = memory.enable_checkpointing(self.layers)
+        self.keeps_blocks = False
 
     def forward(self, x, sigma, cond):
         return self.adapter.forward(self.module, x, sigma, cond)

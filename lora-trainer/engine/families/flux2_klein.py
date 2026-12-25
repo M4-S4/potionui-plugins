@@ -51,6 +51,7 @@ class Flux2KleinAdapter(FlowAdapter):
     )
     companion_sha256 = {"text_encoder": (TEXT_ENCODER_SHA256,)}
     settings_tried = True
+    kept_block_mib = 690
     recipe_settings = {"character": {"max_steps": 1200}}
 
     def forward(self, module, x, sigma, cond):

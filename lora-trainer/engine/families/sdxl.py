@@ -67,6 +67,7 @@ class SdxlAdapter(FlowAdapter):
     )
     noise = {**LOGIT_NORMAL, "uniform_ratio": 1.0}
     likeness_tried = True
+    kept_block_mib = 150
     sample_profiles = short_run_profiles(5.0, 1.0, faithful=(30, 25.6), fast=(15, 22.6))
     memory_presets = (
         short_run_preset("sdxl-fp16-12gb", FILE_FORMATS["F16"], weights_mib=4897, idle_mib=1036, driver_peak_mib=8093, steps_per_second=[1.8, 2.18]),

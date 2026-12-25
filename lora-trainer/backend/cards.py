@@ -2,6 +2,11 @@ from functools import lru_cache
 
 MAKER = "NVIDIA "
 REFERENCE = "GeForce RTX 4070 Ti"
+BF16_PER_FP32 = 4
+A100 = 312 / BF16_PER_FP32
+H100 = 1979 / 2 / BF16_PER_FP32
+H100_PCIE = 1513 / 2 / BF16_PER_FP32
+H100_NVL = 1671 / 2 / BF16_PER_FP32
 SPECIFICATIONS = {
     "GeForce RTX 3060": (12.74, 360),
     "GeForce RTX 3060 Ti": (16.2, 448),
@@ -30,6 +35,24 @@ SPECIFICATIONS = {
     "RTX A6000": (38.709, 768),
     "RTX 4000 Ada Generation": (26.73, 360),
     "RTX 5000 Ada Generation": (65.28, 576),
+    "RTX 6000 Ada Generation": (91, 960),
+    "RTX PRO 4000 Blackwell": (40, 672),
+    "RTX PRO 5000 Blackwell": (65, 1344),
+    "RTX PRO 5000 Blackwell 72GB": (65, 1344),
+    "RTX PRO 6000 Blackwell Workstation Edition": (125, 1792),
+    "RTX PRO 6000 Blackwell Max-Q Workstation Edition": (110, 1792),
+    "RTX PRO 6000 Blackwell Server Edition": (120, 1597),
+    "A40": (37.4, 696),
+    "L40S": (91.6, 864),
+    "A100-PCIE-40GB": (A100, 1555),
+    "A100-SXM4-40GB": (A100, 1555),
+    "A100 80GB PCIe": (A100, 1935),
+    "A100-SXM4-80GB": (A100, 2039),
+    "H100 PCIe": (H100_PCIE, 2000),
+    "H100 80GB HBM3": (H100, 3350),
+    "H100 NVL": (H100_NVL, 3900),
+    "H200": (H100, 4800),
+    "H200 NVL": (H100_NVL, 4800),
 }
 
 

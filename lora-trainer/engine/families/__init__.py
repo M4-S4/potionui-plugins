@@ -110,6 +110,7 @@ class FamilyAdapter:
     likeness_tried: bool = False
     offloaded_speeds: dict = {}
     working_mib: int = 4000
+    kept_block_mib: int = 1400
     ram_gb_min: int = 24
     base_note: str = "Choose the base file of this model, not a Turbo or distilled one."
 

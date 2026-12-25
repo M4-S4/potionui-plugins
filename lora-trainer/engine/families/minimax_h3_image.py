@@ -36,6 +36,7 @@ class MiniMaxH3ImageAdapter(FlowAdapter):
     sample_profiles = short_run_profiles(1.0, 1.0, faithful=(STEPS, 22.6))
     offloaded_speeds = {INT8_CONVROT: [0.21, 0.215]}
     working_mib = 3100
+    kept_block_mib = 550
     ram_gb_min = 48
     base_note = "It has no base file: the training runs on the distilled file, with a training LoRA that is not part of the result."
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, steps=None, resolution="2048x2048")

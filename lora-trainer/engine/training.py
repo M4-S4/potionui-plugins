@@ -5,7 +5,7 @@ import time
 import torch
 from torch.nn.functional import mse_loss
 
-from . import checkpoint, compilation, memory, optim
+from . import checkpoint, compilation, hardware, memory, optim
 from .captions import UNCONDITIONAL, class_text
 from .data import epoch_batches, face_weights
 from .errors import EngineError
@@ -20,6 +20,7 @@ PRESERVATION_NOISE = "preservation"
 LORA_SEED = "lora"
 SEED_BYTES = 8
 NO_FACE_BOX = "no image of this dataset version has a face box, so the loss weight stays the same everywhere"
+BLOCKS_NOT_KEPT = "the graphics card ran out of memory with {count} blocks kept in it; the run goes on without keeping them, with slower steps"
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class Trainer:
         self.preservation_pass = None
         self.resumed = None
         self.undo_compilation = None
+        self.uncompile = None
         self.conditions = None
         self.latents = None
         self.denoiser = None
@@ -123,15 +125,49 @@ class Trainer:
         if missing is not None:
             self.journal.warn(compilation.COMPILE_SKIPPED.format(reason=missing))
             return
-        self.undo_compilation = memory.compile_blocks(self.denoiser.layers)
+        self.undo_compilation = self.uncompile = memory.compile_blocks(self.denoiser.layers)
         logger.info("blocks compiled")
 
     def advance(self):
-        loss, lr = self._train_step() if self.undo_compilation is None else self._first_compiled_step()
+        loss, lr = self._step_with_kept_blocks() if self.denoiser.keeps_blocks else self._step()
         self.progress.report(loss, lr)
 
+    def _step(self):
+        return self._train_step() if self.undo_compilation is None else self._first_compiled_step()
+
+    def _step_with_kept_blocks(self):
+        place = self._place()
+        try:
+            return self._step()
+        except torch.OutOfMemoryError as error:
+            logger.warning("out of memory with blocks kept on the card: %s", error)
+        self._check_every_block()
+        self._return_to(place)
+        hardware.release(self.denoiser.device)
+        self.journal.warn(BLOCKS_NOT_KEPT.format(count=self.config.memory_preset.unchecked_blocks))
+        return self._step()
+
+    def _check_every_block(self):
+        compiled = self.uncompile is not None
+        if compiled:
+            self.uncompile()
+        self.denoiser.check_every_block()
+        if compiled:
+            self.undo_compilation = self.uncompile = memory.compile_blocks(self.denoiser.layers)
+
+    def _place(self):
+        return self._generator_states(), self.batches, self.position
+
+    def _return_to(self, place):
+        generators, self.batches, self.position = place
+        self._restore_generators(generators)
+        self.sample_losses = []
+        self.preservation_pass = None
+        self.injection.limit_rank(None)
+        self.optimizer.zero_grad(set_to_none=True)
+
     def _first_compiled_step(self):
-        generators, batches, position = self._generator_states(), self.batches, self.position
+        place = self._place()
         undo, self.undo_compilation = self.undo_compilation, None
         try:
             return self._train_step()
@@ -140,10 +176,8 @@ class Trainer:
         except Exception as error:
             logger.warning("compiled blocks failed at the first step", exc_info=error)
             undo()
-            self._restore_generators(generators)
-            self.batches, self.position = batches, position
-            self.sample_losses = []
-            self.optimizer.zero_grad(set_to_none=True)
+            self.uncompile = None
+            self._return_to(place)
             self.journal.emit(WARNING, message=compilation.COMPILE_FAILED.format(error=type(error).__name__))
             return self._train_step()
 

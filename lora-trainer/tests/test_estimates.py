@@ -66,6 +66,13 @@ def test_the_reference_card_without_a_past_run_gets_the_measured_times(server):
     assert found["preparing_seconds"] is None
 
 
+def test_a_preset_that_keeps_blocks_is_told_the_time_of_the_preset_it_comes_from(server):
+    kept = timing("GeForce RTX 4090", preset=f"{MOSS_PRESET}-7-blocks-kept")
+
+    assert kept == timing("GeForce RTX 4090")
+    assert kept["step"]["seconds"][1] < MOSS_STEP
+
+
 def test_a_quality_nobody_timed_is_estimated_from_its_number_of_steps(server):
     assert timing()["images"]["fast"] == {"seconds": [81.5, 81.5], "side": 1024, "source": estimates.SCALED}
 

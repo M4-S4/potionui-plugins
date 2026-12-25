@@ -61,7 +61,8 @@ def _offloaded_speeds(adapter, preset_id, card):
 
 
 def timing(adapter, preset_id, card) -> dict:
-    preset = next((preset for preset in adapter.memory_presets if preset["id"] == preset_id), None)
+    base_id = fitting.base_id(preset_id)
+    preset = next((preset for preset in adapter.memory_presets if preset["id"] == base_id), None)
     measured = {} if preset is None else preset["measured"]
     pixels = measured.get("pixels") or max(adapter.resolutions) ** 2
     slowdown = measured.get("preservation_slowdown")

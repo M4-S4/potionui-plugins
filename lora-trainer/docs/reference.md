@@ -142,6 +142,10 @@ The summary adds the preparation of the images, the training and the samples. Ea
 3. **An estimate for another known card**: the time of our tests multiplied by the ratio of the two cards, once by their computing power and once by the bandwidth of their memory. The two results give the range shown. It was not checked on those cards.
 4. **The time of our tests as it is**, for a card the page does not know, with a note that yours will differ.
 
+For the A100, H100 and H200 cards, the computing power is taken from their bf16 figure, because their fp32 figure says little about training.
+
+The times for a card of more than 16 GB come from runs that computed their blocks twice, so they do not count what the kept blocks save. See [Larger graphics cards](#larger-graphics-cards).
+
 What was never timed is named and left out of the total: the preparation of the images before a first run, the training with memory settings fitted to a smaller card, and Trigger word only on FLUX.2 Klein 4B. The time of Fast samples is computed from that of Faithful ones by the number of steps, until a run here gives it.
 
 The memory shown is what must be free when the run starts, against what is free now and what the card has.
@@ -345,6 +349,33 @@ No tool stops, exports or deletes anything. Launch tokens live in the server's m
 
 Datasets, runs and the training cache are kept in the storage folder of LoRA Trainer, in the storage of PotionUI. A run writes up to about 3 GB with the default options: checkpoints, the optimizer state, samples and caches. The exported LoRA goes to the models of the server and counts like any other model.
 
+## Larger graphics cards
+
+During a step, a 12 GB card forgets the intermediate results of each block and computes them again on the way back. A card of more than 16 GB keeps them for as many blocks as fit, which saves up to a third of the step. The images, the noise and the arithmetic stay the same, so the LoRA learns the same thing and nothing else changes: one image at a time, the same steps, rank and learning rate.
+
+The plugin fills at most 90 % of the card. The table is computed for training at 1024 pixels, from the real size of each model and of its intermediate results. **It was not measured on any of these cards.** A cell gives the blocks kept, then what must be free when the run starts.
+
+| Base model | 24 GB | 32 GB | 48 GB | 80 GB | 96 GB |
+|---|---|---|---|---|---|
+| SDXL fp16 (70 blocks) | 70, 18 GB | 70, 18 GB | 70, 18 GB | 70, 18 GB | 70, 18 GB |
+| Anima bf16 (28) | 28, 19 GB | 28, 19 GB | 28, 19 GB | 28, 19 GB | 28, 19 GB |
+| FLUX.2 Klein 4B bf16 (25) | 14, 20 GB | 25, 27 GB | 25, 27 GB | 25, 27 GB | 25, 27 GB |
+| FLUX 3 Image Klein int8 (38) | 12, 20 GB | 20, 27 GB | 36, 41 GB | 38, 43 GB | 38, 43 GB |
+| MOSS-Image int8 (42) | 9, 20 GB | 15, 27 GB | 28, 42 GB | 42, 58 GB | 42, 58 GB |
+| MOSS-Image bf16 (42) | 6, 20 GB | 14, 27 GB | 29, 41 GB | 42, 53 GB | 42, 53 GB |
+| Z-Image int8 (34) | 7, 19 GB | 12, 26 GB | 23, 41 GB | 34, 56 GB | 34, 56 GB |
+| Qwen-Image 2.1 int8 (32) | 7, 20 GB | 12, 27 GB | 23, 41 GB | 32, 53 GB | 32, 53 GB |
+| Qwen-Image 2.1 bf16 (32) | 3, 21 GB | 10, 26 GB | 27, 42 GB | 32, 46 GB | 32, 46 GB |
+| Ideogram 4.6 int8 (34) | 3, 20 GB | 7, 27 GB | 15, 41 GB | 31, 69 GB | 34, 74 GB |
+| Krea 2 int8 (28) | 0, 19 GB | 4, 27 GB | 10, 40 GB | 24, 70 GB | 28, 78 GB |
+| MiniMax H3-Image int8 (50) | 5 in the memory of the server, 22 GB | 3, 27 GB | 14, 41 GB | 37, 70 GB | 48, 84 GB |
+
+- **Samples** are decoded on the card when 4 GB are left beside the model, otherwise on the processor.
+- **Compilation** is on for every model that fits whole on a card of more than 16 GB. Qwen-Image 2.1, Ideogram 4.6, Krea 2 and MiniMax H3-Image were never compiled on a graphics card, only as miniature models on a processor. If the compiler fails at the first step, the run goes on without it.
+- **Captions** are written on the card when 20 480 MiB are free, enough for the largest text encoder. MOSS-Image and FLUX.2 Klein 4B keep their measured limit of 9 200 MiB.
+- **When the card runs out of memory during a step**, the run writes a warning, redoes that step without keeping any block, and goes on that way to its end. This can happen with a LoKr adapter, which computes in fp32 and needs about half as much again for each block.
+- An int8 model needs more memory for each kept block than its size suggests, because its weights are kept a second time in bf16.
+
 ## Limits
 
 - The Style and Object recipes have not been measured on a real run yet: their settings follow common practice, and the image score says how close a sample looks to the dataset, content included. Weight outside the face has no effect for them: their versions hold no face box.
@@ -378,7 +409,7 @@ Datasets, runs and the training cache are kept in the storage folder of LoRA Tra
 - On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate. A time is given for it only with the card and the base model file of the table above; otherwise it appears once a run has ended with these settings on the server.
 - FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Trigger word only, Style, Object and LoKr were not tried with it, so New run gives no time for Trigger word only. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
-- The text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start, in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
+- With MOSS-Image and FLUX.2 Klein 4B, the text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start (20 480 MiB for every other family, and only on a card of more than 16 GB), in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.
 - **Test** proves that a generation with the LoRA finished, not that every key of the file was applied: the count of applied and rejected keys is written only to the log of the server.
 - The engine reads commands between two steps and between two captions, and reads Stop and the graphics card requests of a generation at every denoising step of a sample. A generation that starts while samples are being drawn waits a few seconds: the run saves a checkpoint at its current step and resumes from it once the server is free. The samples of that step can stay incomplete; **Refine +8** draws more on the Result screen.
