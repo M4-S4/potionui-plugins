@@ -1,8 +1,10 @@
+from dataclasses import fields
 from types import SimpleNamespace
 
 import pytest
+import torch
 
-from engine.config import BF16, INT8_CONVROT
+from engine.config import BF16, INT8_CONVROT, Noise
 from engine.errors import EngineError
 from engine.families import FAMILIES, adapter_for, get
 
@@ -91,3 +93,10 @@ def test_the_test_generation_leaves_out_the_steps_the_preset_fixes(adapter):
 
 def test_the_export_names_the_architecture(adapter, tmp_path):
     assert adapter.export_metadata(load_edited(tmp_path, ("family", "ideogram4")))["modelspec.architecture"] == "ideogram-4.6"
+
+
+def test_a_run_trains_mostly_at_the_high_noise_where_the_samples_get_their_colours(adapter):
+    drawn = adapter.sample_sigmas(20_000, torch.Generator().manual_seed(0), Noise(**{field.name: adapter.noise.get(field.name, field.default) for field in fields(Noise)}))
+
+    assert drawn.median() > 0.7
+    assert (drawn < 0.5).float().mean() == pytest.approx(0.16, abs=0.01)
