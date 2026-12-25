@@ -251,6 +251,7 @@ def test_a_whole_run_trains_draws_samples_and_reuses_its_caches(make_run, small_
     monkeypatch.setattr(importlib.import_module("engine.families.anima_io"), "load_text_encoder", lambda path: LightEncoder(TEXT, tokens="t5xxl_ids"))
     changes = {
         "family": "anima", "samples.every_steps": 4, "samples.cfg": 4.5, "checkpoints.every_steps": 4, "training.preservation": 1.0,
+        "samples.at_start": False, "training.grad_accumulation": 1,
         "weights.denoiser.path": str(write(tmp_path / "dit.safetensors", denoiser_state(False))),
         "weights.vae.path": str(write(tmp_path / "vae.safetensors", small_autoencoder.state_dict())),
     }
