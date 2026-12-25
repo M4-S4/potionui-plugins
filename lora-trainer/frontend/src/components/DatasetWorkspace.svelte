@@ -67,7 +67,7 @@
 
 <Frame tabs={datasetTabs(items, own)} {tab} {live} viewedId={view.runId} {notice} {crumbs} onTab={showTab} onOpenRun={onView}>
 	<ImagesScreen {api} {recipes} {dataset} bind:items bind:opened hidden={tab !== DATASET} {thumbnails} modelStyle={training.captionStyle} family={training.family} onDataset={changed} {bar} />
-	<TrainingScreen {api} {admin} byFace={recipeOf(recipes, dataset.recipe)?.likeness === 'face'} {training} bind:items hidden={!settings} {thumbnails} liveRuns={live.shown} onOpenRun={onView} onOpenItem={openItem} {bar} />
+	<TrainingScreen {api} {admin} recipe={recipeOf(recipes, dataset.recipe)} {training} bind:items hidden={!settings} {thumbnails} liveRuns={live.shown} onOpenRun={onView} onOpenItem={openItem} {bar} />
 	{#if view.screen === RUN}
 		{#key view.runId}
 			<RunScreen

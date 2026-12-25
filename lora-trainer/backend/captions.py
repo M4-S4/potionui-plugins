@@ -89,15 +89,15 @@ def _encoded(image, side):
     return buffer.getvalue()
 
 
-def _reduce(path):
-    with Image.open(path) as source:
-        image = ImageOps.exif_transpose(source).convert("RGB")
-    side = max(image.size)
+def reduce(source, target, side=None):
+    with Image.open(source) as opened:
+        image = ImageOps.exif_transpose(opened).convert("RGB")
+    side = side or max(image.size)
     data = _encoded(image, side)
     while len(data) > MAX_IMAGE_BYTES:
         side = int(side * SIDE_STEP)
         data = _encoded(image, side)
-    path.write_bytes(data)
+    target.write_bytes(data)
 
 
 def _local(user, ref, storage):
@@ -118,7 +118,7 @@ def _copy(user, ref):
     try:
         media.copy_media_file(user, ref, path)
         if path.stat().st_size > MAX_IMAGE_BYTES:
-            _reduce(path)
+            reduce(path, path)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -152,6 +152,10 @@ def _texts(dataset, reply, style):
     return list(dict.fromkeys(text for text in chunks if text))[:MAX_CAPTIONS]
 
 
+def instruction(dataset, style):
+    return getattr(RECIPES[dataset["recipe"]], INSTRUCTIONS[style]).replace("{class_word}", dataset["class_word"])
+
+
 async def caption_item(user, dataset, item, style=dataset_items.PROSE):
     from src.plugin_api import prompts
 
@@ -159,7 +163,7 @@ async def caption_item(user, dataset, item, style=dataset_items.PROSE):
     path, temporary = await asyncio.to_thread(_image, user, json.loads(item["media_ref"]), storage)
     try:
         media = [{"value": path.relative_to(storage).as_posix(), "media_type": dataset_items.IMAGE}]
-        reply = await prompts.write_prompt_for_preset(user.id, getattr(RECIPES[dataset["recipe"]], INSTRUCTIONS[style]), media=media)
+        reply = await prompts.write_prompt_for_preset(user.id, instruction(dataset, style), media=media)
     finally:
         if temporary:
             path.unlink(missing_ok=True)

@@ -1,9 +1,8 @@
-import json
 import threading
 
-from . import LOGGER, cutouts, gpu_guard, identity, monitor, paths, runs
+from . import LOGGER, cutouts, gpu_guard, identity, monitor, runs, sample_notes
 from .engine_modules import checkpoint, protocol, run_files
-from .recipes import CUTOUT
+from .recipes import CUTOUT, JUDGE
 
 CPU = "cpu"
 DRAWN = (protocol.PHASE, protocol.FINISHED)
@@ -22,25 +21,15 @@ def rounds(run):
     return {step: [found[step][label] for label in range(count)] for step in sorted(found) if len(found[step]) == count}
 
 
-def _path(run_id):
-    return paths.run_folder(run_id) / identity.CURVE_FILE
-
-
 def curve(run_id):
-    path = _path(run_id)
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
-
-
-def _write(run_id, points):
-    path = _path(run_id)
-    staged = path.with_suffix(".tmp")
-    staged.write_text(json.dumps(points), encoding="utf-8")
-    staged.replace(path)
+    return sample_notes.read(run_id, identity.CURVE_FILE, list)
 
 
 def available(run):
     from src.plugin_api import media
 
+    if identity.basis(run) == JUDGE:
+        return False
     here = all(model["available"] and model.get("device", CPU) == CPU for model in identity.models(run, media))
     return here and (identity.basis(run) != CUTOUT or cutouts.fits_in_memory())
 
@@ -64,7 +53,7 @@ def update(run_id):
             for step, files in missing.items():
                 scores = [identity.likeness_to(vector, reference) for vector in vectors(files)]
                 known.append({"step": step, "score": identity.mean(scores), "margin": identity.margin(scores)})
-        _write(run_id, sorted(known, key=lambda point: point["step"]))
+        sample_notes.write(run_id, identity.CURVE_FILE, sorted(known, key=lambda point: point["step"]))
         return True
 
 

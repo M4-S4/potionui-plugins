@@ -10,5 +10,8 @@ export const RECIPES = [
 	{ id: 'character', label: 'Character', ...PERSON },
 	{ id: 'style', label: 'Style', ...RIGHTS },
 	{ id: 'object', label: 'Object', ...RIGHTS },
-	{ id: 'creature', label: 'Animal', ...RIGHTS }
+	{ id: 'creature', label: 'Animal', ...RIGHTS },
+	{ id: 'clothing', label: 'Clothing', ...RIGHTS },
+	{ id: 'place', label: 'Place', ...RIGHTS },
+	{ id: 'pose', label: 'Pose', ...RIGHTS }
 ];

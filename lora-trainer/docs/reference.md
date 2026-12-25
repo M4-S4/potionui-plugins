@@ -48,7 +48,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not tr
 | Field | Rule |
 |---|---|
 | Name | 1 to 80 characters, unique among your datasets. |
-| Type | Character (a person), Style, Object or Animal (one animal, or one invented creature). The type sets the instruction given to the language model that writes the captions, the sample prompts, the number of steps and how the likeness is scored. It can be changed later; when the new one needs another consent, the page asks for it, and the captions already written are marked, see [Captions](#captions). |
+| Type | Character (a person), Style, Object, Animal (one animal, or one invented creature), Clothing (one outfit or one accessory), Place (one room, street or landscape) or Pose (one pose, gesture or action). The type sets the instruction given to the language model that writes the captions, the sample prompts, the number of steps and how the likeness is scored. It can be changed later; when the new one needs another consent, the page asks for it, and the captions already written are marked, see [Captions](#captions). |
 | Trigger word | 2 to 32 letters, digits, underscores or hyphens: the made-up word that calls the subject in a prompt. |
 | Class word | One line of 1 to 40 characters that says what the subject is, such as `woman`, `chair`, `cat` or `dragon`. |
 | Consent | A box to tick. Character: the person shown in the images agreed to have a LoRA trained on their likeness. The other types: you may use the images to train a LoRA on them. The page does not create a dataset without it. |
@@ -59,7 +59,7 @@ An image can be excluded from the next runs without being removed from the datas
 
 ### Captions
 
-**Write captions automatically** sends each image without a caption to a language model with vision that PotionUI lends you: your default model, or one an admin assigned to you. The model is asked for three captions of the image that describe what changes from one image to the next, never what the LoRA must learn, and without a name or a trigger word. For a Character, that is the pose, the framing, the clothing, the setting and the light, never the face nor any permanent feature; for an Animal, its position, the framing, the setting and the light, never its coat, its colors, its markings or its breed. The first becomes the caption, the others its variants. **Cancel captioning** stops the job, and **Resume captioning** goes on with the images still without a caption.
+**Write captions automatically** sends each image without a caption to a language model with vision that PotionUI lends you: your default model, or one an admin assigned to you. The model is asked for three captions of the image that describe what changes from one image to the next, never what the LoRA must learn, and without a name or a trigger word. For a Character, that is the pose, the framing, the clothing, the setting and the light, never the face nor any permanent feature; for an Animal, its position, the framing, the setting and the light, never its coat, its colors, its markings or its breed; for Clothing, the person who wears it, the rest of the outfit, the setting and the light, never its cut, its colors, its fabric, its pattern, its logo or its brand; for a Place, the viewpoint, the hour, the weather, the light and who is passing, never the architecture, the furniture, the materials or the colors; for a Pose, the person, the clothes, the setting, the camera angle and the light, never the position of the body nor the action. The first becomes the caption, the others its variants. **Cancel captioning** stops the job, and **Resume captioning** goes on with the images still without a caption.
 
 Training puts the trigger word and the class word at the start of every caption by itself. At each step it picks one of the captions of the image at random, when the image has variants.
 
@@ -85,9 +85,11 @@ The Check runs when you click **Launch**, or **Only check** to look without star
 | Captions that repeat each other | Warning | Half of the pairs of captions of the dataset share 50 % or more of their words. Looked for from 10 captions on. |
 | No face | Warning | Character only. No face was found on the image. Needs a face detector among the models of the server, else a warning says faces were not looked for. |
 | Several faces | Warning | Character only. More than one face was found on the image, people in the background included. Faces are looked for on a copy of the image reduced to 640 pixels on its long side, so a very small face in the background can be missed. A face the detector is less sure of, turned down for example, counts only when it is the only one of the image. |
-| Small subject | Warning | Object and Animal only. The subject fills less than 5 % of the image, once cut out of its background. A larger thing beside a small subject can be taken for it, and the warning then does not come. |
-| No subject | Warning | Object and Animal only. Nothing stands out from the background of the image. |
-| Subjects not looked at | Warning | Object and Animal only. The server has no background removal model, see [The background removal model](#the-background-removal-model). |
+| Small subject | Warning | Object, Animal and Clothing only. The subject fills less than 5 % of the image, once cut out of its background. A larger thing beside a small subject can be taken for it, and the warning then does not come. |
+| No subject | Warning | Object, Animal and Clothing only. Nothing stands out from the background of the image. |
+| Subjects not looked at | Warning | Object, Animal and Clothing only. The server has no background removal model, see [The background removal model](#the-background-removal-model). |
+| Same person | Warning | Clothing and Pose only. The largest faces of more than half of the images look like one person: a cosine of 0.4 or more between their face vectors. Needs the face models of the server, else a warning says people were not compared. |
+| Images that look alike | Warning | Pose only. Half of the pairs of images are 85 % alike or more as a whole, so the LoRA may learn their setting or framing with the pose. |
 | Captions of another type | Warning | Captions were written before the type of the dataset changed, and neither written again nor kept. |
 | Unreadable image | Blocking | The image is missing or cannot be read. |
 | Base model refused | Blocking | The chosen base model cannot be trained on, such as the distilled FLUX.2 Klein, or MiniMax H3-Image without its training LoRA. |
@@ -134,6 +136,8 @@ When you change an option, no preset is marked any more, except for the seed, th
   | Style on SDXL | 900 | 20 images | 0.0001 |
   | Object | 1200 | 15 images | 0.0001 |
   | Animal | same as Character | 17 images | same as Character |
+  | Clothing, Pose | same as Object | 15 images | same as Object |
+  | Place | same as Style | 20 images | same as Style |
   | Style on Anima | 2100 | 20 images | 0.00002 |
   | Object on Anima | 2100 | 15 images | 0.00002 |
 
@@ -200,7 +204,7 @@ The run works on its own copy of the LoRA, so the first run can be cleaned up af
 | Steps | from the recipe, the model and the number of images, see [What the presets adapt to](#what-the-presets-adapt-to) | 1 to 20 000 |
 | Rank | 16 | 1 to 128 |
 | Alpha | the same as the rank | above 0, at most 128 |
-| Learning rate | 0.0001 (0.00002 with Style and Object on Anima) | 0.000001 to 0.01 |
+| Learning rate | 0.0001 (0.00002 on Anima with every type but Character and Animal) | 0.000001 to 0.01 |
 | Scheduler | constant | constant, constant with warmup, cosine |
 | Warmup steps | 0 | 0 to Steps |
 | Resolution | 1024 | 512, 768 or 1024 pixels of side, as an area: images keep their shape |
@@ -282,6 +286,7 @@ These options are off by default. Anchor weight and Preservation weight have bee
 | Anchor weight | 0 | 0 to 1000 | Adds to each step the weighted squared size of every change the LoRA makes to the model, to keep the changes small. Meant to make the person appear less in images without the trigger word. The Run events carry the size of the LoRA at each step. |
 | Rank at high noise | 0 | 0 to Rank | On each step, keeps only this many ranks of every LoRA when the noise is full and every rank when there is no noise, in between in proportion. The samples and the exported LoRA use every rank. |
 | Weight outside the face | 1 | 0 to 1 | Character only. The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
+| Weight on the face | 1 | 0 to 1 | Clothing and Pose only. The loss inside the box of the largest face found on each image takes this weight; outside the box it stays 1. Meant to make the LoRA learn less of the people. |
 | Preservation weight | 0 | 0 to 1000 | After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
 | Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
 | Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
@@ -322,7 +327,7 @@ The screen of a run shows its stages with their progress and the time left, the 
 
 The portrait shows the newest sample of a prompt, faded into from the one before, with a thumbnail for each step drawn and for those to come. Clicking a thumbnail shows that step, and **Replay** plays them in order. It only shows samples the run draws anyway, and it stops moving while the page is hidden.
 
-**Likeness** follows the score of the samples, computed after each round on the processor of the server, like the one of the result but on the samples of the run only. Where the models that compute it are missing or set to run on the graphics card, nothing is computed during the training and the curve stays empty; the scores then come with the result. For an Object or an Animal, cutting the subjects out takes about 18 seconds an image on a processor with 4 cores and 4 GB of memory, so it is done during the training only when 8 GB of the memory of the server are free.
+**Likeness** follows the score of the samples, computed after each round on the processor of the server, like the one of the result but on the samples of the run only. Where the models that compute it are missing or set to run on the graphics card, nothing is computed during the training and the curve stays empty; the scores then come with the result. A Pose is not scored during the training. For an Object, an Animal or a piece of clothing, cutting the subjects out takes about 18 seconds an image on a processor with 4 cores and 4 GB of memory, so it is done during the training only when 8 GB of the memory of the server are free.
 
 **Images learned** lights the image of the last step done and counts how many times each one was learned.
 
@@ -330,13 +335,21 @@ The portrait shows the newest sample of a prompt, faded into from the one before
 
 ## The result
 
-When training ends, the Results tab lists one row per checkpoint with all its samples, and names the model the run was trained on, with the size of its file. The bar at the bottom names the picked checkpoint and holds the name of the file, **Export**, **Test** and **Clean up**. Above the rows, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style run, it compares each whole sample image to the images of the dataset with the image embedder of the server; for an Object or Animal run, it does so with the subject alone, cut out of its background and put on plain gray, so that a copied setting does not raise the score. Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
+When training ends, the Results tab lists one row per checkpoint with all its samples, and names the model the run was trained on, with the size of its file. The bar at the bottom names the picked checkpoint and holds the name of the file, **Export**, **Test** and **Clean up**. Above the rows, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style or Place run, it compares each whole sample image to the images of the dataset with the image embedder of the server; for an Object, Animal or Clothing run, it does so with the subject alone, cut out of its background and put on plain gray, so that a copied setting does not raise the score; for a Pose run, a language model gives it, see [The score of a pose](#the-score-of-a-pose). Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
+
+### The people of the dataset
+
+A LoRA of a piece of clothing or of a pose can learn the people of its images too. For these two types, each row of the Results tab shows **People**: for each sample, the likeness of its largest face to the closest face of the dataset, then the mean over the samples that show a face. 1 would be the same face; two strangers are near 0. Compare it with the value before training, taken from the samples drawn at step 0: the closer to it, the better. A value well above it means that the LoRA draws the people of the dataset. Then add images of other people, or lower **Weight on the face**, see [Quality, experimental](#quality-experimental). The measure needs the face models of the server, and does not change the score.
+
+### The score of a pose
+
+No model of the server compares two poses, so the language model that writes the captions gives a provisional score. For each sample, it is shown up to three images of the dataset and the sample, and is asked if the last one shows the same pose or action, yes or no. The score is the share of yes, and its margin is wide with few samples: **Refine** narrows it. The model can be wrong, above all on hands and on left and right, so look at the samples before you choose. The answers are kept, so each sample is asked about once. If the model stops, the answers already given stay, and opening the result again goes on. Without a language model that sees images, there is no score and the Results tab says so.
 
 ### The background removal model
 
-The score of an Object or Animal run and the check of the size of the subject need a background removal model, BiRefNet, in the `detection_segm` folder of the models of the server. The Remove background tool of PotionUI uses the same file and offers to download it. LoRA Trainer never downloads it.
+The score of an Object, Animal or Clothing run and the check of the size of the subject need a background removal model, BiRefNet, in the `detection_segm` folder of the models of the server. The Remove background tool of PotionUI uses the same file and offers to download it. LoRA Trainer never downloads it.
 
-The model keeps what stands out most in the image. On 65 public photos with one animal each, it kept the animal on 26 of the 27 where the animal filled more than 15 % of the frame. Where the animal filled less than 5 %, it took a larger thing beside it, such as a car or a sofa, on 10 photos of 17; the other 7 got the warning about a small subject. So crop the images around the subject.
+The model keeps what stands out most in the image. On 65 public photos with one animal each, it kept the animal on 26 of the 27 where the animal filled more than 15 % of the frame. Where the animal filled less than 5 %, it took a larger thing beside it, such as a car or a sofa, on 10 photos of 17; the other 7 got the warning about a small subject. So crop the images around the subject. For Clothing, the model keeps the person with the garment: the score then says how close the dressed person looks, not the garment alone.
 
 Without it, the Check says that subjects were not looked at, and the score compares whole images, which the Results tab says beside the score. A run keeps the way its first score was made, so its scores stay comparable: the runs already scored before this version stay on whole images, and a run scored on subjects cut out waits for the model if the file is removed. The subjects cut out are kept, so each image is computed once. The graphics card does the work when it is free, the processor otherwise: the first Check of 15 images then takes about 5 minutes on 4 cores.
 
@@ -415,7 +428,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
 
 ## Limits
 
-- The Style, Object and Animal types have not been measured on a real run yet: Style and Object follow common practice, Animal takes the settings of Character. The score of a Style says how close a sample looks to the dataset, content included. The score of an Object or an Animal says how close the subject looks, and was not checked against the eye yet: it can miss a small detail, such as a marking or a logo.
+- The Style, Object, Animal, Clothing, Place and Pose types have not been measured on a real run yet: Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. The thresholds of the Same person and Images that look alike warnings were not checked on real datasets. The score of a Style or a Place says how close a sample looks to the dataset, content included. The score of an Object or an Animal says how close the subject looks, and was not checked against the eye yet: it can miss a small detail, such as a marking or a logo.
 - Two model families were measured on whole runs: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
 - Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, and its likeness was not judged. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
 

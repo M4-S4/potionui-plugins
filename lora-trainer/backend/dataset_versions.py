@@ -13,7 +13,7 @@ from src.plugin_api import generate_ulid
 
 from . import database, dataset_items, datasets, faces, paths
 from .errors import Invalid
-from .recipes import FACE as FACE_LIKENESS, RECIPES
+from .recipes import RECIPES
 
 SCHEMA = 1
 CAPTIONS_FILE = "captions.json"
@@ -172,7 +172,7 @@ def freeze(user, dataset_id, style=dataset_items.PROSE):
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=target.parent))
     try:
         entries = [{**entry, "caption": dataset_items.caption_for(entry["item"], style)} for entry in _copy(user, items, staging)]
-        if RECIPES[dataset["recipe"]].likeness == FACE_LIKENESS:
+        if RECIPES[dataset["recipe"]].needs_faces:
             _find_faces(entries, staging, RECIPES[dataset["recipe"]])
         fingerprint = _fingerprint(dataset, entries, style)
         same = _same(dataset_id, fingerprint)
@@ -209,6 +209,10 @@ def folder(version_id):
 
 def manifest(version_id):
     return json.loads((folder(version_id) / MANIFEST_FILE).read_text(encoding="utf-8"))
+
+
+def images(version_id):
+    return [folder(version_id) / item["file"] for item in manifest(version_id)["items"]]
 
 
 def get(user, version_id):

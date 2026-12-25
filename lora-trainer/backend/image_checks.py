@@ -6,12 +6,13 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from . import cutouts, engine_modules
+from . import cutouts, engine_modules, people
 from .preflight import BLOCKING, WARNING, Finding
 from .recipes import CUTOUT, FACE, Recipe
 
 SHARPNESS_AREA = 512 * 512
 LOW_AREA_SHARE = Fraction(9, 10)
+PEOPLE_COMPARED = 3
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,25 @@ def _picture_findings(image, picture, recipe, buckets):
     return findings
 
 
-def _duplicate_findings(readable, recipe, embed_images):
+def _cosine(left, right):
+    return sum(one * other for one, other in zip(left, right))
+
+
+def _alike_findings(vectors, recipe):
+    if recipe.alike_cosine is None or len(vectors) < recipe.min_images:
+        return []
+    median = statistics.median(_cosine(vectors[one], vectors[other]) for other in range(len(vectors)) for one in range(other))
+    if median < recipe.alike_cosine:
+        return []
+    return [Finding(
+        "images_alike", WARNING,
+        "The images of this dataset look alike as a whole, so the LoRA may learn their setting, clothes or framing too. "
+        "Add images with other people, places and camera angles.",
+        detail={"cosine": median, "threshold": recipe.alike_cosine},
+    )]
+
+
+def _look_findings(readable, recipe, embed_images):
     try:
         vectors = embed_images([image.path for image in readable])
     except FileNotFoundError:
@@ -125,10 +144,14 @@ def _duplicate_findings(readable, recipe, embed_images):
             "image_embedder_missing", WARNING,
             "Near-duplicate images were not looked for: the image embedder is not on this server.",
         )]
+    return [*_duplicate_findings(readable, vectors, recipe), *_alike_findings(vectors, recipe)]
+
+
+def _duplicate_findings(readable, vectors, recipe):
     findings = []
     for later in range(len(readable)):
         for earlier in range(later):
-            cosine = sum(left * right for left, right in zip(vectors[earlier], vectors[later]))
+            cosine = _cosine(vectors[earlier], vectors[later])
             if cosine >= recipe.duplicate_cosine:
                 findings.append(Finding(
                     "near_duplicates", WARNING,
@@ -190,6 +213,24 @@ def _face_findings(readable, recipe, detect_faces):
     return findings
 
 
+def _people_findings(readable, recipe, face_vectors):
+    try:
+        found = [vector for vector in face_vectors([image.path for image in readable]) if vector]
+    except FileNotFoundError:
+        return [Finding(
+            "people_not_compared", WARNING,
+            "The people on the images were not compared: the face models are not on this server.",
+        )]
+    same = max((sum(_cosine(one, other) >= recipe.same_face for other in found) for one in found), default=0)
+    if same < PEOPLE_COMPARED or 2 * same <= len(readable):
+        return []
+    return [Finding(
+        "same_person", WARNING,
+        f"The same person seems to be on {same} of the {len(readable)} images, so the LoRA may learn that person too. Add images of other people.",
+        detail={"count": same, "images": len(readable)},
+    )]
+
+
 def _subject_findings(readable, recipe, subject_shares):
     try:
         shares = subject_shares([image.path for image in readable])
@@ -223,6 +264,7 @@ def check_images(
     detect_faces: Callable,
     compare_captions: bool = True,
     subject_shares: Callable = cutouts.shares,
+    face_vectors: Callable = people.vectors,
 ) -> List[Finding]:
     findings = _count_findings(len(images), recipe)
     readable = []
@@ -241,9 +283,11 @@ def check_images(
     if compare_captions:
         findings.extend(_similarity_findings(images, recipe))
     if readable:
-        findings.extend(_duplicate_findings(readable, recipe, embed_images))
+        findings.extend(_look_findings(readable, recipe, embed_images))
         if recipe.likeness == FACE:
             findings.extend(_face_findings(readable, recipe, detect_faces))
         if recipe.likeness == CUTOUT:
             findings.extend(_subject_findings(readable, recipe, subject_shares))
+        if recipe.shows_people:
+            findings.extend(_people_findings(readable, recipe, face_vectors))
     return findings

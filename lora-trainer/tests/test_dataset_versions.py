@@ -417,3 +417,14 @@ def test_a_dataset_whose_recipe_is_not_about_a_face_is_frozen_without_looking_fo
     assert calls == []
     assert all("face" not in entry for entry in read_json(version, "captions.json")["items"])
     assert read_json(version, "manifest.json")["recipe"] == recipe
+
+
+@pytest.mark.parametrize("recipe", ["clothing", "pose"])
+def test_the_faces_of_a_type_that_shows_people_are_frozen_for_the_weight_on_the_face(trainers, library, monkeypatch, recipe):
+    worn = datasets.create(make_user(OWNER), f"Set {recipe}", recipe, "zxq", "jacket")
+    fill(worn, library, ("a.png", "PNG", (255, 0, 0)), ("b.png", "PNG", GREEN))
+    detector(monkeypatch, {0: [face(1, 1, 2, 2)]})
+
+    entries = read_json(freeze(worn), "captions.json")["items"]
+
+    assert ["face" in entry for entry in entries] == [True, False]

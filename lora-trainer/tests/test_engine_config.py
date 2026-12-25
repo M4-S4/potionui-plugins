@@ -120,7 +120,7 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.lora.anchor_weight == 0.0
     assert config.lora.rank_by_sigma is None
     assert (config.lora.kind, config.lora.factor) == ("lora", -1)
-    assert config.training.loss_mask == 1.0
+    assert (config.training.loss_mask, config.training.face_loss) == (1.0, 1.0)
     assert config.buckets.extra_areas == ()
     assert config.training.preservation == 0.0
     assert config.training.training_lora is None
@@ -135,7 +135,7 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
-        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("training.face_loss", 0.2), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
         ("training.preservation_area", 262144), ("lora.kind", "lokr"), ("lora.factor", 16),
         ("training.training_lora", {"model_id": "m8", "sha256": "b" * 64, "strength": 1.0, "path": "/models/adapter.safetensors"}),
     )
@@ -145,7 +145,7 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
     assert config.training.preservation == 1.0
     assert config.training.preservation_every == 6
     assert config.buckets.extra_areas == (589824,)
-    assert config.training.loss_mask == 0.0
+    assert (config.training.loss_mask, config.training.face_loss) == (0.0, 0.2)
     assert config.lora.rank_by_sigma == 4
     assert config.lora.anchor_weight == 2.0
     assert config.samples.speed_lora == LoraFile(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
@@ -257,6 +257,7 @@ REFUSALS = [
     pytest.param((("lora.anchor_weight", True),), "lora.anchor_weight", id="bool_anchor_weight"),
     pytest.param((("lora.rank_by_sigma", 0),), "lora.rank_by_sigma", id="zero_rank_floor"),
     pytest.param((("training.loss_mask", 1.5),), "training.loss_mask", id="loss_mask_above_one"),
+    pytest.param((("training.face_loss", 1.5),), "training.face_loss", id="face_loss_above_one"),
     pytest.param((("buckets.extra_areas", [0]),), "buckets.extra_areas", id="zero_extra_area"),
     pytest.param((("training.preservation", -1),), "training.preservation", id="negative_preservation"),
     pytest.param((("training.preservation_every", 0),), "training.preservation_every", id="zero_preservation_interval"),

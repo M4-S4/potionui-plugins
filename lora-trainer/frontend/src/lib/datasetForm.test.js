@@ -46,7 +46,7 @@ test('the class word is one line of 1 to 40 characters once trimmed', () => {
 });
 
 test('an unknown recipe and an unconfirmed consent are refused', () => {
-	assert.deepEqual(formErrors({ ...valid(), recipe: 'landscape' }, RECIPES), { recipe: 'The recipe must be one of character, style, object, creature' });
+	assert.deepEqual(formErrors({ ...valid(), recipe: 'landscape' }, RECIPES), { recipe: 'The recipe must be one of character, style, object, creature, clothing, place, pose' });
 	assert.deepEqual(formErrors({ ...valid(), consent: false }, RECIPES), { consent: CHARACTER.consent_missing });
 	assert.deepEqual(formErrors({ ...valid(), consent: 'yes' }, RECIPES), { consent: CHARACTER.consent_missing });
 });

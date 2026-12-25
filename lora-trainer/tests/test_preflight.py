@@ -7,7 +7,7 @@ import pytest
 from PIL import Image, ImageFilter
 
 from backend import compat, image_checks, preflight
-from backend.recipes import CHARACTER, CREATURE, OBJECT, STYLE
+from backend.recipes import CHARACTER, CLOTHING, CREATURE, OBJECT, PLACE, POSE, STYLE
 from engine.config import Buckets
 
 SIDE = 512
@@ -559,6 +559,45 @@ def test_an_image_that_shows_several_faces_gives_a_warning_with_their_number(dat
     assert "3 faces" in finding.message
     assert "no_face" not in codes(findings)
     assert preflight.summarize(findings).can_launch
+
+
+def people_findings(images, recipe, face_vectors, embed_images=distinct_vectors):
+    findings = image_checks.check_images(
+        images, recipe, TRIGGER, BUCKETS, embed_images, one_face_each, subject_shares=all_large, face_vectors=face_vectors,
+    )
+    return [finding for finding in findings if finding.code in {"same_person", "people_not_compared", "images_alike"}]
+
+
+@pytest.mark.parametrize("recipe", [CLOTHING, POSE])
+@pytest.mark.parametrize("same, found", [(6, []), (7, [("same_person", {"count": 7, "images": 12})])])
+def test_one_person_on_more_than_half_of_the_images_gives_a_warning(dataset, recipe, same, found):
+    findings = people_findings(dataset(12), recipe, lambda paths: [[1.0, *[0.0] * 12] if row < same else vector for row, vector in enumerate([0.0, *entry] for entry in distinct_vectors(paths))])
+
+    assert [(finding.code, finding.detail) for finding in findings] == found
+    assert all(finding.severity == preflight.WARNING for finding in findings)
+
+
+def test_images_without_a_face_are_not_counted_as_one_person(dataset):
+    assert people_findings(dataset(12), CLOTHING, lambda paths: [None] * len(paths)) == []
+
+
+def test_missing_face_models_are_said_for_a_type_that_shows_people_only(dataset):
+    def missing(paths):
+        raise FileNotFoundError
+
+    assert [codes(people_findings(dataset(12), recipe, missing)) for recipe in (CLOTHING, POSE, PLACE, OBJECT)] == [["people_not_compared"]] * 2 + [[]] * 2
+
+
+@pytest.mark.parametrize("recipe, expected", [(POSE, ["images_alike"]), (CLOTHING, [])])
+def test_images_that_look_alike_as_a_whole_give_one_warning_for_a_pose(dataset, recipe, expected):
+    limit = POSE.alike_cosine
+    close = [(limit + 0.02) ** 0.5, (1 - limit - 0.02) ** 0.5]
+
+    def embed(paths):
+        return [[close[0], *(close[1] * value for value in vector)] for vector in distinct_vectors(paths)]
+
+    assert codes(people_findings(dataset(12), recipe, lambda paths: [None] * len(paths), embed)) == expected
+    assert codes(people_findings(dataset(12), recipe, lambda paths: [None] * len(paths))) == []
 
 
 def subject_findings(images, recipe, subject_shares):

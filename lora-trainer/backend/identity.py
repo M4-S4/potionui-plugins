@@ -3,7 +3,7 @@ import statistics
 
 from . import checkpoints, cutouts, dataset_versions, faces, paths, runs
 from .engine_modules import run_files
-from .recipes import CUTOUT, FACE, IMAGE, RECIPES
+from .recipes import CUTOUT, FACE, IMAGE, JUDGE, RECIPES
 
 SCORE = "score"
 CURVE_FILE = "likeness.json"
@@ -11,6 +11,7 @@ BASIS_FILE = "likeness-basis.txt"
 PRIOR_SPREAD = 0.044
 MEASURED_SPREAD_FROM = 5
 CONFIDENCE = 1.96
+ADDED_ANSWERS = 4
 FACE_MODELS = ("face_detector", "face_embedder")
 IMAGE_MODELS = ("image_embedder",)
 
@@ -56,10 +57,7 @@ def recipe_of(run):
 
 
 def reference_of(run, vectors):
-    version_id = run["dataset_version_id"]
-    folder = dataset_versions.folder(version_id)
-    images = [folder / item["file"] for item in dataset_versions.manifest(version_id)["items"]]
-    found = [vector for vector in vectors(images) if vector]
+    found = [vector for vector in vectors(dataset_versions.images(run["dataset_version_id"])) if vector]
     if not found:
         return None
     return _unit([sum(column) / len(found) for column in zip(*found)])
@@ -132,6 +130,19 @@ def margin(scores):
         return None
     spread = statistics.stdev(found) if len(found) >= MEASURED_SPREAD_FROM else PRIOR_SPREAD
     return CONFIDENCE * spread / math.sqrt(len(found))
+
+
+def share_margin(scores):
+    found = [score for score in scores if isinstance(score, (int, float))]
+    if not found:
+        return None
+    answers = len(found) + ADDED_ANSWERS
+    share = (sum(found) + ADDED_ANSWERS / 2) / answers
+    return CONFIDENCE * math.sqrt(share * (1 - share) / answers)
+
+
+def margin_of(run):
+    return share_margin if recipe_of(run).likeness == JUDGE else margin
 
 
 def scored_samples(run, row):

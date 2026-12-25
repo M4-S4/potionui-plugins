@@ -64,4 +64,5 @@ test('the note under the curve says what is compared, or why there is no curve',
 	assert.match(likenessNote(none, true), /after the first samples/);
 	assert.match(likenessNote({ ...none, scored: false }, true), /cannot do it/);
 	assert.match(likenessNote(none, false), /not followed/);
+	assert.match(likenessNote({ ...none, scored: false, likeness: 'judge' }, true), /Results page/);
 });

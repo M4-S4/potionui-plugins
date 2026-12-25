@@ -88,6 +88,7 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
         "anchor_weight": 0.0,
         "rank_floor": 0,
         "face_weight": 1.0,
+        "weight_on_face": 1.0,
         "preservation": 0.0,
         "preservation_every": 1,
         "extra_resolutions": [768],
@@ -164,7 +165,7 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("upscale", True), ("upscale", False),
     ("sample_quality", "faithful"), ("sample_quality", "fast"),
     ("anchor_weight", 0.0), ("anchor_weight", 1000.0), ("rank_floor", 0), ("rank_floor", 16),
-    ("face_weight", 0.0), ("face_weight", 1.0), ("preservation", 0.0), ("preservation", 1000.0),
+    ("face_weight", 0.0), ("face_weight", 1.0), ("weight_on_face", 0.0), ("weight_on_face", 1.0), ("preservation", 0.0), ("preservation", 1000.0),
     ("preservation_every", 1), ("preservation_every", 100),
     ("extra_resolutions", []), ("extra_resolutions", [768, 512]), ("caption_dropout", 0.0), ("caption_dropout", 0.5), ("lora_kind", "lora"), ("lora_kind", "lokr"),
 ])
@@ -194,7 +195,7 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("sample_quality", ["fast"]),
     ("learning_rates", 1e-4),
     ("anchor_weight", -0.1), ("anchor_weight", 1000.5), ("anchor_weight", True), ("rank_floor", -1), ("rank_floor", 17),
-    ("rank_floor", 1.0), ("face_weight", 1.1), ("face_weight", -0.1), ("preservation", -1), ("preservation", "1"),
+    ("rank_floor", 1.0), ("face_weight", 1.1), ("face_weight", -0.1), ("weight_on_face", 1.1), ("weight_on_face", -0.1), ("preservation", -1), ("preservation", "1"),
     ("preservation_every", 0), ("preservation_every", 101), ("preservation_every", 2.0), ("preservation_every", True),
     ("extra_resolutions", [1024]), ("extra_resolutions", [640]), ("extra_resolutions", [768, 768]), ("extra_resolutions", 768),
     ("extra_resolutions", [768.0]), ("caption_dropout", -0.1), ("caption_dropout", 1), ("caption_dropout", True), ("caption_dropout", "0.05"), ("lora_kind", "LoKr"), ("lora_kind", "loha"), ("lora_kind", None),
@@ -460,16 +461,17 @@ def test_quality_options_left_at_their_defaults_write_nothing_into_the_config():
     config = compose({"extra_resolutions": []})
     assert set(config["lora"]) == {"rank", "alpha", "targets", "compute"}
     assert "extra_areas" not in config["buckets"]
-    assert {"loss_mask", "preservation", "preservation_every"}.isdisjoint(config["training"])
+    assert {"loss_mask", "face_loss", "preservation", "preservation_every"}.isdisjoint(config["training"])
 
 
 def test_quality_options_go_into_the_engine_sections_and_the_engine_reads_them(tmp_path):
-    config = compose({"anchor_weight": 0.5, "rank_floor": 2, "face_weight": 0.25, "preservation": 1.5, "preservation_every": 6, "extra_resolutions": [512, 768], "lora_kind": "lokr"})
+    config = compose({"anchor_weight": 0.5, "rank_floor": 2, "face_weight": 0.25, "weight_on_face": 0.1, "preservation": 1.5, "preservation_every": 6, "extra_resolutions": [512, 768], "lora_kind": "lokr"})
     run = {"id": "01M4NGDDGASNZ1SFY7236C95QW", "config": config}
     document = run_config.document(run, {role: tmp_path / f"{role}.safetensors" for role in FOUND}, tmp_path / "version")
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
     loaded = load_config(tmp_path / "config.yaml")
     assert (loaded.lora.anchor_weight, loaded.lora.rank_by_sigma, loaded.lora.kind) == (0.5, 2, "lokr")
+    assert loaded.training.face_loss == 0.1
     assert (loaded.training.loss_mask, loaded.training.preservation, loaded.training.preservation_every) == (0.25, 1.5, 6)
     assert loaded.buckets.extra_areas == (768 * 768, 512 * 512)
 

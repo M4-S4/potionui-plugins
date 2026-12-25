@@ -6,12 +6,15 @@ SUBJECT = "subject"
 FACE = "face"
 IMAGE = "image"
 CUTOUT = "cutout"
+JUDGE = "judge"
 SMALL_SUBJECT = 0.05
+SAME_FACE = 0.4
+ALIKE = 0.85
 PERSON_CONSENT = "The person shown in the images of this dataset agreed to have a LoRA trained on their likeness."
 PERSON_MISSING = "Confirm that the person in the images agreed to this training"
 RIGHTS_CONSENT = "I may use the images of this dataset to train a LoRA on them."
 RIGHTS_MISSING = "Confirm that you may train on these images"
-SHOWN = ("id", "label", "advice", "captions_describe", "class_hint", "consent", "consent_missing", "likeness")
+SHOWN = ("id", "label", "advice", "captions_describe", "class_hint", "consent", "consent_missing", "likeness", "shows_people")
 
 
 @dataclass(frozen=True)
@@ -54,6 +57,9 @@ class Recipe:
     consent: str = RIGHTS_CONSENT
     consent_missing: str = RIGHTS_MISSING
     min_subject_share: float = 0.0
+    shows_people: bool = False
+    same_face: float = SAME_FACE
+    alike_cosine: float | None = None
     tuned_like: str | None = None
 
     def prompts(self, subject):
@@ -61,6 +67,10 @@ class Recipe:
 
     def shown(self):
         return {name: getattr(self, name) for name in SHOWN}
+
+    @property
+    def needs_faces(self):
+        return self.likeness == FACE or self.shows_people
 
     def settings_of(self, adapter):
         settings = adapter.recipe_settings
@@ -240,4 +250,108 @@ CREATURE = replace(
     min_subject_share=SMALL_SUBJECT,
     tuned_like=CHARACTER.id,
 )
-RECIPES = {recipe.id: recipe for recipe in (CHARACTER, STYLE, OBJECT, CREATURE)}
+CLOTHING = replace(
+    OBJECT,
+    id="clothing",
+    label="Clothing",
+    advice="Learns one outfit or one accessory. Add 15 images or more of that same one, worn by several people, with varied positions, places and light.",
+    captions_describe="the person who wears it, their position, the rest of the outfit, the setting and the light",
+    class_hint="What the clothing is, such as dress, jacket or sneakers.",
+    caption_instruction=(
+        "Write three different captions for this photo, to train an image model on one piece of clothing or accessory in it, the {class_word}. "
+        "Each caption is one or two plain sentences that describe the person who wears it, with their hair and their look, their position, the rest of the outfit, the setting and the light, "
+        "in other words than the other captions. "
+        "Do not describe the cut, the colors, the fabric, the pattern or the logo of the {class_word}, do not name its brand, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on one piece of clothing or accessory in it, the {class_word}. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with the number of characters, such as 1girl, 1boy or no humans, "
+        "then tag the hair, the eyes and the look of the person who wears it, the pose, the rest of the outfit, the framing, the setting and the light. "
+        "Do not tag the {class_word}, its cut, its colors, its fabric, its pattern or its logo, do not name its brand, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on one piece of clothing or accessory in it, the {class_word}. " + JSON_SHAPE
+        + "Describe the person who wears it and the rest of the outfit. "
+        "Do not describe the cut, the colors, the fabric, the pattern or the logo of the {class_word} in any value, do not name its brand, and do not add a trigger word."
+    ),
+    sample_prompts=(
+        "{subject} worn by a woman with short red hair, full-body shot, walking down a city street in daylight",
+        "{subject} alone on a mannequin in a shop window, evening light",
+    ),
+    shows_people=True,
+    tuned_like=OBJECT.id,
+)
+PLACE = replace(
+    STYLE,
+    id="place",
+    label="Place",
+    advice="Learns one room, street or landscape. Add 20 images or more of that same place, from varied viewpoints, at varied hours and with few people.",
+    captions_describe="the viewpoint, framing, hour, weather, light, and the people and things that move",
+    class_hint="What the place is, such as kitchen, street or forest.",
+    caption_instruction=(
+        "Write three different captions for this image, to train an image model on the place it shows. "
+        "Each caption is one or two plain sentences that describe the viewpoint, the framing, the hour, the weather, the light, and the people and things that are only passing, "
+        "in other words than the other captions. "
+        "Do not describe the architecture, the furniture, the materials or the colors of the place, do not name it, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on the place it shows. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with no humans, or with the number of people when there are some, such as 1girl or 1boy, "
+        "then tag the viewpoint, the framing, the hour, the weather, the light, and the people and things that are only passing. "
+        "Do not tag the architecture, the furniture, the materials or the colors of the place, do not name it, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on the place it shows. " + JSON_SHAPE
+        + 'Keep "background" to the hour, the weather and the light. '
+        "Do not describe the architecture, the furniture, the materials or the colors of the place in any value, do not name it, and do not add a trigger word."
+    ),
+    flip=False,
+    sample_prompts=(
+        "{subject}, wide shot at night in the rain, empty",
+        "{subject}, a man reading a book there, morning light",
+    ),
+    tuned_like=STYLE.id,
+)
+POSE = replace(
+    OBJECT,
+    id="pose",
+    label="Pose",
+    advice="Learns one pose, gesture or action. Add 20 images or more of it, each with another person, other clothes and another place.",
+    captions_describe="the person, their clothes, the setting, the camera angle and the light",
+    class_hint="What the pose or action is, such as handshake, jump or yoga pose.",
+    advised_images=20,
+    caption_instruction=(
+        "Write three different captions for this image, to train an image model on the pose or action in it. "
+        "Each caption is one or two plain sentences that describe the person, their hair and their clothes, the setting, the camera angle and the light, "
+        "in other words than the other captions. "
+        "Do not describe the position of the body, the arms, the legs or the hands, the gesture or the action, do not name the person or the pose, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on the pose or action in it. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the hair, the eyes, the clothing, the setting, the camera angle and the light. "
+        "Do not tag the pose, the gesture, the action or the position of the body, the arms, the legs or the hands, do not name the character or the series, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on the pose or action in it. " + JSON_SHAPE
+        + "Do not describe the position of the body, the arms, the legs or the hands, the gesture or the action in any value, do not name the person or the pose, and do not add a trigger word."
+    ),
+    sample_prompts=(
+        "{subject}, an old man in a suit in a library, full-body shot",
+        "{subject}, a young woman in sportswear on a beach, full-body shot",
+    ),
+    likeness=JUDGE,
+    min_subject_share=0.0,
+    shows_people=True,
+    alike_cosine=ALIKE,
+    tuned_like=OBJECT.id,
+)
+RECIPES = {recipe.id: recipe for recipe in (CHARACTER, STYLE, OBJECT, CREATURE, CLOTHING, PLACE, POSE)}

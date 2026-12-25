@@ -160,7 +160,7 @@ def load_pixels(item, flip=False):
     return (raw.reshape(bucket_height, bucket_width, len(RGB)).permute(2, 0, 1).to(torch.float32) / HALF_RANGE - 1.0).contiguous()
 
 
-def face_weights(item, flip, shape, outside):
+def face_weights(item, flip, shape, outside, inside=1.0):
     if item.face is None:
         return None
     bucket_width, bucket_height = item.bucket
@@ -175,8 +175,8 @@ def face_weights(item, flip, shape, outside):
     column_edges = torch.arange(columns + 1, dtype=torch.float64) * bucket_width / columns
     inside_rows = (row_edges[1:] > ys[0]) & (row_edges[:-1] < ys[1])
     inside_columns = (column_edges[1:] > xs[0]) & (column_edges[:-1] < xs[1])
-    inside = inside_rows[:, None] & inside_columns[None, :]
-    return torch.where(inside, 1.0, outside).to(torch.float32)
+    in_the_box = inside_rows[:, None] & inside_columns[None, :]
+    return torch.where(in_the_box, float(inside), float(outside)).to(torch.float32)
 
 
 def epoch_batches(items, batch_size, generator):

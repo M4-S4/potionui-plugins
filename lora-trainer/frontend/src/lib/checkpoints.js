@@ -18,6 +18,11 @@ const NO_FACE_MODELS = 'The server has no face models, so no identity score was 
 const NO_IMAGE_EMBEDDER = 'The server has no image embedder, so no likeness score was computed.';
 const NO_CUTTER = 'The background removal model that cut the subjects out for this score is no longer on the server, so no new score was computed.';
 const WHOLE_IMAGES = 'This score compares whole images, so a copied setting raises it too: the server had no background removal model (BiRefNet) when it was computed.';
+const NO_VERDICT = 'The samples were not judged, or not all of them.';
+const NO_PEOPLE = 'The server has no face models, so the people of the dataset were not looked for in the samples.';
+const COMPARED = 'Score = likeness of the samples to the dataset.';
+const JUDGED = 'Score = share of the samples where a language model that sees images finds the pose of the dataset. It is an estimate: check the images too.';
+const JUDGE = 'judge';
 const SUCCESS = 'success';
 const ACCENT = 'accent';
 const MUTED = 'muted';
@@ -51,6 +56,21 @@ export function scoreBar(score, margin) {
 	return { fill: percentOf(score), band: { left, width: rounded(percentOf(score + margin) - left) } };
 }
 
+function peopleText(leak) {
+	return Number.isFinite(leak) ? `People ${scoreText(leak)}` : '';
+}
+
+export function peopleNote(run) {
+	if (!list(run.checkpoints).some(({ person_leak: leak }) => Number.isFinite(leak))) return '';
+	const before = scoreText(run.person_leak_before);
+	const start = before ? `, ${before} before training` : '';
+	return `People = how much the faces of the samples look like those of the dataset, 1 at most${start}. Lower is better: a high value means that the LoRA learnt the people too.`;
+}
+
+export function scoreMeaning(run) {
+	return run.likeness === JUDGE ? JUDGED : COMPARED;
+}
+
 function isMerged(checkpoint) {
 	return Array.isArray(checkpoint.merged_steps);
 }
@@ -67,7 +87,8 @@ function detailOf(row, render) {
 		row.chosen && { text: EXPORTED, tone: ACCENT },
 		!row.exportable && { text: REMOVED, tone: SUBTLE },
 		render.live && { text: render.refine ? REFINE_WORDS : DRAW_WORDS, tone: ACCENT },
-		{ text: row.images ? counted(row.images, 'image', 'images') : NO_SAMPLES, tone: MUTED }
+		{ text: row.images ? counted(row.images, 'image', 'images') : NO_SAMPLES, tone: MUTED },
+		row.people && { text: row.people, tone: MUTED }
 	].filter(Boolean);
 }
 
@@ -98,6 +119,7 @@ export function resultGrid(run) {
 			drawable: exportable && !images,
 			refinable: exportable && images > 0,
 			images,
+			people: peopleText(checkpoint.person_leak),
 			samples: sampleCells(checkpoint, prompts)
 		};
 		return { ...row, detail: detailOf(row, renderOf(run, id)) };
@@ -173,8 +195,13 @@ export function scoreBars(run, height) {
 	});
 }
 
-export function scoreNote(run) {
+function likenessProblem(run) {
 	if (run.identity_available === true) return run.whole_images === true ? WHOLE_IMAGES : '';
+	if (run.likeness === JUDGE) return [NO_VERDICT, run.score_problem].filter(Boolean).join(' ');
 	if (run.likeness === 'cutout') return NO_CUTTER;
 	return run.likeness === 'image' ? NO_IMAGE_EMBEDDER : NO_FACE_MODELS;
+}
+
+export function scoreNote(run) {
+	return [likenessProblem(run), run.people_available === false && NO_PEOPLE].filter(Boolean).join(' ');
 }

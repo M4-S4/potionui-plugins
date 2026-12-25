@@ -24,6 +24,7 @@ const SETTLED = {
 	anchor_weight: 0,
 	rank_floor: 0,
 	face_weight: 1,
+	weight_on_face: 1,
 	preservation: 0,
 	preservation_every: 1,
 	extra_resolutions: [],

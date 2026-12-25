@@ -130,6 +130,7 @@ class Training:
     max_hours: float
     precision: str
     loss_mask: float = 1.0
+    face_loss: float = 1.0
     preservation: float = 0.0
     preservation_every: int = 1
     preservation_area: int | None = None
@@ -428,6 +429,7 @@ SECTIONS = {
             "max_hours": _NON_NEGATIVE_REAL,
             "precision": _exactly(BF16),
             "loss_mask": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
+            "face_loss": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
             "preservation": _NON_NEGATIVE_REAL,
             "preservation_every": _POSITIVE_WHOLE,
             "preservation_area": _POSITIVE_WHOLE,

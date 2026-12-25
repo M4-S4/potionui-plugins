@@ -17,7 +17,7 @@
 	import TestPreview from './TestPreview.svelte';
 	import { FIELD } from './field.js';
 	import { fail, pollEvery, sampleImages } from '../lib/browser.js';
-	import { NO_SCORE, checkpointRows, pickedCheckpoint, scoreNote } from '../lib/checkpoints.js';
+	import { NO_SCORE, checkpointRows, peopleNote, pickedCheckpoint, scoreMeaning, scoreNote } from '../lib/checkpoints.js';
 	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
 	import { EXPORT, exportNotes, exportReady, exportTitle, nameHint } from '../lib/export.js';
 	import { addedStepsFailed } from '../lib/extend.js';
@@ -153,8 +153,8 @@
 			<div class="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-lg border border-line bg-surface-1 p-3">
 				<ScoreBars {data} {picked} onpick={(id) => (chosen = id)} />
 				<p class="min-w-60 flex-1 text-xs text-fg-muted">
-					{#if scoring}Scoring the checkpoints… {/if}Score = likeness of the samples to the dataset. The light band is its margin of error: two rows whose bands overlap cannot be told
-					apart. Refine the score to narrow it. {sampleProfileNote(data.config?.samples)}
+					{#if scoring}Scoring the checkpoints… {/if}{scoreMeaning(data)} The light band is its margin of error: two rows whose bands overlap cannot be told
+					apart. Refine the score to narrow it. {peopleNote(data)} {sampleProfileNote(data.config?.samples)}
 				</p>
 			</div>
 		{/if}

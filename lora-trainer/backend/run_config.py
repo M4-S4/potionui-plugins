@@ -69,6 +69,8 @@ def _training(adapter, recipe, options, max_hours):
     }
     if options[names.FACE_WEIGHT] != 1:
         section["loss_mask"] = options[names.FACE_WEIGHT]
+    if options[names.WEIGHT_ON_FACE] != 1:
+        section["face_loss"] = options[names.WEIGHT_ON_FACE]
     if options[names.PRESERVATION]:
         section[names.PRESERVATION] = options[names.PRESERVATION]
         if options[names.PRESERVATION_EVERY] != 1:

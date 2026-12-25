@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, checkpoints, export, extend, film, gpu_guard, identity, live, load_test, losses, merge, monitor, purge, renders, runs, views, weights
+from . import cache, checkpoints, export, extend, film, gpu_guard, identity, judge, live, load_test, losses, merge, monitor, people, purge, renders, runs, views, weights
 from .errors import Conflict, NotFound, TrainerError
+from .recipes import JUDGE
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict
 from .views import run_view
@@ -18,6 +19,7 @@ CHECKPOINT_FIELDS = ("id", "step", "identity_score")
 PNG = "image/png"
 MP4 = "video/mp4"
 FINISHED_SHOWN = 5
+PROBLEM = "score_problem"
 
 
 class Choice(Strict):
@@ -37,13 +39,14 @@ class Drawing(Strict):
     refine: bool = False
 
 
-def checkpoint_view(run, row):
+def checkpoint_view(run, row, margin=identity.margin):
     samples = identity.scored_samples(run, row)
     return {
         **{name: row[name] for name in CHECKPOINT_FIELDS},
         "exportable": checkpoints.has_file(run["id"], row),
         "samples": samples,
-        "identity_margin": identity.margin(sample[identity.SCORE] for sample in samples),
+        "identity_margin": margin(sample[identity.SCORE] for sample in samples),
+        people.LEAK: people.leak(run, samples),
         "merged_steps": (checkpoints.merged_steps(run["id"], row) or []) if checkpoints.is_merged(row) else None,
     }
 
@@ -52,9 +55,11 @@ def result(user, run_id):
     run = runs.get(user, run_id)
     if run["state"] not in runs.TRAINED:
         raise Conflict("run_not_finished", "This run has not finished training yet.")
+    margin = identity.margin_of(run)
     return {
         **run_view(run),
-        "checkpoints": [checkpoint_view(run, row) for row in runs.checkpoints_of(run_id)],
+        "checkpoints": [checkpoint_view(run, row, margin) for row in runs.checkpoints_of(run_id)],
+        people.BEFORE: people.before(run),
         "load_test": load_test.state(user, run),
         "render": renders.state(run_id),
         "extension": extend.state(run),
@@ -63,18 +68,40 @@ def result(user, run_id):
     }
 
 
-def scored(user, run_id):
-    from src.plugin_api import media
-
+def ready(user, run_id):
     result(user, run_id)
     merge.ensure(run_id)
-    run = runs.find(run_id)
+    return runs.find(run_id)
+
+
+def _compared(run):
+    from src.plugin_api import media
+
     available = all(model["available"] for model in identity.models(run, media))
     if available:
         identity.settle(run)
         with gpu_guard.own():
-            identity.score(run_id, identity.vectors_of(run, media))
-    return {**result(user, run_id), "identity_available": available, **identity.shown_basis(run)}
+            identity.score(run["id"], identity.vectors_of(run, media))
+    return available
+
+
+def _watched(run):
+    if not identity.recipe_of(run).shows_people:
+        return {}
+    available = people.available()
+    if available:
+        people.update(run)
+    return {people.AVAILABLE: available}
+
+
+async def scored(user, run_id):
+    run = await asyncio.to_thread(ready, user, run_id)
+    judged = identity.recipe_of(run).likeness == JUDGE
+    problem = await judge.score(user, run) if judged else ""
+    available = not problem if judged else await asyncio.to_thread(_compared, run)
+    watched = await asyncio.to_thread(_watched, run)
+    outcome = await asyncio.to_thread(result, user, run_id)
+    return {**outcome, "identity_available": available, PROBLEM: problem, **watched, **identity.shown_basis(run)}
 
 
 def exported(user, run_id, choice):
@@ -130,7 +157,10 @@ def read_result(run_id: str, user: User = Depends(get_current_active_user)):
 
 @router.post("/runs/{run_id}/scores")
 async def score_run(run_id: str, user: User = Depends(get_current_active_user)):
-    return await asyncio.to_thread(answer, lambda: scored(user, run_id))
+    try:
+        return wrap(await scored(user, run_id))
+    except TrainerError as error:
+        raise refused(error) from None
 
 
 @router.post("/runs/{run_id}/export")

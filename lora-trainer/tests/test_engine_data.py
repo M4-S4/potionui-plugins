@@ -505,6 +505,12 @@ def test_a_face_box_cut_by_the_crop_keeps_only_its_visible_part():
     assert weights.tolist() == [[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0] * 4, [0.0] * 4]
 
 
+def test_the_weight_inside_the_face_box_can_be_lower_than_outside():
+    weights = face_weights(face_item((0.0, 0.0, 0.25, 0.5)), False, (4, 4), 1.0, 0.1)
+    assert sorted(set(weights.flatten().tolist())) == [pytest.approx(0.1), 1.0]
+    assert torch.equal(weights == 1.0, face_weights(face_item((0.0, 0.0, 0.25, 0.5)), False, (4, 4), 0.0) == 0.0)
+
+
 def test_an_item_without_a_face_box_has_no_face_weights():
     assert face_weights(face_item(None), False, (4, 4), 0.25) is None
 

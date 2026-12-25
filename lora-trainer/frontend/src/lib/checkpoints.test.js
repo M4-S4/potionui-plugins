@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkpointRows, pickedCheckpoint, pickerOptions, resultGrid, scoreBar, scoreBars, scoreNote } from './checkpoints.js';
+import { checkpointRows, peopleNote, pickedCheckpoint, pickerOptions, resultGrid, scoreBar, scoreBars, scoreMeaning, scoreNote } from './checkpoints.js';
 import { answer, checkpoint, drawing, listed, merged } from './testSupport.js';
 
 const scored = (path, prompt_index, score) => ({ path, prompt_index, seed: 1, score });
@@ -309,4 +309,22 @@ test('each row follows only the drawing of its own checkpoint', () => {
 	assert.deepEqual(rendered({ render }).c1, { live: true, text: 'Refining the score · image 5 of 8', failed: false, refine: true, progress: 50 });
 	assert.deepEqual(rendered({ render }).c2, { live: false, text: '', failed: false, refine: false, progress: null });
 	assert.equal(rendered({ render: { ...render, status: 'failed', message: 'Stopped.' } }).c1.text, 'Stopped.');
+});
+
+test('a score given by a language model is explained as an estimate, and a missing one says why', () => {
+	assert.match(scoreMeaning({ likeness: 'judge' }), /share of the samples .* estimate/);
+	assert.match(scoreMeaning({ likeness: 'cutout' }), /likeness of the samples/);
+	assert.equal(scoreNote({ identity_available: false, likeness: 'judge', score_problem: 'Ask an admin.' }), 'The samples were not judged, or not all of them. Ask an admin.');
+	assert.equal(scoreNote({ identity_available: true, likeness: 'judge', score_problem: '' }), '');
+});
+
+test('the people of the dataset found in the samples show on each row, next to their value before training', () => {
+	const run = { ...answer([checkpoint('c1', 100, { person_leak: 0.412 }), checkpoint('c2', 200, { person_leak: null })]), person_leak_before: 0.05 };
+
+	assert.deepEqual(resultGrid(run).rows.map(({ id, people }) => [id, people]), [['c2', ''], ['c1', 'People 0.41']]);
+	assert.ok(resultGrid(run).rows[1].detail.some(({ text }) => text === 'People 0.41'));
+	assert.match(peopleNote(run), /0\.05 before training.*Lower is better/);
+	assert.doesNotMatch(peopleNote({ ...run, person_leak_before: null }), /before training/);
+	assert.equal(peopleNote(answer([checkpoint('c1', 100)])), '');
+	assert.match(scoreNote({ identity_available: true, people_available: false }), /no face models/);
 });

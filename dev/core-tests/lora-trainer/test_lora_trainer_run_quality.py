@@ -137,6 +137,23 @@ def test_with_a_loss_mask_of_zero_nothing_outside_the_face_box_changes_the_train
     assert not same(clean, plain)
 
 
+def test_with_a_face_loss_of_zero_nothing_inside_the_face_box_changes_the_training(make_run, monkeypatch):
+    _clean_dir, clean = masked_run(make_run, "clean", training__face_loss=0.0, dataset__flip=False)
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    target = type(adapter).target
+
+    def spoiled(self, latents, noise):
+        found = target(self, latents, noise).clone()
+        found[..., :1, :1] += 100.0
+        return found
+
+    monkeypatch.setattr(type(adapter), "target", spoiled)
+    _spoiled_dir, inside = masked_run(make_run, "inside", training__face_loss=0.0, dataset__flip=False)
+    _plain_dir, plain = masked_run(make_run, "plain", training__face_loss=1.0, dataset__flip=False)
+    assert same(clean, inside)
+    assert not same(clean, plain)
+
+
 def test_a_loss_mask_on_a_dataset_without_face_boxes_warns_and_trains_like_a_plain_run(make_run):
     _plain_dir, plain = trained(make_run, "plain")
     masked_dir, masked = trained(make_run, "masked", training__loss_mask=0.0)

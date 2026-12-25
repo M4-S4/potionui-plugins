@@ -12,8 +12,8 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_I
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model"}
-CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "merged_steps", "exportable"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model", "person_leak_before"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "person_leak", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
 
@@ -75,7 +75,7 @@ def test_a_run_that_has_not_finished_training_has_no_result(site, trainers, stat
 def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(site, world, faces):
     result = data(site().post(url(world, "scores")))
 
-    assert set(result) == RESULT_KEYS | {"identity_available", "likeness", "whole_images"}
+    assert set(result) == RESULT_KEYS | {"identity_available", "score_problem", "likeness", "whole_images"}
     assert (result["likeness"], result["whole_images"]) == ("face", False)
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}

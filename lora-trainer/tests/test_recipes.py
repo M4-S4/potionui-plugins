@@ -1,5 +1,5 @@
 import pytest
-from backend.recipes import CHARACTER, CREATURE, CUTOUT, FACE, IMAGE, OBJECT, RECIPES, STYLE
+from backend.recipes import CHARACTER, CLOTHING, CREATURE, CUTOUT, FACE, IMAGE, JUDGE, OBJECT, PLACE, POSE, RECIPES, STYLE
 from backend.tuning import tuned
 from engine.families import FAMILIES, get
 
@@ -9,7 +9,9 @@ def test_the_page_is_told_what_it_shows_of_each_type_and_nothing_else():
 
     assert [(entry["id"], entry["label"], entry["likeness"]) for entry in shown] == [
         ("character", "Character", FACE), ("style", "Style", IMAGE), ("object", "Object", CUTOUT), ("creature", "Animal", CUTOUT),
+        ("clothing", "Clothing", CUTOUT), ("place", "Place", IMAGE), ("pose", "Pose", JUDGE),
     ]
+    assert [entry["id"] for entry in shown if entry.pop("shows_people")] == ["clothing", "pose"]
     assert all(all(isinstance(value, str) and value for value in entry.values()) for entry in shown)
     assert {tuple(entry) for entry in shown} == {("id", "label", "advice", "captions_describe", "class_hint", "consent", "consent_missing", "likeness")}
 
@@ -19,11 +21,12 @@ def test_only_the_type_about_a_person_asks_for_their_agreement():
 
 
 @pytest.mark.parametrize("family", list(FAMILIES))
-def test_an_animal_trains_with_the_settings_each_family_gives_a_character(family):
-    animal, person = (tuned(recipe, get(family), 17) for recipe in (CREATURE, CHARACTER))
+@pytest.mark.parametrize("newer, older", [(CREATURE, CHARACTER), (CLOTHING, OBJECT), (PLACE, STYLE), (POSE, OBJECT)])
+def test_a_newer_type_trains_with_the_settings_each_family_gives_an_older_one_and_without_mirror(family, newer, older):
+    new, old = (tuned(recipe, get(family), 17) for recipe in (newer, older))
 
-    assert (animal.max_steps, animal.learning_rate, animal.rank, animal.alpha) == (person.max_steps, person.learning_rate, person.rank, person.alpha)
-    assert animal.flip is False
+    assert (new.max_steps, new.learning_rate, new.rank, new.alpha) == (old.max_steps, old.learning_rate, old.rank, old.alpha)
+    assert new.flip is False
 
 
 def test_a_type_with_its_own_settings_in_a_family_does_not_take_those_of_another():
@@ -34,6 +37,13 @@ def test_a_type_with_its_own_settings_in_a_family_does_not_take_those_of_another
     assert [recipe.settings_of(adapter) for recipe in (CHARACTER, CREATURE, STYLE, OBJECT)] == [{"rank": 4}, {"rank": 8}, {}, {}]
 
 
-def test_the_captions_of_an_animal_leave_out_what_the_lora_must_learn():
-    for instruction in (CREATURE.caption_instruction, CREATURE.tag_instruction, CREATURE.json_instruction):
-        assert all(word in instruction for word in ("coat", "markings", "breed", "trigger word"))
+@pytest.mark.parametrize("recipe, words", [
+    (CREATURE, ("coat", "markings", "breed")),
+    (CLOTHING, ("cut", "fabric", "pattern", "logo", "brand", "{class_word}")),
+    (PLACE, ("architecture", "furniture", "materials", "colors")),
+    (POSE, ("position of the body", "gesture", "action")),
+])
+def test_the_captions_of_a_type_leave_out_what_the_lora_must_learn(recipe, words):
+    for instruction in (recipe.caption_instruction, recipe.tag_instruction, recipe.json_instruction):
+        silent = instruction[instruction.rindex("Do not "):]
+        assert all(word in silent for word in (*words, "trigger word"))

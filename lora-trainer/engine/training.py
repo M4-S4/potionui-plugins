@@ -117,7 +117,7 @@ class Trainer:
             group["lr"] = lr * factor(self.scheduler.last_epoch)
 
     def check_faces(self):
-        if self.config.training.loss_mask != 1 and all(item.face is None for item in self.items):
+        if self._face_weights() != (1, 1) and all(item.face is None for item in self.items):
             self.journal.warn(NO_FACE_BOX)
 
     def compile(self):
@@ -261,15 +261,18 @@ class Trainer:
     def _conditioning(self, texts):
         return self.conditions.batch(texts, self.denoiser.dtype)
 
+    def _face_weights(self):
+        return self.config.training.loss_mask, self.config.training.face_loss
+
     def _weighted(self, errors, batch, flipped):
-        outside = self.config.training.loss_mask
-        if outside == 1:
+        outside, inside = self._face_weights()
+        if outside == inside == 1:
             return errors.flatten(1).mean(1)
-        maps = [face_weights(self.items[position], flip, errors.shape[-2:], outside) for position, flip in zip(batch, flipped)]
+        maps = [face_weights(self.items[position], flip, errors.shape[-2:], outside, inside) for position, flip in zip(batch, flipped)]
         uniform = torch.ones(errors.shape[-2:])
         weights = torch.stack([uniform if found is None else found for found in maps]).to(errors.device)
         weights = weights.view(len(batch), *[1] * (errors.dim() - 3), *errors.shape[-2:]).expand_as(errors)
-        return (errors * weights).flatten(1).sum(1) / weights.flatten(1).sum(1)
+        return (errors * weights).flatten(1).sum(1) / weights.flatten(1).sum(1).clamp_min(torch.finfo(torch.float32).tiny)
 
     def preserve(self, accumulation):
         config = self.config

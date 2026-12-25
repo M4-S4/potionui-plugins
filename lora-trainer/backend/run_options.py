@@ -26,6 +26,7 @@ IMAGES_PER_PROMPT = "images_per_prompt"
 ANCHOR_WEIGHT = "anchor_weight"
 RANK_FLOOR = "rank_floor"
 FACE_WEIGHT = "face_weight"
+WEIGHT_ON_FACE = "weight_on_face"
 PRESERVATION = "preservation"
 PRESERVATION_EVERY = "preservation_every"
 CAPTION_DROPOUT = "caption_dropout"
@@ -150,6 +151,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         ANCHOR_WEIGHT: (0.0, _weight),
         RANK_FLOOR: (0, partial(_whole, low=0, high=rank)),
         FACE_WEIGHT: (1.0, _fraction),
+        WEIGHT_ON_FACE: (1.0, _fraction),
         PRESERVATION: (0.0, _weight),
         PRESERVATION_EVERY: (1, partial(_whole, low=1, high=PRESERVATION_EVERY_LIMIT)),
         EXTRA_RESOLUTIONS: (extras, partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
