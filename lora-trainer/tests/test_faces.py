@@ -32,10 +32,24 @@ def test_a_large_photo_is_looked_at_reduced_and_its_faces_are_given_in_the_pixel
 
     ((face,),) = faces.find([photo], min_score=0.6)
 
-    (((looked_at,), min_score),) = detector
-    assert looked_at.size == (320, 640)
-    assert min_score == 0.6
+    assert detector[0][0][0].size == (320, 640)
     assert face == {"x": 80, "y": 160, "width": 240, "height": 320, "score": 0.9, "landmarks": [[96, 192], [240, 400]]}
+
+
+@pytest.mark.parametrize(
+    "scores, kept",
+    [((0.58, 0.52), [0.58]), ((0.9, 0.58), [0.9]), ((0.9, 0.6), [0.9, 0.6]), ((0.6,), [0.6]), ((0.49,), []), ((), [])],
+)
+def test_a_face_the_detector_is_less_sure_of_counts_only_when_it_is_the_best_one_of_an_image_without_a_sure_face(tmp_path, monkeypatch, scores, kept):
+    from src.plugin_api import media
+
+    def detect(images, min_score=0.5):
+        return [[{**FACE, "score": score} for score in scores if score >= min_score] for _image in images]
+
+    monkeypatch.setattr(media, "detect_faces", detect)
+    (found,) = faces.find([saved(tmp_path / "reader.png", (8, 8))], min_score=0.6)
+
+    assert [face["score"] for face in found] == kept
 
 
 def test_an_image_already_small_keeps_its_size_and_its_boxes(tmp_path, detector):

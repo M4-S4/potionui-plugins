@@ -1,7 +1,8 @@
 from PIL import Image, ImageOps
 
 DETECTION_SIDE = 640
-MIN_SCORE = 0.5
+SURE_SCORE = 0.6
+FAINT_SCORE = 0.5
 SCALED = {"x": 0, "y": 1, "width": 0, "height": 1}
 
 
@@ -23,11 +24,15 @@ def _enlarged(face, ratio):
     }
 
 
-def find(images, min_score=MIN_SCORE, detect=None):
+def _kept(faces, min_score):
+    return [face for face in faces if face["score"] >= min_score] or faces[:1]
+
+
+def find(images, min_score=SURE_SCORE, detect=None):
     if detect is None:
         from src.plugin_api import media
 
         detect = media.detect_faces
     reduced = [_reduced(path) for path in images]
-    found = detect([image for image, _ in reduced], min_score=min_score)
-    return [[_enlarged(face, ratio) for face in faces] for faces, (_, ratio) in zip(found, reduced)]
+    found = detect([image for image, _ in reduced], min_score=min(min_score, FAINT_SCORE))
+    return [[_enlarged(face, ratio) for face in _kept(faces, min_score)] for faces, (_, ratio) in zip(found, reduced)]
