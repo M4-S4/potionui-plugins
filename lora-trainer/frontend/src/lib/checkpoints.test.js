@@ -58,6 +58,9 @@ test('identity scores that could not be computed are told plainly', () => {
 	assert.equal(scoreNote({ identity_available: false, likeness: 'face' }), missing);
 	assert.equal(scoreNote({ identity_available: false, likeness: 'image' }), 'The server has no image embedder, so no likeness score was computed.');
 	assert.equal(scoreNote({ identity_available: true, likeness: 'image' }), '');
+	assert.equal(scoreNote({ identity_available: true, likeness: 'cutout', whole_images: false }), '');
+	assert.match(scoreNote({ identity_available: true, likeness: 'image', whole_images: true }), /compares whole images/);
+	assert.match(scoreNote({ identity_available: false, likeness: 'cutout' }), /background removal model/);
 });
 
 test('a merged checkpoint comes first and names the steps it is the mean of', () => {

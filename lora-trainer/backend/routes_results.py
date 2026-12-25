@@ -69,12 +69,12 @@ def scored(user, run_id):
     result(user, run_id)
     merge.ensure(run_id)
     run = runs.find(run_id)
-    models, vectors = identity.scorer(run, media)
-    available = all(getattr(media, name)()["available"] for name in models)
+    available = all(model["available"] for model in identity.models(run, media))
     if available:
+        identity.settle(run)
         with gpu_guard.own():
-            identity.score(run_id, vectors)
-    return {**result(user, run_id), "identity_available": available, "likeness": identity.recipe_of(run).likeness}
+            identity.score(run_id, identity.vectors_of(run, media))
+    return {**result(user, run_id), "identity_available": available, **identity.shown_basis(run)}
 
 
 def exported(user, run_id, choice):

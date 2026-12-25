@@ -62,7 +62,7 @@
       "id": "lora-trainer",
       "name": "LoRA Trainer",
       "version": "0.3.1",
-      "description": "Train a LoRA of a person from your own images on this server, choose the best checkpoint from its samples and export it to the models",
+      "description": "Train a LoRA of a person, a style, an object or an animal from your own images on this server, choose the best checkpoint from its samples and export it to the models",
       "license": "GPL-3.0",
       "source": {
         "repository": "M4-S4/potionui-plugins",

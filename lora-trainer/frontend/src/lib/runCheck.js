@@ -7,7 +7,7 @@ import { countOf, counted, isObject } from './values.js';
 const PREFLIGHT_FAILED = 'preflight_failed';
 
 function keyOf(plan, form, items) {
-	return JSON.stringify([plan?.family ?? null, plan?.models, plan?.start_from ?? null, optionsOf(form), items.map(({ id, state, caption, variants, styled_captions }) => [id, state, caption, variants ?? [], styled_captions ?? {}])]);
+	return JSON.stringify([plan?.family ?? null, plan?.models, plan?.start_from ?? null, optionsOf(form), items.map(({ id, state, caption, variants, styled_captions, captioned_for }) => [id, state, caption, variants ?? [], styled_captions ?? {}, captioned_for ?? {}])]);
 }
 
 function diskOf(data) {

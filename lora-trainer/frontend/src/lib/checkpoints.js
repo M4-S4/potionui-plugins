@@ -16,6 +16,8 @@ const DRAW_THEM = 'No samples yet. Draw them to see this checkpoint and give it 
 const NONE_DRAWN = 'No samples for this checkpoint.';
 const NO_FACE_MODELS = 'The server has no face models, so no identity score was computed.';
 const NO_IMAGE_EMBEDDER = 'The server has no image embedder, so no likeness score was computed.';
+const NO_CUTTER = 'The background removal model that cut the subjects out for this score is no longer on the server, so no new score was computed.';
+const WHOLE_IMAGES = 'This score compares whole images, so a copied setting raises it too: the server had no background removal model (BiRefNet) when it was computed.';
 const SUCCESS = 'success';
 const ACCENT = 'accent';
 const MUTED = 'muted';
@@ -172,6 +174,7 @@ export function scoreBars(run, height) {
 }
 
 export function scoreNote(run) {
-	if (run.identity_available === true) return '';
+	if (run.identity_available === true) return run.whole_images === true ? WHOLE_IMAGES : '';
+	if (run.likeness === 'cutout') return NO_CUTTER;
 	return run.likeness === 'image' ? NO_IMAGE_EMBEDDER : NO_FACE_MODELS;
 }

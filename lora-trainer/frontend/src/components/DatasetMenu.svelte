@@ -11,7 +11,7 @@
 	import { datasetGroups } from '../lib/menus.js';
 	import { counted } from '../lib/values.js';
 
-	let { api, datasets, runs, thumbnails, currentId, on, canTrain, onOpen, onNew, onChanged, onRemoved } = $props();
+	let { api, recipes, datasets, runs, thumbnails, currentId, on, canTrain, onOpen, onNew, onChanged, onRemoved } = $props();
 
 	let acting = $state(null);
 	let renaming = $state(null);
@@ -61,7 +61,7 @@
 			placeholder="Search {amount}: name, type or trigger"
 			empty="No dataset yet."
 			{anchor}
-			groupsFor={(query) => datasetGroups(datasets, runs, query)}
+			groupsFor={(query) => datasetGroups(datasets, runs, query, recipes)}
 			current={currentId}
 			onChoose={onOpen}
 			onClose={() => {

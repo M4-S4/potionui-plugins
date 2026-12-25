@@ -60,6 +60,7 @@ test('the note under the curve says what is compared, or why there is no curve',
 
 	assert.match(likenessNote(some, true), /faces/);
 	assert.match(likenessNote({ ...some, likeness: 'image' }, true), /images of the dataset/);
+	assert.match(likenessNote({ ...some, likeness: 'cutout' }, true), /cut out of their background/);
 	assert.match(likenessNote(none, true), /after the first samples/);
 	assert.match(likenessNote({ ...none, scored: false }, true), /cannot do it/);
 	assert.match(likenessNote(none, false), /not followed/);

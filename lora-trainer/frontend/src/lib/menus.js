@@ -1,5 +1,5 @@
 import { familyLabel } from './baseModels.js';
-import { RECIPES } from './datasetForm.js';
+import { recipeLabel } from './datasetForm.js';
 import { formatBytes } from './format.js';
 import { datasetSummary } from './tabs.js';
 import { counted } from './values.js';
@@ -15,9 +15,10 @@ function filledGroups(groups) {
 	return groups.filter(({ rows }) => rows.length);
 }
 
-export function datasetGroups(datasets, runs, query) {
+export function datasetGroups(datasets, runs, query, recipes) {
+	const types = new Set([...recipes, ...datasets.map(({ recipe }) => ({ id: recipe }))].map(({ id }) => id));
 	return filledGroups(
-		RECIPES.map(({ id, label }) => ({
+		[...types].map((id) => ({ id, label: recipeLabel(recipes, id) })).map(({ id, label }) => ({
 			label,
 			rows: datasets
 				.filter((dataset) => dataset.recipe === id && matches(query, [dataset.name, label, dataset.trigger_word, dataset.class_word]))

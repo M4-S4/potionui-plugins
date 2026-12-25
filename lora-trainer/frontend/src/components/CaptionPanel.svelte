@@ -4,7 +4,7 @@
 	import Segmented from './Segmented.svelte';
 	import { canResume, isFailed, isRunning, jobLine, jobPercent, modelStyleNote, startBlocker, styleHelp, styleLabel } from '../lib/captions.js';
 
-	let { job, writer, uncaptioned, style, modelStyle, family, busy, onStyle, onStart, onCancel } = $props();
+	let { job, writer, uncaptioned, describe, otherType, style, modelStyle, family, busy, onStyle, onStart, onCancel, onRewrite, onKeep } = $props();
 
 	const running = $derived(isRunning(job));
 	const blocker = $derived(startBlocker(writer, uncaptioned));
@@ -21,7 +21,16 @@
 		</div>
 	{/if}
 	{#if template}
-		<p class="text-xs text-fg-muted">Training puts “{template}” at the start of every caption by itself, so write only the pose, framing, clothing, setting and light.</p>
+		<p class="text-xs text-fg-muted">Training puts “{template}” at the start of every caption by itself, so write only {describe}.</p>
+	{/if}
+	{#if otherType && !running}
+		<div class="flex flex-col gap-2 rounded-lg border border-warning/40 p-2.5">
+			<p class="text-sm text-warning">{otherType}</p>
+			<div class="flex flex-wrap gap-2">
+				<ActionButton disabled={busy || !writer.available} onclick={onRewrite}>Write them again</ActionButton>
+				<ActionButton disabled={busy} onclick={onKeep}>Keep them</ActionButton>
+			</div>
+		</div>
 	{/if}
 	{#if running}
 		<div class="h-1.5 overflow-hidden rounded-full bg-surface-3" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={jobPercent(job)}>

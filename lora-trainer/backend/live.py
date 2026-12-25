@@ -23,5 +23,5 @@ def for_run(user, run_id):
         ],
         "scores": live_scores.curve(run_id),
         "scored": live_scores.available(run),
-        "likeness": identity.recipe_of(run).likeness,
+        **identity.shown_basis(run),
     }

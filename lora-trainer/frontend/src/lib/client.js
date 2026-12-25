@@ -95,7 +95,8 @@ export const setItemState = (api, id, state) => plugin(api, 'PATCH', itemPath(id
 export const removeItem = (api, id) => plugin(api, 'DELETE', itemPath(id));
 export const getCaptionWriter = (api) => plugin(api, 'GET', '/captions/writer');
 export const getCaptionJob = (api, id) => plugin(api, 'GET', datasetPath(id, '/captions'));
-export const startCaptions = (api, id, style) => plugin(api, 'POST', datasetPath(id, `/captions?style=${segment(style)}`));
+export const startCaptions = (api, id, style, rewrite = false) => plugin(api, 'POST', datasetPath(id, `/captions?style=${segment(style)}${rewrite ? '&rewrite=true' : ''}`));
+export const keepCaptions = (api, id) => plugin(api, 'POST', datasetPath(id, '/captions/keep'));
 export const cancelCaptions = (api, id) => plugin(api, 'DELETE', datasetPath(id, '/captions'));
 export const runPreflight = (api, id, plan) => plugin(api, 'POST', datasetPath(id, '/preflight'), plan);
 export const listModels = (api, type, everything) =>

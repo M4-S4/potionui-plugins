@@ -6,6 +6,7 @@ from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_access, key_scope
 
 from . import PLUGIN_ID, PLUGIN_VERSION, access, compat, gpu_guard, preflight, routes_captions, routes_datasets, routes_results, routes_runs, ws
+from .recipes import RECIPES
 
 router = APIRouter(
     prefix=f"/api/plugins/{PLUGIN_ID}",
@@ -27,6 +28,7 @@ async def status(request: Request, current_user: User = Depends(get_current_acti
             "core_version": training.core_version,
             "can_train": access.can_train(current_user),
             "training": {"available": training.available, "reason": training.reason, "families": list(training.families)},
+            "recipes": [recipe.shown() for recipe in RECIPES.values()],
         },
     }
 

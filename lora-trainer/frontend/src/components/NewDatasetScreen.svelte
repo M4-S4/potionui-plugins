@@ -1,4 +1,5 @@
 <script>
+	import { untrack } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
 	import Bar from './Bar.svelte';
 	import DatasetSettings from './DatasetSettings.svelte';
@@ -12,19 +13,19 @@
 	import { datasetFields, emptyForm, formErrors, recipeOf } from '../lib/datasetForm.js';
 	import { DATASET } from '../lib/view.js';
 
-	let { api, onCreated, onCancel = undefined } = $props();
+	let { api, recipes, onCreated, onCancel = undefined } = $props();
 
-	let form = $state(emptyForm());
+	let form = $state(untrack(() => emptyForm(recipes)));
 	let tried = $state(false);
 	let busy = $state(false);
 	let refusal = $state('');
 
-	const errors = $derived(tried ? formErrors(form) : {});
+	const errors = $derived(tried ? formErrors(form, recipes) : {});
 
 	async function submit(event) {
 		event.preventDefault();
 		tried = true;
-		if (Object.keys(formErrors(form)).length) return;
+		if (Object.keys(formErrors(form, recipes)).length) return;
 		busy = true;
 		const result = await createDataset(api, datasetFields(form));
 		busy = false;
@@ -36,10 +37,10 @@
 <Screen id={DATASET}>
 	<Pane label="New dataset">
 		<form class="flex flex-col gap-3" onsubmit={submit} novalidate>
-			<DatasetSettings bind:form {errors} onRecipe={(id) => (form.recipe = id)} />
+			<DatasetSettings bind:form {recipes} {errors} onRecipe={(id) => (form.recipe = id)} />
 			<label class="flex items-start gap-2 text-sm text-fg">
 				<input type="checkbox" class="mt-0.5" bind:checked={form.consent} />
-				<span>{recipeOf(form.recipe).consent}</span>
+				<span>{recipeOf(recipes, form.recipe)?.consent}</span>
 			</label>
 			{#if errors.consent}<span class={FIELD_ERROR}>{errors.consent}</span>{/if}
 			{#if refusal}<Notice tone="danger" text={refusal} />{/if}

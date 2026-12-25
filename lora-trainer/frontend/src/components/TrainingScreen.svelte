@@ -25,7 +25,7 @@
 	import { counted } from '../lib/values.js';
 	import { NEW_RUN } from '../lib/view.js';
 
-	let { api, admin, training, items = $bindable(), hidden, thumbnails, liveRuns, onOpenRun, onOpenItem, bar } = $props();
+	let { api, admin, byFace, training, items = $bindable(), hidden, thumbnails, liveRuns, onOpenRun, onOpenItem, bar } = $props();
 
 	const base = $derived(training.base);
 	const offer = $derived(training.offer);
@@ -74,6 +74,7 @@
 					<RunOptions
 						bind:form={training.form}
 						choices={offer.choices}
+						{byFace}
 						fixed={training.startFrom ? SHAPE_OPTIONS : []}
 						prompts={training.promptsOfPreset}
 						samplesText={samplesNote(training.options, training.timing)}

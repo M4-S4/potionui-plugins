@@ -75,8 +75,8 @@ def test_a_run_that_has_not_finished_training_has_no_result(site, trainers, stat
 def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(site, world, faces):
     result = data(site().post(url(world, "scores")))
 
-    assert set(result) == RESULT_KEYS | {"identity_available", "likeness"}
-    assert result["likeness"] == "face"
+    assert set(result) == RESULT_KEYS | {"identity_available", "likeness", "whole_images"}
+    assert (result["likeness"], result["whole_images"]) == ("face", False)
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
     assert steps_of(result)[1]["samples"] == listed(world, STEP, [pytest.approx(1.0)])

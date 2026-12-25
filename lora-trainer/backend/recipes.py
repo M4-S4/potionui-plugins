@@ -5,11 +5,22 @@ from .engine_modules import config
 SUBJECT = "subject"
 FACE = "face"
 IMAGE = "image"
+CUTOUT = "cutout"
+SMALL_SUBJECT = 0.05
+PERSON_CONSENT = "The person shown in the images of this dataset agreed to have a LoRA trained on their likeness."
+PERSON_MISSING = "Confirm that the person in the images agreed to this training"
+RIGHTS_CONSENT = "I may use the images of this dataset to train a LoRA on them."
+RIGHTS_MISSING = "Confirm that you may train on these images"
+SHOWN = ("id", "label", "advice", "captions_describe", "class_hint", "consent", "consent_missing", "likeness")
 
 
 @dataclass(frozen=True)
 class Recipe:
     id: str
+    label: str
+    advice: str
+    captions_describe: str
+    class_hint: str
     min_images: int
     advised_images: int
     duplicate_cosine: float
@@ -40,9 +51,20 @@ class Recipe:
     flip: bool
     sample_prompts: tuple
     likeness: str = FACE
+    consent: str = RIGHTS_CONSENT
+    consent_missing: str = RIGHTS_MISSING
+    min_subject_share: float = 0.0
+    tuned_like: str | None = None
 
     def prompts(self, subject):
         return [template.format_map({SUBJECT: subject}) for template in self.sample_prompts]
+
+    def shown(self):
+        return {name: getattr(self, name) for name in SHOWN}
+
+    def settings_of(self, adapter):
+        settings = adapter.recipe_settings
+        return settings.get(self.id, settings.get(self.tuned_like, {}))
 
 
 JSON_SHAPE = (
@@ -55,6 +77,10 @@ JSON_SHAPE = (
 
 CHARACTER = Recipe(
     id="character",
+    label="Character",
+    advice="Learns one person. Add 15 images or more that show the face, with varied poses, clothes, places and light.",
+    captions_describe="the pose, framing, clothing, setting and light",
+    class_hint="What the subject is, such as woman, man or person.",
     min_images=10,
     advised_images=15,
     duplicate_cosine=0.95,
@@ -102,10 +128,16 @@ CHARACTER = Recipe(
         "{subject}, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
         "{subject}, full-body shot, walking in a park on a sunny day",
     ),
+    consent=PERSON_CONSENT,
+    consent_missing=PERSON_MISSING,
 )
 STYLE = replace(
     CHARACTER,
     id="style",
+    label="Style",
+    advice="Learns a way of drawing, painting or photographing. Add 20 images or more of varied subjects, all in that style.",
+    captions_describe="the subjects, their pose, the setting and the framing",
+    class_hint="What the style is, such as painting, illustration or photo.",
     advised_images=20,
     max_steps=1500,
     step_images=20,
@@ -133,10 +165,16 @@ STYLE = replace(
         "{subject}, an old fisherman in a knitted sweater mending a net on a pier",
     ),
     likeness=IMAGE,
+    consent=RIGHTS_CONSENT,
+    consent_missing=RIGHTS_MISSING,
 )
 OBJECT = replace(
     CHARACTER,
     id="object",
+    label="Object",
+    advice="Learns one thing. Add 15 images or more of that same thing, from varied angles and in varied places.",
+    captions_describe="the angle, framing, setting, light and what else is in the picture",
+    class_hint="What the object is, such as bag, chair or car.",
     max_steps=1200,
     step_images=15,
     caption_instruction=(
@@ -161,6 +199,45 @@ OBJECT = replace(
         "{subject} on a wooden kitchen table, soft morning light, close-up",
         "{subject} held in a hand on a busy city street, evening",
     ),
-    likeness=IMAGE,
+    likeness=CUTOUT,
+    min_subject_share=SMALL_SUBJECT,
+    consent=RIGHTS_CONSENT,
+    consent_missing=RIGHTS_MISSING,
 )
-RECIPES = {recipe.id: recipe for recipe in (CHARACTER, STYLE, OBJECT)}
+CREATURE = replace(
+    CHARACTER,
+    id="creature",
+    label="Animal",
+    advice="Learns one animal or one invented creature. Add 15 images or more of that same one, large enough in the image, with varied positions, places and light.",
+    captions_describe="the position, framing, setting, light and what is around the animal",
+    class_hint="What the animal is, such as cat, dog or dragon.",
+    caption_instruction=(
+        "Write three different captions for this image, to train an image model on the animal or creature in it. "
+        "Each caption is one or two plain sentences that describe its position, what it is doing, the framing, the setting, the light and what is around it, "
+        "in other words than the other captions. "
+        "Do not describe the coat, the colors, the markings, the breed or any permanent feature of the animal or creature, do not name it, "
+        "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
+    ),
+    tag_instruction=(
+        "Write the Danbooru tags of this image, to train an image model on the animal or creature in it. "
+        "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
+        "Start with no humans, or with the number of people when there are some, such as 1girl or 1boy, "
+        "then tag the position, what it is doing, the framing, the setting, the light and what is around it. "
+        "Do not tag the species, the breed, the coat, the colors, the markings or any permanent feature of the animal or creature, do not name it, "
+        "do not write a quality or score tag, and do not add a trigger word or a sentence."
+    ),
+    json_instruction=(
+        "Write the caption of this image, to train an image model on the animal or creature in it. " + JSON_SHAPE
+        + "Do not describe the coat, the colors, the markings, the breed or any permanent feature of the animal or creature in any value, do not name it, and do not add a trigger word."
+    ),
+    sample_prompts=(
+        "{subject}, close-up portrait, lying on a sofa in a living room, soft window light",
+        "{subject}, full body, running across a meadow on a sunny day",
+    ),
+    likeness=CUTOUT,
+    consent=RIGHTS_CONSENT,
+    consent_missing=RIGHTS_MISSING,
+    min_subject_share=SMALL_SUBJECT,
+    tuned_like=CHARACTER.id,
+)
+RECIPES = {recipe.id: recipe for recipe in (CHARACTER, STYLE, OBJECT, CREATURE)}

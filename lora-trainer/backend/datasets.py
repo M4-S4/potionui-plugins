@@ -4,14 +4,14 @@ import shutil
 
 from src.plugin_api import generate_ulid
 
-from . import access, database, paths
+from . import access, caption_types, database, paths
 from .errors import Conflict, Forbidden, Invalid, NotFound
 from .recipes import RECIPES
 
 NAME_MAX = 80
 CLASS_WORD_MAX = 40
 TABLE = "lora_trainer_datasets"
-ITEMS_TABLE = "lora_trainer_dataset_items"
+ITEMS_TABLE = caption_types.ITEMS_TABLE
 ACTIVE_ITEM = "active"
 VERSIONS_TABLE = "lora_trainer_dataset_versions"
 RUNS_TABLE = "lora_trainer_runs"
@@ -122,6 +122,8 @@ def update(user, dataset_id, *, name=None, recipe=None, trigger_word=None, class
     with database.cursor() as cursor:
         if "name" in changes:
             _check_name_free(cursor, dataset["owner_user_id"], changes["name"], dataset_id)
+        if "recipe" in changes:
+            caption_types.follow(cursor, dataset_id, dataset["recipe"], changes["recipe"])
         return database.update(cursor, TABLE, dataset_id, changes, database.TOUCH) if changes else dataset
 
 

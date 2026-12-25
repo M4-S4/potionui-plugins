@@ -249,3 +249,11 @@ test('the launch bar says what is missing, then that all is ready, then what the
 	assert.equal(launchStatus({ ...ready, base: null }).title, 'Choose a model');
 	assert.deepEqual(launchStatus({ ...ready, verdict: { tone: 'danger', text: 'Not enough disk' } }), { title: 'The run cannot start yet', text: 'Not enough disk', tone: 'danger' });
 });
+
+test('keeping or marking captions written for another type after a check makes it stale', () => {
+	const items = [{ id: 'a', state: 'active', caption: 'ann woman', captioned_for: { prose: 'style' } }];
+	const check = checked(PLAN, ANSWER, items);
+
+	assert.equal(isStale(check, PLAN, check.form, [{ ...items[0] }]), false);
+	assert.equal(isStale(check, PLAN, check.form, [{ ...items[0], captioned_for: {} }]), true);
+});

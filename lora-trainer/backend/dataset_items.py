@@ -2,7 +2,7 @@ import json
 
 from src.plugin_api import generate_ulid
 
-from . import database, datasets
+from . import caption_types, database, datasets
 from .engine_modules import captions as caption_text
 from .engine_modules import config
 from .errors import Invalid
@@ -17,7 +17,7 @@ IMAGE = "image"
 TABLE = datasets.ITEMS_TABLE
 CAPTION_STYLES = config.CAPTION_STYLES
 PROSE, TAGS, JSON = CAPTION_STYLES
-STYLED = "styled_captions"
+STYLED = caption_types.STYLED
 
 
 def canonical_json(value):
@@ -77,10 +77,14 @@ def owned(user, item_id):
     return item
 
 
-def _set(user, item_id, column, value):
+def _change(user, item_id, changes):
     owned(user, item_id)
     with database.cursor() as cursor:
-        return database.update(cursor, TABLE, item_id, {column: value}, database.TOUCH)
+        return database.update(cursor, TABLE, item_id, changes(database.fetch(cursor, TABLE, item_id)), database.TOUCH)
+
+
+def _set(user, item_id, column, value):
+    return _change(user, item_id, lambda _item: {column: value})
 
 
 def styled_of(item):
@@ -114,9 +118,12 @@ def set_caption(user, item_id, caption, style=PROSE):
         raise Invalid("invalid_caption", f"A caption is a text of at most {limit} characters")
     if style == JSON and text:
         text = _one_json_line(text)
-    if style == PROSE:
-        return _set(user, item_id, "caption", text)
-    return _set(user, item_id, STYLED, canonical_json({**styled_of(owned(user, item_id)), style: text}))
+
+    def written(item):
+        stored = {"caption": text} if style == PROSE else {STYLED: canonical_json({**styled_of(item), style: text})}
+        return {**stored, caption_types.COLUMN: caption_types.without(item, style)}
+
+    return _change(user, item_id, written)
 
 
 def variants_of(item):

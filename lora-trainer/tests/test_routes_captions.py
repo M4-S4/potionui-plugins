@@ -183,3 +183,25 @@ async def test_every_caption_route_needs_a_signed_in_user(site, dataset):
     async with site(None) as client:
         assert (await client.get(f"{BASE}/captions/writer")).status_code in (401, 403)
         assert (await client.post(captions_url(dataset))).status_code in (401, 403)
+
+
+async def test_the_captions_of_another_type_are_shown_then_written_again_or_kept(site, dataset, library):
+    items = fill(dataset, library, 2)
+    owner = make_user(OWNER)
+    dataset_items.set_caption(owner, items[0]["id"], "typed")
+    datasets.update(owner, dataset["id"], recipe="creature")
+    items_url = f"{BASE}/datasets/{dataset['id']}/items"
+
+    async with site() as client:
+        assert [item["captioned_for"] for item in (await client.get(items_url)).json()["data"]] == [{"prose": "character"}, {}]
+        started = (await client.post(captions_url(dataset), params={"rewrite": True})).json()["data"]
+        await captions.JOBS[dataset["id"]].task
+        assert started["total"] == 1
+        assert [item["captioned_for"] for item in (await client.get(items_url)).json()["data"]] == [{}, {}]
+
+        datasets.update(owner, dataset["id"], recipe="object")
+        kept = await client.post(f"{captions_url(dataset)}/keep")
+        assert (kept.status_code, kept.json()["data"]["state"]) == (200, "done")
+        assert [item["captioned_for"] for item in (await client.get(items_url)).json()["data"]] == [{}, {}]
+    async with site(OTHER) as client:
+        refused(await client.post(f"{captions_url(dataset)}/keep"), 404, "dataset_not_found")

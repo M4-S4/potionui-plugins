@@ -1,3 +1,4 @@
+import { readRecipes } from './datasetForm.js';
 import { textOf } from './values.js';
 
 const NOT_ALLOWED = 'You are not allowed to train on this server';
@@ -13,7 +14,8 @@ export function readStatus(data) {
 	return {
 		canTrain: data?.can_train === true,
 		available: training?.available === true,
-		reason: textOf(training?.reason)
+		reason: textOf(training?.reason),
+		recipes: readRecipes(data?.recipes)
 	};
 }
 

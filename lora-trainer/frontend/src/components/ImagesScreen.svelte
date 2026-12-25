@@ -12,15 +12,15 @@
 	import Screen from './Screen.svelte';
 	import Stage from './Stage.svelte';
 	import { ask, fail } from '../lib/browser.js';
-	import { POLL_MS, isRunning, nextJob, readJob, readWriter } from '../lib/captions.js';
-	import { cancelCaptions, getCaptionJob, getCaptionWriter, listItems, startCaptions, updateDataset } from '../lib/client.js';
-	import { consentChange, formErrors, recipeLabel } from '../lib/datasetForm.js';
+	import { POLL_MS, isRunning, nextJob, otherTypeNote, readJob, readWriter } from '../lib/captions.js';
+	import { cancelCaptions, getCaptionJob, getCaptionWriter, keepCaptions, listItems, startCaptions, updateDataset } from '../lib/client.js';
+	import { consentChange, formErrors, recipeLabel, recipeOf } from '../lib/datasetForm.js';
 	import { createItemEditor } from '../lib/itemEditor.js';
-	import { ACTIVE, EXCLUDED, idsToSwitch, itemCounts, keepSelected, toggleSelected, withAdded } from '../lib/items.js';
+	import { ACTIVE, EXCLUDED, captionTypes, idsToSwitch, itemCounts, keepSelected, toggleSelected, withAdded } from '../lib/items.js';
 	import { counted } from '../lib/values.js';
 	import { DATASET } from '../lib/view.js';
 
-	let { api, dataset, items = $bindable(), opened = $bindable(), hidden, thumbnails, modelStyle, family, onDataset, bar } = $props();
+	let { api, recipes, dataset, items = $bindable(), opened = $bindable(), hidden, thumbnails, modelStyle, family, onDataset, bar } = $props();
 
 	const FIELDS = ({ name, recipe, trigger_word, class_word }) => ({ name, recipe, trigger_word, class_word });
 
@@ -37,7 +37,8 @@
 	const style = $derived(picked ?? modelStyle);
 	const editor = createItemEditor({ api: () => api, read: () => items, write: (changed) => (items = changed), style: () => style });
 	const counts = $derived(itemCounts(items, style));
-	const errors = $derived(formErrors({ ...form, consent: true }));
+	const errors = $derived(formErrors({ ...form, consent: true }, recipes));
+	const otherTypes = $derived(captionTypes(items, style));
 	const position = $derived(items.findIndex((item) => item.id === opened) + 1);
 	const captions = $derived(counts.uncaptioned ? `${counts.uncaptioned} missing` : 'none missing');
 	const summary = $derived(items.length ? `${counts.active} active, ${counts.uncaptioned ? `${counted(counts.uncaptioned, 'has', 'have')} no caption` : 'every one has a caption'}` : '');
@@ -89,9 +90,20 @@
 	}
 
 	async function changeRecipe(recipe) {
-		const consent = consentChange(dataset.recipe, recipe);
-		if (consent && !(await ask({ title: `Change the type to ${recipeLabel(recipe)}`, message: consent, confirmLabel: 'I confirm' }))) return;
-		save({ recipe });
+		const consent = consentChange(recipes, dataset.recipe, recipe);
+		if (consent && !(await ask({ title: `Change the type to ${recipeLabel(recipes, recipe)}`, message: consent, confirmLabel: 'I confirm' }))) return;
+		await save({ recipe });
+		reloadItems();
+	}
+
+	async function rewriteCaptions() {
+		const message = `Replace ${counted(otherTypes.length, 'caption', 'captions')}, with the variants, by new ones written for ${recipeLabel(recipes, dataset.recipe)}? What you typed in them is lost.`;
+		if (await ask({ title: 'Write the captions again', message, confirmLabel: 'Write again' })) captionJob((client, id, wanted) => startCaptions(client, id, wanted, true));
+	}
+
+	async function keepAll() {
+		await captionJob(keepCaptions);
+		reloadItems();
 	}
 
 	async function reloadItems() {
@@ -137,11 +149,13 @@
 				onClose={() => (opened = null)}
 			/>
 		{:else}
-			<DatasetSettings bind:form {errors} onSave={saveField} onRecipe={changeRecipe} />
+			<DatasetSettings bind:form {recipes} {errors} onSave={saveField} onRecipe={changeRecipe} />
 			<CaptionPanel
 				{job}
 				{writer}
 				uncaptioned={counts.uncaptioned}
+				describe={recipeOf(recipes, dataset.recipe)?.captions_describe}
+				otherType={otherTypeNote(otherTypes, recipes, dataset.recipe)}
 				{style}
 				{modelStyle}
 				{family}
@@ -149,6 +163,8 @@
 				onStyle={(id) => (picked = id)}
 				onStart={() => captionJob(startCaptions)}
 				onCancel={() => captionJob(cancelCaptions)}
+				onRewrite={rewriteCaptions}
+				onKeep={keepAll}
 			/>
 			<Facts title="Check" facts={[['Images', `${counts.active} active, ${counts.excluded} excluded`], ['Captions', captions]]} />
 		{/if}

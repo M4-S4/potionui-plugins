@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend import PLUGIN_ID, PLUGIN_VERSION, gpu_guard
 from backend.api import router
+from backend.recipes import RECIPES
 from engine.core_versions import FAMILIES
 from src.plugin_api import AccountType, User, get_current_active_user
 
@@ -63,6 +64,7 @@ def test_the_status_names_the_plugin_and_opens_training_on_a_validated_core(inst
             "core_version": VALIDATED,
             "can_train": True,
             "training": {"available": True, "reason": "", "families": list(FAMILIES)},
+            "recipes": [recipe.shown() for recipe in RECIPES.values()],
         },
     }
 

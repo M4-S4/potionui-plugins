@@ -6,9 +6,9 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from . import engine_modules
+from . import cutouts, engine_modules
 from .preflight import BLOCKING, WARNING, Finding
-from .recipes import FACE, Recipe
+from .recipes import CUTOUT, FACE, Recipe
 
 SHARPNESS_AREA = 512 * 512
 LOW_AREA_SHARE = Fraction(9, 10)
@@ -190,6 +190,30 @@ def _face_findings(readable, recipe, detect_faces):
     return findings
 
 
+def _subject_findings(readable, recipe, subject_shares):
+    try:
+        shares = subject_shares([image.path for image in readable])
+    except FileNotFoundError:
+        return [Finding(
+            "matting_model_missing", WARNING,
+            "The size of the subject was not looked at, and the likeness score will compare whole images, setting included: "
+            "no background removal model (BiRefNet) is on this server.",
+        )]
+    findings = []
+    for image, share in zip(readable, shares):
+        if not share:
+            findings.append(Finding(
+                "no_subject", WARNING, "No subject stands out on this image. Use an image that shows it clearly, or crop this one around it.", image.item_id,
+            ))
+        elif share < recipe.min_subject_share:
+            findings.append(Finding(
+                "small_subject", WARNING,
+                f"The subject fills about {max(1, round(100 * share))} % of this image, too little for its details to be learnt. Crop the image around it or replace it.",
+                image.item_id, {"share": share, "threshold": recipe.min_subject_share},
+            ))
+    return findings
+
+
 def check_images(
     images: Sequence[ImageInput],
     recipe: Recipe,
@@ -198,6 +222,7 @@ def check_images(
     embed_images: Callable,
     detect_faces: Callable,
     compare_captions: bool = True,
+    subject_shares: Callable = cutouts.shares,
 ) -> List[Finding]:
     findings = _count_findings(len(images), recipe)
     readable = []
@@ -219,4 +244,6 @@ def check_images(
         findings.extend(_duplicate_findings(readable, recipe, embed_images))
         if recipe.likeness == FACE:
             findings.extend(_face_findings(readable, recipe, detect_faces))
+        if recipe.likeness == CUTOUT:
+            findings.extend(_subject_findings(readable, recipe, subject_shares))
     return findings

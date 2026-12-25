@@ -5,7 +5,7 @@
 	import { qualityNote } from '../lib/baseModels.js';
 	import { boundNote, extraSides, fitToSteps, isExtra, optionSummaries, toggleExtra, withResolution } from '../lib/runForm.js';
 
-	let { form = $bindable(), choices, fixed = [], prompts, samplesText } = $props();
+	let { form = $bindable(), choices, byFace, fixed = [], prompts, samplesText } = $props();
 
 	const FIXED_NOTE = 'As in the LoRA this run starts from.';
 	const STEPS = 'max_steps';
@@ -19,12 +19,13 @@
 		['seed', 'Seed']
 	];
 	const QUALITY_OPTIONS = [
-		['anchor_weight', 'Anchor weight', 'Keeps the changes of the LoRA small, so the person shows up less in images without the trigger word. 0 turns it off.'],
+		['anchor_weight', 'Anchor weight', 'Keeps the changes of the LoRA small, so what you trained shows up less in images without the trigger word. 0 turns it off.'],
 		['rank_floor', 'Rank at high noise', 'Trains only this many ranks on the noisiest steps and every rank on the clearest ones, which can help with few images. 0 turns it off.'],
 		['face_weight', 'Weight outside the face', 'From 0 to 1. Below 1, the training cares less about what lies outside the face found on each image. 1 turns it off.'],
 		['preservation', 'Preservation weight', 'The strength behind Trigger word only, above. Keeps the images of the class word without the trigger word close to the base model. 0 turns it off.'],
 		['preservation_every', 'Preserve every (steps)', 'Does the preservation on one step out of this many, to save time. 1 does it on every step. Has no effect while the preservation weight is 0.']
 	];
+	const FACE_ONLY = ['face_weight'];
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
 	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
 	const QUALITY_HELP = 'These options are off by default. Only the anchor and the preservation were measured, on one character: preservation at 1 on every step gave the best result, the lighter settings gave little. Change one at a time to compare.';
@@ -37,6 +38,7 @@
 
 	let lowered = $state([]);
 	let paired = false;
+	const qualityOptions = $derived(QUALITY_OPTIONS.filter(([name]) => byFace || !FACE_ONLY.includes(name)));
 	const summaries = $derived(optionSummaries(form));
 
 	const plain = (values) => values.map((value) => ({ value, label: value }));
@@ -140,7 +142,7 @@
 		<legend class="text-sm font-semibold text-fg">Quality, experimental</legend>
 		<p class={HELP}>{QUALITY_HELP}</p>
 		<div class="grid grid-cols-2 items-start gap-3">
-			{#each QUALITY_OPTIONS as entry (entry[0])}
+			{#each qualityOptions as entry (entry[0])}
 				{@render number(entry)}
 			{/each}
 		</div>

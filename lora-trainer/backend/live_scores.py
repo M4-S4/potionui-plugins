@@ -1,10 +1,10 @@
 import json
 import threading
 
-from . import LOGGER, gpu_guard, identity, monitor, paths, runs
+from . import LOGGER, cutouts, gpu_guard, identity, monitor, paths, runs
 from .engine_modules import checkpoint, protocol, run_files
+from .recipes import CUTOUT
 
-LIKENESS_FILE = "likeness.json"
 CPU = "cpu"
 DRAWN = (protocol.PHASE, protocol.FINISHED)
 LOCK = threading.Lock()
@@ -23,7 +23,7 @@ def rounds(run):
 
 
 def _path(run_id):
-    return paths.run_folder(run_id) / LIKENESS_FILE
+    return paths.run_folder(run_id) / identity.CURVE_FILE
 
 
 def curve(run_id):
@@ -41,9 +41,8 @@ def _write(run_id, points):
 def available(run):
     from src.plugin_api import media
 
-    models, _ = identity.scorer(run, media)
-    found = [getattr(media, name)() for name in models]
-    return all(model["available"] and model.get("device", CPU) == CPU for model in found)
+    here = all(model["available"] and model.get("device", CPU) == CPU for model in identity.models(run, media))
+    return here and (identity.basis(run) != CUTOUT or cutouts.fits_in_memory())
 
 
 def update(run_id):
@@ -56,7 +55,8 @@ def update(run_id):
         missing = {step: files for step, files in rounds(run).items() if step not in scored}
         if not missing or not available(run):
             return False
-        _, vectors = identity.scorer(run, media)
+        identity.settle(run)
+        vectors = identity.vectors_of(run, media)
         with gpu_guard.own():
             reference = identity.reference_of(run, vectors)
             if reference is None:

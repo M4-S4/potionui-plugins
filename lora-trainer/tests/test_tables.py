@@ -12,6 +12,7 @@ EXPECTED_COLUMNS = {
     ],
     "lora_trainer_dataset_items": [
         "id", "dataset_id", "media_ref", "caption", "state", "preflight", "created_at", "updated_at", "variants", "styled_captions",
+        "captioned_for",
     ],
     "lora_trainer_dataset_versions": ["id", "dataset_id", "fingerprint", "created_at"],
     "lora_trainer_runs": [

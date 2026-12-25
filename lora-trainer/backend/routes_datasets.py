@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from src.plugin_api import User, get_current_active_user
 
-from . import dataset_items, datasets
+from . import caption_types, dataset_items, datasets
 from .errors import Invalid
 from .routes_common import answer
 
@@ -41,6 +41,7 @@ def item_view(item):
     return {
         **item, "media_ref": json.loads(item["media_ref"]), "preflight": json.loads(item["preflight"]) if item["preflight"] else None,
         "variants": dataset_items.variants_of(item), dataset_items.STYLED: dataset_items.styled_of(item),
+        caption_types.COLUMN: caption_types.read(item),
     }
 
 

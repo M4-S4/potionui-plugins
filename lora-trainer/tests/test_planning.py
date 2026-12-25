@@ -7,7 +7,7 @@ from functools import partial
 import pytest
 
 import src.plugin_api.limits as core_limits
-from backend import access, base_models, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, planning, runs
+from backend import access, base_models, caption_types, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, planning, runs
 from backend.api import router
 from backend.errors import Forbidden, Invalid
 from backend.recipes import CHARACTER
@@ -765,3 +765,16 @@ def test_a_family_asked_for_a_base_model_of_the_other_kind_is_a_blocking_finding
     report = preflight(sdxl, request=asked)
 
     assert [finding["message"] for finding in report["findings"] if finding["severity"] == "blocking"] == [f"The base model cannot be trained on: {reason}"]
+
+
+def test_captions_written_for_another_type_give_one_warning_until_they_are_kept(world):
+    _, items = world.fill()
+    datasets.update(world.owner, world.dataset["id"], recipe="style")
+    dataset_items.set_caption(world.owner, items[0]["id"], "a woman smiling at the camera")
+
+    [finding] = [found for found in preflight(world)["findings"] if found["code"] == "captions_of_another_type"]
+
+    assert (finding["severity"], finding["detail"]) == ("warning", {"count": COUNT - 1})
+    assert "Character, not Style" in finding["message"]
+    caption_types.keep(world.dataset["id"])
+    assert "captions_of_another_type" not in {found["code"] for found in preflight(world)["findings"]}

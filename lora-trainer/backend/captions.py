@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from PIL import Image, ImageOps
 from src.plugin_api import generate_ulid
 
-from . import dataset_items, datasets, paths
+from . import caption_types, dataset_items, datasets, paths
 from .engine_modules import captions as caption_text
 from .errors import Conflict, TrainerError
 from .recipes import RECIPES
@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 class Job:
     total: int
     style: str = dataset_items.PROSE
+    rewrite: bool = False
     state: str = RUNNING
     done: int = 0
     failed: int = 0
@@ -168,16 +169,17 @@ async def caption_item(user, dataset, item, style=dataset_items.PROSE):
     return texts
 
 
-def _uncaptioned(item, style):
-    return item["state"] == dataset_items.ACTIVE and not dataset_items.caption_for(item, style)
+def _to_write(item, style, rewrite):
+    missing = style in caption_types.read(item) if rewrite else not dataset_items.caption_for(item, style)
+    return item["state"] == dataset_items.ACTIVE and missing
 
 
-def _pending(user, item_id, style):
+def _pending(user, item_id, job):
     try:
         item = datasets.child(user, dataset_items.TABLE, item_id, "item")
     except TrainerError:
         return None
-    return item if _uncaptioned(item, style) else None
+    return item if _to_write(item, job.style, job.rewrite) else None
 
 
 async def _run(user, dataset, item_ids, job):
@@ -188,7 +190,7 @@ async def _run(user, dataset, item_ids, job):
             if job.stopping:
                 job.state = CANCELLED
                 return
-            item = _pending(user, item_id, job.style)
+            item = _pending(user, item_id, job)
             if item is not None:
                 try:
                     text, *variants = await caption_item(user, dataset, item, job.style)
@@ -197,7 +199,7 @@ async def _run(user, dataset, item_ids, job):
                         raise
                     job.failed += 1
                     continue
-                if _pending(user, item_id, job.style) is not None:
+                if _pending(user, item_id, job) is not None:
                     dataset_items.set_caption(user, item_id, text, job.style)
                     if job.style == dataset_items.PROSE:
                         dataset_items.set_variants(user, item_id, variants)
@@ -212,7 +214,7 @@ async def _run(user, dataset, item_ids, job):
         job.state, job.error = FAILED, {"code": UNEXPECTED_CODE, "message": UNEXPECTED_MESSAGE}
 
 
-async def start(user, dataset_id, style=dataset_items.PROSE):
+async def start(user, dataset_id, style=dataset_items.PROSE, rewrite=False):
     dataset_items.check_style(style, tuple(INSTRUCTIONS))
     dataset = datasets.own(user, dataset_id)
     current = JOBS.get(dataset_id)
@@ -221,11 +223,17 @@ async def start(user, dataset_id, style=dataset_items.PROSE):
     writer = writer_state(user)
     if not writer["available"]:
         raise Conflict("captioning_unavailable", writer["message"])
-    item_ids = [item["id"] for item in dataset_items.list_for(user, dataset_id) if _uncaptioned(item, style)]
-    job = Job(total=len(item_ids), style=style)
+    item_ids = [item["id"] for item in dataset_items.list_for(user, dataset_id) if _to_write(item, style, rewrite)]
+    job = Job(total=len(item_ids), style=style, rewrite=rewrite)
     JOBS[dataset_id] = job
     job.task = asyncio.get_running_loop().create_task(_run(user, dataset, item_ids, job))
     return job.view()
+
+
+def keep(user, dataset_id):
+    datasets.own(user, dataset_id)
+    caption_types.keep(dataset_id)
+    return state(user, dataset_id)
 
 
 def cancel(user, dataset_id):

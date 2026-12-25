@@ -7,7 +7,7 @@ import pytest
 from PIL import Image, ImageFilter
 
 from backend import compat, image_checks, preflight
-from backend.recipes import CHARACTER, OBJECT, STYLE
+from backend.recipes import CHARACTER, CREATURE, OBJECT, STYLE
 from engine.config import Buckets
 
 SIDE = 512
@@ -65,6 +65,10 @@ def one_face_each(paths, min_score):
     return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9}] for _ in paths]
 
 
+def all_large(paths):
+    return [0.5] * len(paths)
+
+
 def check(images, embed_images=distinct_vectors, detect_faces=one_face_each):
     return image_checks.check_images(images, CHARACTER, TRIGGER, BUCKETS, embed_images, detect_faces)
 
@@ -113,7 +117,7 @@ def test_a_recipe_that_is_not_about_a_face_does_not_look_for_faces(dataset, reci
         asked.append(paths)
         return [[] for _ in paths]
 
-    findings = image_checks.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect)
+    findings = image_checks.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect, subject_shares=all_large)
 
     assert asked == []
     assert not {"no_face", "face_model_missing"} & set(codes(findings))
@@ -555,3 +559,42 @@ def test_an_image_that_shows_several_faces_gives_a_warning_with_their_number(dat
     assert "3 faces" in finding.message
     assert "no_face" not in codes(findings)
     assert preflight.summarize(findings).can_launch
+
+
+def subject_findings(images, recipe, subject_shares):
+    findings = image_checks.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each, subject_shares=subject_shares)
+    return [finding for finding in findings if finding.code in {"small_subject", "no_subject", "matting_model_missing"}]
+
+
+@pytest.mark.parametrize("recipe", [OBJECT, CREATURE])
+def test_an_image_where_the_subject_is_too_small_or_absent_gives_a_warning(dataset, recipe):
+    limit = recipe.min_subject_share
+    images = dataset(4)
+
+    findings = subject_findings(images, recipe, lambda paths: [limit, limit / 2, 0.0, 1.0])
+
+    assert [(finding.code, finding.item_id, finding.severity) for finding in findings] == [
+        ("small_subject", "item-1", preflight.WARNING), ("no_subject", "item-2", preflight.WARNING),
+    ]
+    assert findings[0].detail == {"share": limit / 2, "threshold": limit}
+
+
+def test_a_very_small_subject_is_never_said_to_fill_nothing(dataset):
+    [finding] = subject_findings(dataset(1), CREATURE, lambda paths: [0.002])
+
+    assert "about 1 %" in finding.message
+
+
+@pytest.mark.parametrize("recipe", [CHARACTER, STYLE])
+def test_the_size_of_the_subject_is_not_looked_at_for_a_person_or_a_style(dataset, recipe):
+    assert subject_findings(dataset(2), recipe, lambda paths: pytest.fail("no subject may be cut out")) == []
+
+
+def test_without_a_background_removal_model_one_warning_says_what_is_lost(dataset):
+    def missing(paths):
+        raise FileNotFoundError("no model")
+
+    [finding] = subject_findings(dataset(3), CREATURE, missing)
+
+    assert (finding.code, finding.severity, finding.item_id) == ("matting_model_missing", preflight.WARNING, None)
+    assert "BiRefNet" in finding.message

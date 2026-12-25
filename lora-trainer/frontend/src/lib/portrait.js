@@ -64,8 +64,13 @@ export function likenessCurve(scores, total, width, height) {
 	return { path: points.map(({ x, y }, index) => `${index ? 'L' : 'M'}${x},${y}`).join(''), points };
 }
 
+const COMPARED = {
+	image: 'How close the samples are to the images of the dataset.',
+	cutout: 'How close the subject of the samples is to the one of the dataset, both cut out of their background.'
+};
+
 export function likenessNote({ scored, scores, likeness }, live) {
-	if (scores.length) return likeness === 'image' ? 'How close the samples are to the images of the dataset.' : 'How close the faces of the samples are to the ones of the dataset.';
+	if (scores.length) return COMPARED[likeness] ?? 'How close the faces of the samples are to the ones of the dataset.';
 	if (!live) return 'The likeness was not followed during this training.';
 	return scored ? 'The first point comes after the first samples.' : 'The likeness is computed at the end: this server cannot do it on the processor during a training.';
 }

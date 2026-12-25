@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from src.plugin_api import generate_ulid
 
 from . import (
-    access, base_models, compat, dataset_items, dataset_versions, datasets, disk, faces, fitting, gpu_guard, image_checks, limits, paths,
+    access, base_models, caption_types, compat, dataset_items, dataset_versions, datasets, disk, faces, fitting, gpu_guard, image_checks, limits, paths,
     run_config, run_options, runs, settings, source, tuning, weights,
 )
 from . import preflight as checks
@@ -59,6 +59,19 @@ def _image_findings(user, items, dataset, recipe, buckets, style):
             )
 
 
+def _caption_type_findings(items, dataset, style):
+    others = [found for item in items if (found := caption_types.read(item).get(style))]
+    if not others:
+        return []
+    wrote = " and ".join(RECIPES[name].label for name in dict.fromkeys(others))
+    return [checks.Finding(
+        "captions_of_another_type", checks.WARNING,
+        f"{len(others)} of the captions were written for the type {wrote}, not {RECIPES[dataset['recipe']].label}, and may describe what this type should leave out. "
+        "Write them again or keep them, in the Images tab.",
+        detail={"count": len(others)},
+    )]
+
+
 def _space_findings(user, free_bytes, needed_bytes):
     return [
         *checks.check_disk(free_bytes, needed_bytes),
@@ -100,6 +113,7 @@ def _plan(user, app, dataset_id, request):
     findings, layout = _readiness(app, adapter, denoiser["path"], lambda path: base_models.layout(adapter, path, single))
     buckets = engine_config.Buckets(**run_config.buckets(adapter, options))
     findings += _image_findings(user, items, dataset, recipe, buckets, adapter.caption_style)
+    findings += _caption_type_findings(items, dataset, adapter.caption_style)
     plan = SimpleNamespace(
         findings=findings, options=options, found=found, estimate=None, free_bytes=None, version=None, config=None, origin=origin,
         caption_style=adapter.caption_style,

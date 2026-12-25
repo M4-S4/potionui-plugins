@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canResume, isFailed, isRunning, jobLine, jobPercent, modelStyleNote, nextJob, readJob, readWriter, startBlocker, styleHelp, styleLabel, stylePlaceholder } from './captions.js';
+import { canResume, isFailed, isRunning, jobLine, jobPercent, modelStyleNote, nextJob, otherTypeNote, readJob, readWriter, startBlocker, styleHelp, styleLabel, stylePlaceholder } from './captions.js';
+import { RECIPES } from './testSupport.js';
 
 const job = (fields) => readJob({ state: 'idle', total: 0, done: 0, failed: 0, error: null, template: 'ann woman, ', ...fields });
 
@@ -108,4 +109,10 @@ test('the captions panel says whether the chosen model trains on the style shown
 	assert.match(modelStyleNote('tags', 'tags', 'Anima'), /^Anima.*trains on these\.$/);
 	assert.match(modelStyleNote('tags', 'prose', 'MOSS-Image'), /^MOSS-Image.*trains on the Prose captions instead\.$/);
 	assert.equal(modelStyleNote('tags', 'prose', ''), '');
+});
+
+test('captions written for other types are counted and those types named once', () => {
+	assert.equal(otherTypeNote([], RECIPES, 'creature'), '');
+	assert.match(otherTypeNote(['character'], RECIPES, 'creature'), /^1 caption was written for the type Character, .* Animal should leave out/);
+	assert.match(otherTypeNote(['character', 'style', 'character'], RECIPES, 'creature'), /^3 captions were written for the type Character and Style,/);
 });

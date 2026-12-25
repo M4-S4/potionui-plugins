@@ -1,11 +1,13 @@
 import math
 import statistics
 
-from . import checkpoints, dataset_versions, faces, paths, runs
+from . import checkpoints, cutouts, dataset_versions, faces, paths, runs
 from .engine_modules import run_files
-from .recipes import FACE, RECIPES
+from .recipes import CUTOUT, FACE, IMAGE, RECIPES
 
 SCORE = "score"
+CURVE_FILE = "likeness.json"
+BASIS_FILE = "likeness-basis.txt"
 PRIOR_SPREAD = 0.044
 MEASURED_SPREAD_FROM = 5
 CONFIDENCE = 1.96
@@ -39,6 +41,16 @@ def image_vectors(embed_images):
     return lambda images: list(embed_images(images)) if images else []
 
 
+def subject_vectors(embed_images):
+    def vectors(images):
+        subjects = [found.path for found in cutouts.of(images)] if images else []
+        shown = [path for path in subjects if path is not None]
+        embedded = iter(embed_images(shown) if shown else [])
+        return [None if path is None else next(embedded) for path in subjects]
+
+    return vectors
+
+
 def recipe_of(run):
     return RECIPES[dataset_versions.manifest(run["dataset_version_id"])["recipe"]]
 
@@ -53,10 +65,38 @@ def reference_of(run, vectors):
     return _unit([sum(column) / len(found) for column in zip(*found)])
 
 
-def scorer(run, media):
-    if recipe_of(run).likeness == FACE:
-        return FACE_MODELS, face_vectors(faces.find, media.embed_faces)
-    return IMAGE_MODELS, image_vectors(media.embed_images)
+def basis(run):
+    wanted = recipe_of(run).likeness
+    if wanted != CUTOUT:
+        return wanted
+    folder = paths.run_folder(run["id"])
+    if (folder / BASIS_FILE).is_file():
+        return (folder / BASIS_FILE).read_text(encoding="utf-8")
+    scored = (folder / CURVE_FILE).is_file() or any(row["identity_score"] is not None for row in runs.checkpoints_of(run["id"]))
+    return CUTOUT if not scored and cutouts.model_file() is not None else IMAGE
+
+
+def settle(run):
+    if recipe_of(run).likeness == CUTOUT:
+        (paths.run_folder(run["id"]) / BASIS_FILE).write_text(basis(run), encoding="utf-8")
+
+
+def shown_basis(run):
+    found = basis(run)
+    return {"likeness": found, "whole_images": found == IMAGE and recipe_of(run).likeness == CUTOUT}
+
+
+def models(run, media):
+    found = basis(run)
+    listed = [getattr(media, name)() for name in (FACE_MODELS if found == FACE else IMAGE_MODELS)]
+    return [*listed, {"available": cutouts.model_file() is not None}] if found == CUTOUT else listed
+
+
+def vectors_of(run, media):
+    found = basis(run)
+    if found == FACE:
+        return face_vectors(faces.find, media.embed_faces)
+    return (subject_vectors if found == CUTOUT else image_vectors)(media.embed_images)
 
 
 def samples(run, row):

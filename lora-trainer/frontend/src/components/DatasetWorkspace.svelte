@@ -9,13 +9,14 @@
 	import TrainingScreen from './TrainingScreen.svelte';
 	import { createTraining } from './training.svelte.js';
 	import { getLibraryItem } from '../lib/client.js';
+	import { recipeOf } from '../lib/datasetForm.js';
 	import { ACTIVE } from '../lib/items.js';
 	import { createThumbnails } from '../lib/media.js';
 	import { isLive } from '../lib/runs.js';
 	import { datasetTabs, runsOf } from '../lib/tabs.js';
 	import { DATASET, NEW_RUN, RESULTS, RUN, datasetView, newRunView, resultView, resultsView, runView } from '../lib/view.js';
 
-	let { api, admin, dataset = $bindable(), items = $bindable(), view, tab, live, menu, notice, onView, onDataset, onOpenModels } = $props();
+	let { api, admin, recipes, dataset = $bindable(), items = $bindable(), view, tab, live, menu, notice, onView, onDataset, onOpenModels } = $props();
 
 	const VIEWS = { [DATASET]: datasetView, [NEW_RUN]: newRunView, [RESULTS]: resultsView };
 
@@ -65,8 +66,8 @@
 {/snippet}
 
 <Frame tabs={datasetTabs(items, own)} {tab} {live} viewedId={view.runId} {notice} {crumbs} onTab={showTab} onOpenRun={onView}>
-	<ImagesScreen {api} {dataset} bind:items bind:opened hidden={tab !== DATASET} {thumbnails} modelStyle={training.captionStyle} family={training.family} onDataset={changed} {bar} />
-	<TrainingScreen {api} {admin} {training} bind:items hidden={!settings} {thumbnails} liveRuns={live.shown} onOpenRun={onView} onOpenItem={openItem} {bar} />
+	<ImagesScreen {api} {recipes} {dataset} bind:items bind:opened hidden={tab !== DATASET} {thumbnails} modelStyle={training.captionStyle} family={training.family} onDataset={changed} {bar} />
+	<TrainingScreen {api} {admin} byFace={recipeOf(recipes, dataset.recipe)?.likeness === 'face'} {training} bind:items hidden={!settings} {thumbnails} liveRuns={live.shown} onOpenRun={onView} onOpenItem={openItem} {bar} />
 	{#if view.screen === RUN}
 		{#key view.runId}
 			<RunScreen

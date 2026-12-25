@@ -34,6 +34,7 @@
 	const live = createLiveRuns(untrack(() => api));
 	const thumbnails = createThumbnails((id) => getLibraryItem(api, id));
 	const message = $derived(statusError ? { tone: 'danger', text: statusError } : status && statusNotice(status));
+	const recipes = $derived(status?.recipes ?? []);
 	const canTrain = $derived(status?.canTrain === true);
 	const byRun = $derived(view.screen === RUN || view.screen === RESULT);
 	const datasetId = $derived(view.datasetId ?? live.runs.find(({ id }) => id === view.runId)?.dataset_id ?? null);
@@ -99,19 +100,19 @@
 
 {#snippet notice()}{#if message}<div class="px-4 pt-3"><Notice tone={message.tone} text={message.text} /></div>{/if}{/snippet}
 {#snippet menu(on)}
-	<DatasetMenu {api} {datasets} runs={live.runs} {thumbnails} currentId={datasetId} {on} {canTrain} onOpen={(id) => show(datasetView(id))} onNew={() => show(newDatasetView())} onChanged={changed} onRemoved={removed} />
+	<DatasetMenu {api} {recipes} {datasets} runs={live.runs} {thumbnails} currentId={datasetId} {on} {canTrain} onOpen={(id) => show(datasetView(id))} onNew={() => show(newDatasetView())} onChanged={changed} onRemoved={removed} />
 {/snippet}
 {#snippet crumbs()}{@render menu(true)}{/snippet}
 
 <div class="lt-page flex h-full min-h-0 flex-col bg-canvas text-fg">
 	{#if datasetId}
 		{#key datasetId}
-			<DatasetPage {api} admin={isAdmin(user)} {datasetId} {view} tab={tabOf(view)} {live} {menu} {notice} onView={show} onDataset={changed} onOpenModels={() => navigate?.(MODELS)} />
+			<DatasetPage {api} {recipes} admin={isAdmin(user)} {datasetId} {view} tab={tabOf(view)} {live} {menu} {notice} onView={show} onDataset={changed} onOpenModels={() => navigate?.(MODELS)} />
 		{/key}
 	{:else}
 		<Frame tabs={datasetTabs([], [])} tab={byRun ? tabOf(view) : tabOf(datasetView(''))} disabled {live} {notice} {crumbs} onTab={() => {}} onOpenRun={show}>
-			{#if adding}
-				<NewDatasetScreen {api} onCreated={created} onCancel={datasets.length ? () => show(listView()) : undefined} />
+			{#if adding && recipes.length}
+				<NewDatasetScreen {api} {recipes} onCreated={created} onCancel={datasets.length ? () => show(listView()) : undefined} />
 			{:else if byRun && live.loaded}
 				{#key view.runId}
 					{#if view.screen === RUN}

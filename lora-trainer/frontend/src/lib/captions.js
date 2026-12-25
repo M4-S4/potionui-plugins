@@ -1,5 +1,6 @@
 import { PROSE } from './items.js';
-import { countOf, list, textOf } from './values.js';
+import { recipeLabel } from './datasetForm.js';
+import { countOf, counted, list, textOf } from './values.js';
 
 export const POLL_MS = 1500;
 const IDLE = 'idle';
@@ -12,7 +13,7 @@ const NO_WRITER = 'Captions cannot be written automatically on this server';
 const NOTHING_TO_CAPTION = 'Every active image already has a caption';
 const STOPPED = 'Captioning stopped on an error';
 const STYLES = {
-	[PROSE]: { label: 'Prose', placeholder: 'Describe the pose, framing, clothing, setting and light' },
+	[PROSE]: { label: 'Prose', placeholder: 'Describe what changes from one image to the next' },
 	tags: { label: 'Tags', placeholder: '1girl, smile, upper body, park, daylight' },
 	json: { label: 'JSON', placeholder: '{"high_level_description": "…", "compositional_deconstruction": {…}}' }
 };
@@ -83,6 +84,12 @@ export function canResume(job, uncaptioned, style = PROSE) {
 export function startBlocker(writer, uncaptioned) {
 	if (!writer.available) return writer.message;
 	return uncaptioned > 0 ? '' : NOTHING_TO_CAPTION;
+}
+
+export function otherTypeNote(types, recipes, recipe) {
+	if (!types.length) return '';
+	const written = [...new Set(types)].map((id) => recipeLabel(recipes, id)).join(' and ');
+	return `${counted(types.length, 'caption was', 'captions were')} written for the type ${written}, and may describe what ${recipeLabel(recipes, recipe)} should leave out.`;
 }
 
 function failedNote(job) {

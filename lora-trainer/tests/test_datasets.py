@@ -177,7 +177,7 @@ def test_an_admin_sees_another_users_dataset_and_may_delete_it_but_not_change_it
 def test_the_recipes_a_dataset_accepts_are_the_recipes_the_plugin_knows(trainers):
     from backend import recipes
 
-    assert list(recipes.RECIPES) == ["character", "style", "object"]
+    assert list(recipes.RECIPES) == ["character", "style", "object", "creature"]
     assert all(create(name=name, recipe=name)["recipe"] == name for name in recipes.RECIPES)
 
 

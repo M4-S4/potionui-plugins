@@ -16,6 +16,10 @@ export function itemCounts(items, style = PROSE) {
 	};
 }
 
+export function captionTypes(items, style = PROSE) {
+	return items.filter((item) => item.state === ACTIVE && item.captioned_for?.[style]).map((item) => item.captioned_for[style]);
+}
+
 export function switchedState(item) {
 	return item.state === ACTIVE ? EXCLUDED : ACTIVE;
 }

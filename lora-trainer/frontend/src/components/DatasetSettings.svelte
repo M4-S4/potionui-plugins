@@ -1,12 +1,12 @@
 <script>
 	import Block from './Block.svelte';
-	import Segmented from './Segmented.svelte';
+	import TypeChoice from './TypeChoice.svelte';
 	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
-	import { RECIPES, recipeOf } from '../lib/datasetForm.js';
+	import { recipeOf } from '../lib/datasetForm.js';
 
-	let { form = $bindable(), errors, onSave = undefined, onRecipe } = $props();
+	let { form = $bindable(), recipes, errors, onSave = undefined, onRecipe } = $props();
 
-	const recipe = $derived(recipeOf(form.recipe));
+	const recipe = $derived(recipeOf(recipes, form.recipe));
 </script>
 
 {#snippet field(name, label, help, attributes = {})}
@@ -20,9 +20,9 @@
 
 <Block title="Dataset">
 	{@render field('name', 'Name')}
-	<Segmented label="Type" options={RECIPES} value={form.recipe} onchange={onRecipe} />
+	<TypeChoice {recipes} value={form.recipe} onchange={onRecipe} />
 	<div class="grid grid-cols-2 items-start gap-3">
 		{@render field('trigger_word', 'Trigger word', 'A rare word that will call the trained subject in a prompt.', { autocomplete: 'off', spellcheck: false })}
-		{@render field('class_word', 'Class word', recipe.classHint)}
+		{@render field('class_word', 'Class word', recipe?.class_hint)}
 	</div>
 </Block>

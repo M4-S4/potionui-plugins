@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { datasetGroups, fileGroups, modelGroups, nextRow, rowsOf } from './menus.js';
+import { RECIPES } from './testSupport.js';
 
 const DATASETS = [
 	{ id: 'd1', name: 'Lake', recipe: 'style', images: 12, trigger_word: 'lakestyle', class_word: 'painting' },
@@ -14,13 +15,20 @@ const MODELS = [
 const ids = (groups) => rowsOf(groups).map(({ id }) => id);
 
 test('the datasets are grouped by type and found by name, type or words', () => {
-	const groups = datasetGroups(DATASETS, [], '');
+	const groups = datasetGroups(DATASETS, [], '', RECIPES);
 
 	assert.deepEqual(groups.map(({ label }) => label), ['Character', 'Style']);
 	assert.deepEqual(ids(groups), ['d2', 'd1']);
-	for (const query of [' LAKE ', 'style', 'painting']) assert.deepEqual(ids(datasetGroups(DATASETS, [], query)), ['d1'], query);
-	assert.deepEqual(datasetGroups(DATASETS, [], 'zzz'), []);
+	for (const query of [' LAKE ', 'style', 'painting']) assert.deepEqual(ids(datasetGroups(DATASETS, [], query, RECIPES)), ['d1'], query);
+	assert.deepEqual(datasetGroups(DATASETS, [], 'zzz', RECIPES), []);
 	assert.equal(rowsOf(groups)[0].text, '2 images · not trained yet');
+});
+
+test('a dataset of a type this server does not know stays in the menu under its id', () => {
+	const groups = datasetGroups([...DATASETS, { ...DATASETS[0], id: 'd9', recipe: 'landscape' }], [], '', RECIPES);
+
+	assert.deepEqual(groups.map(({ label }) => label), ['Character', 'Style', 'landscape']);
+	assert.ok(ids(groups).includes('d9'));
 });
 
 test('the models are grouped by family with their size, and one this server cannot train on is disabled with its reason', () => {

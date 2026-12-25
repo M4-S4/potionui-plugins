@@ -155,7 +155,7 @@ class DatasetsTool(LoraTrainerTool):
     name = "lora_trainer_datasets"
     user_description = "Lists your LoRA Trainer datasets."
     description = (
-        "List the user's LoRA Trainer datasets: the image sets a LoRA of a person is trained on. "
+        "List the user's LoRA Trainer datasets: the image sets a LoRA is trained on. "
         "Returns id, name, recipe, trigger word and class word of each."
     )
 
@@ -180,7 +180,7 @@ class RunTool(LoraTrainerTool):
     user_description = "Reads one LoRA training run, with its checkpoints and their identity scores."
     description = (
         "Read one LoRA Trainer run by id: state, step, error if any, and its checkpoints with the identity score "
-        "of each (higher means the samples look more like the dataset person; null until scored)."
+        "of each (higher means the samples look more like the subject of the dataset; null until scored)."
     )
     properties = {RUN_ID: {"type": "string", "description": "Id of the run, from lora_trainer_runs"}}
     required = (RUN_ID,)
