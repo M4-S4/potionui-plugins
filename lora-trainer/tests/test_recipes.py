@@ -53,3 +53,11 @@ def test_the_captions_of_a_type_leave_out_what_the_lora_must_learn(recipe, words
     for instruction in (recipe.caption_instruction, recipe.tag_instruction, recipe.json_instruction):
         silent = instruction[instruction.rindex("Do not "):]
         assert all(word in silent for word in (*words, "trigger word"))
+
+
+def test_the_captions_of_a_whole_outfit_leave_out_its_accessories_and_those_of_one_garment_tell_the_other_clothes():
+    for instruction in (CLOTHING.caption_instruction, CLOTHING.tag_instruction, CLOTHING.json_instruction):
+        whole = instruction[instruction.index("whole outfit"):instruction.rindex("Do not ")]
+        assert all(word in whole for word in ("headwear", "jewelry", "shoes", "mention none of it"))
+        assert "the other clothes when the {class_word} is a single garment or accessory" in instruction
+        assert "rest of the outfit" not in instruction

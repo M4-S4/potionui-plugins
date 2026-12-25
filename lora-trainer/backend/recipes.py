@@ -8,6 +8,9 @@ IMAGE = "image"
 CUTOUT = "cutout"
 JUDGE = "judge"
 SMALL_SUBJECT = 0.05
+WHOLE_OUTFIT = (
+    "When the {class_word} is a whole outfit, such as a costume or a uniform, everything the person wears belongs to it, headwear, jewelry, belt, stockings and shoes included: mention none of it. "
+)
 SAME_FACE = 0.35
 ALIKE = 0.87
 PERSON_CONSENT = "The person shown in the images of this dataset agreed to have a LoRA trained on their likeness."
@@ -256,27 +259,27 @@ CLOTHING = replace(
     id="clothing",
     label="Clothing",
     advice="Learns one outfit or one accessory. Add 15 images or more of that same one, worn by several people, with varied positions, places and light.",
-    captions_describe="the person who wears it, their position, the rest of the outfit, the setting and the light",
-    class_hint="What the clothing is, such as dress, jacket or sneakers.",
+    captions_describe="the person who wears it, their position, the setting, the light, and the other clothes unless you train a whole outfit",
+    class_hint="What the clothing is, such as dress, jacket or sneakers, or costume for a whole outfit.",
     caption_instruction=(
         "Write three different captions for this photo, to train an image model on one piece of clothing or accessory in it, the {class_word}. "
-        "Each caption is one or two plain sentences that describe the person who wears it, with their hair and their look, their position, the rest of the outfit, the setting and the light, "
-        "in other words than the other captions. "
-        "Do not describe the cut, the colors, the fabric, the pattern or the logo of the {class_word}, do not name its brand, "
+        "Each caption is one or two plain sentences that describe the person who wears it, with their hair and their look, their position, the setting and the light, "
+        "and the other clothes when the {class_word} is a single garment or accessory, in other words than the other captions. " + WHOLE_OUTFIT
+        + "Do not describe the cut, the colors, the fabric, the pattern or the logo of the {class_word}, do not name its brand, "
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
     ),
     tag_instruction=(
         "Write the Danbooru tags of this image, to train an image model on one piece of clothing or accessory in it, the {class_word}. "
         "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
         "Start with the number of characters, such as 1girl, 1boy or no humans, "
-        "then tag the hair, the eyes and the look of the person who wears it, the pose, the rest of the outfit, the framing, the setting and the light. "
-        "Do not tag the {class_word}, its cut, its colors, its fabric, its pattern or its logo, do not name its brand, "
+        "then tag the hair, the eyes and the look of the person who wears it, the pose, the framing, the setting and the light, and the other clothes when the {class_word} is a single garment or accessory. " + WHOLE_OUTFIT
+        + "Do not tag the {class_word}, its cut, its colors, its fabric, its pattern or its logo, do not name its brand, "
         "do not write a quality or score tag, and do not add a trigger word or a sentence."
     ),
     json_instruction=(
         "Write the caption of this image, to train an image model on one piece of clothing or accessory in it, the {class_word}. " + JSON_SHAPE
-        + "Describe the person who wears it and the rest of the outfit. "
-        "Do not describe the cut, the colors, the fabric, the pattern or the logo of the {class_word} in any value, do not name its brand, and do not add a trigger word."
+        + "Describe the person who wears it, and the other clothes when the {class_word} is a single garment or accessory. " + WHOLE_OUTFIT
+        + "Do not describe the cut, the colors, the fabric, the pattern or the logo of the {class_word} in any value, do not name its brand, and do not add a trigger word."
     ),
     sample_prompts=(
         "{subject} worn by a woman with short red hair, full-body shot, walking down a city street in daylight",
