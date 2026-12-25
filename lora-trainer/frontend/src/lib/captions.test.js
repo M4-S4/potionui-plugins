@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canResume, isFailed, isRunning, jobLine, jobPercent, nextJob, readJob, readWriter, startBlocker, styleHelp, styleLabel, stylePlaceholder } from './captions.js';
+import { canResume, isFailed, isRunning, jobLine, jobPercent, modelStyleNote, nextJob, readJob, readWriter, startBlocker, styleHelp, styleLabel, stylePlaceholder } from './captions.js';
 
 const job = (fields) => readJob({ state: 'idle', total: 0, done: 0, failed: 0, error: null, template: 'ann woman, ', ...fields });
 
@@ -102,4 +102,10 @@ test('each caption style has its own label, example and advice, and an unknown o
 	assert.equal(styleLabel('json'), 'JSON');
 	assert.match(styleHelp('json'), /high_level_description/);
 	assert.equal(styleHelp('haiku'), '');
+});
+
+test('the captions panel says whether the chosen model trains on the style shown', () => {
+	assert.match(modelStyleNote('tags', 'tags', 'Anima'), /^Anima.*trains on these\.$/);
+	assert.match(modelStyleNote('tags', 'prose', 'MOSS-Image'), /^MOSS-Image.*trains on the Prose captions instead\.$/);
+	assert.equal(modelStyleNote('tags', 'prose', ''), '');
 });

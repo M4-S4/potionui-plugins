@@ -1,10 +1,12 @@
-import { itemCounts } from './items.js';
 import { hasResult, isStopped, toExport } from './runs.js';
 import { PART, counted } from './values.js';
 import { DATASET, DATASET_TABS, NEW_RUN, RESULTS } from './view.js';
 
 const LABELS = { [DATASET]: 'Images', [NEW_RUN]: 'Training', [RESULTS]: 'Results' };
 const KEY_STEPS = { ArrowRight: 1, ArrowLeft: -1 };
+
+export const tabId = (id) => `tab-${id}`;
+export const panelId = (id) => `panel-${id}`;
 
 export function runsOf(runs, datasetId) {
 	return runs.filter((run) => run.dataset_id === datasetId);
@@ -20,11 +22,6 @@ export function tabByKey(tabs, current, key) {
 	if (!step) return null;
 	const index = tabs.findIndex(({ id }) => id === current);
 	return tabs[(index + step + tabs.length) % tabs.length].id;
-}
-
-export function readyToTrain(items, style) {
-	const { active, uncaptioned } = itemCounts(items, style);
-	return active > 0 && uncaptioned === 0;
 }
 
 export function datasetSummary(dataset, runs) {

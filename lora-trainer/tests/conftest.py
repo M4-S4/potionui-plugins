@@ -68,3 +68,4 @@ def plugin_db(tmp_path):
 
 
 from .dataset_support import library, trainers  # noqa: F401
+from .weight_support import catalogue  # noqa: F401

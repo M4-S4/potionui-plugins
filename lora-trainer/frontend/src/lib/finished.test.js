@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME_CHECKPOINTS, finishedCard, homeCheckpoints, previewRow, readFinished, showAllLabel } from './finished.js';
+import { coverSample, finishedCard, readFinished, showAllLabel, trainedOn } from './finished.js';
 
-const run = (id, state, extra = {}) => ({ id, state, step: 1800, config: { training: { max_steps: 1800 } }, updated_at: '2026-12-18 21:40:00.000000', finished_at: null, ...extra });
+const run = (id, state, extra = {}) => ({ id, state, step: 1800, config: { training: { max_steps: 1800 } }, updated_at: '2026-12-18 21:40:00.000000', finished_at: null, base_model: { family: 'MOSS-Image', file: 'moss.safetensors', file_size: 9 * 1024 ** 3 }, ...extra });
 
 test('the finished trainings read keep the total, the runs and how many more there are', () => {
 	const read = readFinished({ total: 7, runs: [run('r1', 'selecting'), null, { id: 3 }, run('r2', 'done')] });
@@ -15,9 +15,9 @@ test('the finished trainings read keep the total, the runs and how many more the
 
 test('a finished card names its number of steps and whether it waits for an export', () => {
 	const waiting = finishedCard(run('r1', 'selecting'));
-	assert.equal(waiting.title, '1800 steps');
+	assert.equal(waiting.steps, '1800 steps');
+	assert.equal(waiting.file, 'moss.safetensors');
 	assert.equal(waiting.badge, 'To export');
-	assert.equal(waiting.toExport, true);
 	assert.equal(waiting.exported, false);
 	assert.equal(waiting.when.label, 'Finished');
 	assert.ok(waiting.when.date instanceof Date);
@@ -25,11 +25,11 @@ test('a finished card names its number of steps and whether it waits for an expo
 	const exported = finishedCard(run('r2', 'done', { finished_at: '2026-12-17 19:12:00.000000' }));
 	assert.equal(exported.badge, 'Exported');
 	assert.equal(exported.when.label, 'Exported');
-	assert.equal(exported.toExport, false);
 	assert.equal(exported.exported, true);
 
 	assert.equal(finishedCard(run('r3', 'exporting')).badge, 'Exporting');
-	assert.equal(finishedCard(run('r4', 'selecting', { config: null })).title, 'Training');
+	assert.equal(finishedCard(run('r5', 'done', { step: 321 })).steps, '321 of 1800 steps');
+	assert.equal(finishedCard(run('r4', 'selecting', { config: null })).steps, '');
 });
 
 const RESULT = {
@@ -46,28 +46,20 @@ const RESULT = {
 	]
 };
 
-test('the home lists the merged checkpoint then the newest steps, five at most, with the rest counted', () => {
-	assert.equal(HOME_CHECKPOINTS, 5);
-	const listed = homeCheckpoints(RESULT);
-
-	assert.deepEqual(listed.rows.map((row) => row.id), ['m', 'c6', 'c5', 'c4', 'c3']);
-	assert.equal(listed.hidden, 2);
-	assert.deepEqual(listed.rows[0], { id: 'm', title: 'Merged', detail: 'Mean of steps 400, 500, 600', score: 'no score', width: 0, best: false });
-	assert.deepEqual(listed.rows[1], { id: 'c6', title: 'Step 600', detail: 'Highest score', score: '0.69', width: 69, best: true });
-	assert.deepEqual(listed.rows[3], { id: 'c4', title: 'Step 400', detail: '', score: 'no score', width: 0, best: false });
-	assert.deepEqual(homeCheckpoints({ checkpoints: [] }), { rows: [], hidden: 0 });
+test('a training names the model it was trained on with its size, and says when that file is gone', () => {
+	assert.deepEqual(trainedOn(run('r1', 'done')), { family: 'MOSS-Image', file: 'moss.safetensors', size: '9.0 GB' });
+	const gone = trainedOn(run('r1', 'done', { base_model: { family: 'Anima', file: null, file_size: null } }));
+	assert.equal(gone.family, 'Anima');
+	assert.match(gone.file, /no longer on the server/);
+	assert.equal(gone.size, '');
+	assert.equal(trainedOn({}).family, 'Training');
 });
 
-test('the preview shows the chosen checkpoint, else the highest score, else the newest step', () => {
-	assert.deepEqual(previewRow(RESULT, 'c3'), { title: 'Step 300', cells: ['step-000300-0.png', null], merged: false });
-	assert.deepEqual(previewRow(RESULT, null), { title: 'Step 600 (highest score)', cells: ['step-000600-0.png', 'step-000600-1.png'], merged: false });
-	assert.deepEqual(previewRow(RESULT, 'm'), { title: 'Merged', cells: [null, null], merged: true });
-	const unscored = { ...RESULT, checkpoints: RESULT.checkpoints.map((checkpoint) => ({ ...checkpoint, identity_score: null })) };
-	assert.equal(previewRow(unscored, null).title, 'Step 600');
-	assert.equal(previewRow({ checkpoints: [] }, null), null);
-	assert.equal(previewRow(RESULT, 'c6').title, 'Step 600');
-	const olderBest = { ...RESULT, checkpoints: RESULT.checkpoints.map((checkpoint) => (checkpoint.id === 'c3' ? { ...checkpoint, identity_score: 0.9 } : checkpoint)) };
-	assert.equal(previewRow(olderBest, null).title, 'Step 300 (highest score)');
+test('the cover is a sample of the best checkpoint, else of the first one that has some', () => {
+	assert.equal(coverSample(RESULT), 'step-000600-0.png');
+	const onlyFirst = { ...RESULT, checkpoints: RESULT.checkpoints.map((entry) => (entry.id === 'c3' ? entry : { ...entry, samples: [] })) };
+	assert.equal(coverSample(onlyFirst), 'step-000300-0.png');
+	assert.equal(coverSample({ checkpoints: [] }), null);
 });
 
 test('the show all button says how many more trainings it opens', () => {

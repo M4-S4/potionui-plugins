@@ -84,6 +84,7 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
         ],
+        "images_per_prompt": 1,
         "anchor_weight": 0.0,
         "rank_floor": 0,
         "face_weight": 1.0,
@@ -159,6 +160,7 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("checkpoint_every", 1), ("checkpoint_every", MAX_STEPS),
     ("sample_every", 0), ("sample_every", MAX_STEPS),
     ("sample_prompts", [PROMPT]), ("sample_prompts", [PROMPT] * 4), ("sample_prompts", ["x" * 500]),
+    ("images_per_prompt", 1), ("images_per_prompt", 4),
     ("upscale", True), ("upscale", False),
     ("sample_quality", "faithful"), ("sample_quality", "fast"),
     ("anchor_weight", 0.0), ("anchor_weight", 1000.0), ("rank_floor", 0), ("rank_floor", 16),
@@ -186,6 +188,7 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("sample_prompts", []), ("sample_prompts", [PROMPT] * 5), ("sample_prompts", ["two\nlines"]),
     ("sample_prompts", [""]), ("sample_prompts", ["   "]), ("sample_prompts", ["x" * 501]), ("sample_prompts", PROMPT),
     ("sample_prompts", [3]),
+    ("images_per_prompt", 0), ("images_per_prompt", 5), ("images_per_prompt", True), ("images_per_prompt", 2.0),
     ("upscale", 1), ("upscale", "yes"), ("upscale", None),
     ("sample_quality", "turbo"), ("sample_quality", "Fast"), ("sample_quality", 25), ("sample_quality", None),
     ("sample_quality", ["fast"]),
@@ -251,6 +254,13 @@ def test_the_composed_samples_are_drawn_with_the_steps_of_the_chosen_profile_the
         "every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1],
         "profile": options.get("sample_quality", "faithful"), "at_start": True, "side": 1024,
     }
+
+
+def test_several_images_per_prompt_draw_every_prompt_again_with_another_seed():
+    samples = compose({"sample_prompts": [PROMPT, "zxq woman, asleep"], "images_per_prompt": 2})["samples"]
+
+    assert samples["prompts"] == [PROMPT, "zxq woman, asleep"] * 2
+    assert samples["seeds"] == [1, 2, 3, 4]
 
 
 @pytest.mark.parametrize("at_start", [True, False])

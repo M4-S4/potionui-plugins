@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkRecord, checked, isStale, launchBody, launchReady, refusedFindings, restoreCheck, savedChecks, startOf, verdictOf } from './runCheck.js';
+import { checkRecord, checked, isStale, launchBody, launchReady, launchStatus, refusedFindings, restoreCheck, savedChecks, startOf, verdictOf } from './runCheck.js';
 import { OPTION_NAMES, optionsOf } from './runForm.js';
 
 const PLAN = { models: { denoiser: 'm1', text_encoder: 't1', vae: 'v1' } };
@@ -20,6 +20,7 @@ const SETTLED = {
 	samples_at_start: true,
 	sample_side: 1024,
 	sample_prompts: ['ann woman, portrait', 'ann woman, full body'],
+	images_per_prompt: 1,
 	anchor_weight: 0,
 	rank_floor: 0,
 	face_weight: 1,
@@ -31,16 +32,16 @@ const SETTLED = {
 };
 const ANSWER = { can_launch: true, findings: [], options: SETTLED, estimate: { text_cache: 1, total: 3 * 1024 ** 3 }, free_bytes: 120 * 1024 ** 3 };
 
-test('a check loads the settled options into the form, prompts one per line', () => {
+test('a check loads the settled options into the form, one field per prompt', () => {
 	const check = checked(PLAN, ANSWER);
 
-	assert.deepEqual(check.form, { ...SETTLED, sample_prompts: 'ann woman, portrait\nann woman, full body' });
+	assert.deepEqual(check.form, SETTLED);
 	assert.equal(check.canLaunch, true);
 	assert.deepEqual(check.disk, { needed: '3.0 GB', free: '120.0 GB' });
 });
 
-test('the form sends its options in the order of the server, prompts trimmed and without blank lines', () => {
-	const form = { ...checked(PLAN, ANSWER).form, rank: 32, sample_prompts: '  ann woman, smiling \n\n \nann woman, outdoors' };
+test('the form sends its options in the order of the server, prompts trimmed, on one line, and without the empty ones', () => {
+	const form = { ...checked(PLAN, ANSWER).form, rank: 32, sample_prompts: ['  ann woman,\nsmiling ', ' ', 'ann woman, outdoors'] };
 
 	assert.deepEqual(optionsOf(form), { ...SETTLED, rank: 32, sample_prompts: ['ann woman, smiling', 'ann woman, outdoors'] });
 	assert.deepEqual(Object.keys(optionsOf(form)), OPTION_NAMES);
@@ -70,7 +71,7 @@ test('changing a model or an option after a check makes it stale', () => {
 		[otherVae, check.form],
 		[PLAN, { ...check.form, seed: 1 }],
 		[PLAN, { ...check.form, sample_quality: 'fast' }],
-		[PLAN, { ...check.form, sample_prompts: 'ann woman, portrait' }],
+		[PLAN, { ...check.form, sample_prompts: ['ann woman, portrait'] }],
 		[null, check.form]
 	]) {
 		assert.equal(isStale(check, plan, form), true);
@@ -234,4 +235,17 @@ test('the verdict tells the refusal first, then what changed, what blocks and wh
 	assert.deepEqual(said({ report, flagged: 1 }), { tone: 'warning', text: 'The run can start, but the check found something to look at on the page.' });
 	assert.deepEqual(said({ report }), { tone: 'success', text: 'The check found nothing to fix.' });
 	assert.deepEqual(said({ report, kept: true }), { tone: 'success', text: 'Your last check found nothing, and nothing changed since.' });
+});
+
+test('the launch bar says what is missing, then that all is ready, then what the check found', () => {
+	const ready = { busy: '', verdict: null, counts: { total: 2, active: 2, uncaptioned: 0 }, base: { id: 'm1' } };
+	const text = (more) => launchStatus({ ...ready, ...more }).text;
+
+	assert.equal(launchStatus(ready).title, 'Ready to train');
+	assert.equal(launchStatus({ ...ready, busy: 'Checking' }).title, 'Checking');
+	assert.match(text({ counts: { total: 0, active: 0, uncaptioned: 0 } }), /no image/);
+	assert.match(text({ counts: { total: 2, active: 0, uncaptioned: 0 } }), /excluded/);
+	assert.match(text({ counts: { total: 2, active: 2, uncaptioned: 1 } }), /^1 image has no caption/);
+	assert.equal(launchStatus({ ...ready, base: null }).title, 'Choose a model');
+	assert.deepEqual(launchStatus({ ...ready, verdict: { tone: 'danger', text: 'Not enough disk' } }), { title: 'The run cannot start yet', text: 'Not enough disk', tone: 'danger' });
 });

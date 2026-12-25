@@ -51,7 +51,7 @@ def summarize(records, entries):
     }
 
 
-def _items(dataset_id):
+def media_refs(dataset_id):
     found = database.rows(f"SELECT id, media_ref FROM {dataset_items.TABLE} WHERE dataset_id = ?", (dataset_id,))
     return {row["id"]: json.loads(row["media_ref"]) for row in found}
 
@@ -61,7 +61,7 @@ def for_run(user, run_id):
     version = dataset_versions.existing(run["dataset_version_id"])
     manifest = dataset_versions.manifest(version["id"])
     summary = summarize(protocol.loss_records(paths.run_folder(run_id)), manifest["items"])
-    present = _items(version["dataset_id"])
+    present = media_refs(version["dataset_id"])
     for image in summary["images"]:
         if image["item_id"] not in present:
             image["item_id"] = None

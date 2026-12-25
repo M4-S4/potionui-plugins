@@ -85,7 +85,7 @@ export const getStatus = (api) => plugin(api, 'GET', '/status');
 export const listDatasets = (api) => plugin(api, 'GET', '/datasets');
 export const createDataset = (api, fields) => plugin(api, 'POST', '/datasets', fields);
 export const getDataset = (api, id) => plugin(api, 'GET', datasetPath(id));
-export const renameDataset = (api, id, name) => plugin(api, 'PATCH', datasetPath(id), { name });
+export const updateDataset = (api, id, changes) => plugin(api, 'PATCH', datasetPath(id), changes);
 export const deleteDataset = (api, id) => plugin(api, 'DELETE', datasetPath(id));
 export const listItems = (api, id) => plugin(api, 'GET', datasetPath(id, '/items'));
 export const addItems = (api, id, refs) => plugin(api, 'POST', datasetPath(id, '/items'), { refs });
@@ -131,6 +131,8 @@ export const getRunEvents = (api, id, offset) => plugin(api, 'GET', runPath(id, 
 export const getSample = (api, id, name) => fetchBlob(api?.fetchRaw, runPath(id, `/samples/${segment(name)}`));
 export const getResult = (api, id) => plugin(api, 'GET', runPath(id, '/result'));
 export const getLosses = (api, id) => plugin(api, 'GET', runPath(id, '/losses'));
+export const getLive = (api, id) => plugin(api, 'GET', runPath(id, '/live'));
+export const getFilm = (api, id, sample) => fetchBlob(api?.fetchRaw, runPath(id, `/film?sample=${sample}`));
 export const computeScores = (api, id) => plugin(api, 'POST', runPath(id, '/scores'));
 export const exportRun = (api, id, checkpointId, name) => plugin(api, 'POST', runPath(id, '/export'), { checkpoint_id: checkpointId, name });
 export const mergeCheckpoints = (api, id, checkpointIds) => plugin(api, 'POST', runPath(id, '/merges'), { checkpoint_ids: checkpointIds });

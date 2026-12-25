@@ -22,6 +22,7 @@ SAMPLE_QUALITY = "sample_quality"
 SAMPLES_AT_START = "samples_at_start"
 SAMPLE_SIDE = "sample_side"
 SAMPLE_PROMPTS = "sample_prompts"
+IMAGES_PER_PROMPT = "images_per_prompt"
 ANCHOR_WEIGHT = "anchor_weight"
 RANK_FLOOR = "rank_floor"
 FACE_WEIGHT = "face_weight"
@@ -37,6 +38,7 @@ MAX_STEPS_LIMIT = 20000
 SEED_LIMIT = 2**31 - 1
 PROMPTS_LIMIT = 4
 PROMPT_LIMIT = 500
+IMAGES_PER_PROMPT_LIMIT = 4
 PRESERVATION_EVERY_LIMIT = 100
 WEIGHT_LIMIT = 1000
 
@@ -144,6 +146,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         SAMPLES_AT_START: (True, _flag),
         SAMPLE_SIDE: (max(offered[SAMPLE_SIDE]), partial(_choice, options=offered[SAMPLE_SIDE])),
         SAMPLE_PROMPTS: (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
+        IMAGES_PER_PROMPT: (1, partial(_whole, low=1, high=IMAGES_PER_PROMPT_LIMIT)),
         ANCHOR_WEIGHT: (0.0, _weight),
         RANK_FLOOR: (0, partial(_whole, low=0, high=rank)),
         FACE_WEIGHT: (1.0, _fraction),

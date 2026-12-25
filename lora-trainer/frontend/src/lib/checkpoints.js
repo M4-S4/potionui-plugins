@@ -29,20 +29,17 @@ function marginText(score, margin) {
 	return Number.isFinite(score) && above(margin) ? `± ${margin.toFixed(SCORE_DIGITS)}` : '';
 }
 
-function sampleCaption(sample) {
-	const prompt = Number.isInteger(sample.prompt_index) ? `Prompt ${sample.prompt_index + 1}` : '';
+function sampleCaption(sample, prompts) {
+	const place = Number.isInteger(sample.prompt_index) ? [...new Set(prompts)].indexOf(prompts[sample.prompt_index]) + 1 : 0;
+	const prompt = place ? `Prompt ${place}` : '';
 	return [prompt, scoreText(sample.score)].filter(Boolean).join(PART);
 }
 
-function sampleCells(checkpoint) {
+function sampleCells(checkpoint, prompts) {
 	return list(checkpoint.samples)
 		.map((sample) => ({ sample, name: sampleName(sample?.path) }))
 		.filter(({ name }) => name)
-		.map(({ sample, name }) => ({ name, caption: sampleCaption(sample) }));
-}
-
-function cellOf(checkpoint, index) {
-	return sampleName(list(checkpoint.samples).find((sample) => sample?.prompt_index === index)?.path) || null;
+		.map(({ sample, name }) => ({ name, caption: sampleCaption(sample, prompts) }));
 }
 
 export function scoreBar(score, margin) {
@@ -99,12 +96,11 @@ export function resultGrid(run) {
 			drawable: exportable && !images,
 			refinable: exportable && images > 0,
 			images,
-			samples: sampleCells(checkpoint),
-			cells: prompts.map((_, index) => cellOf(checkpoint, index))
+			samples: sampleCells(checkpoint, prompts)
 		};
 		return { ...row, detail: detailOf(row, renderOf(run, id)) };
 	});
-	return { prompts, rows };
+	return { rows };
 }
 
 export function rowOf(run, checkpointId) {

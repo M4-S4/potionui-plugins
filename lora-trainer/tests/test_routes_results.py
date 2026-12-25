@@ -12,7 +12,7 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_I
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model"}
 CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
@@ -339,7 +339,7 @@ def test_the_finished_trainings_list_the_runs_to_export_first_then_the_exported_
 
     assert answer["total"] == 4
     assert [run["id"] for run in answer["runs"]] == [exporting["id"], selecting["id"], world.run["id"], done["id"]]
-    assert all(set(run) == VIEW_KEYS | {"dataset"} for run in answer["runs"])
+    assert all(set(run) == VIEW_KEYS | {"dataset", "base_model"} for run in answer["runs"])
 
 
 def test_a_finished_training_names_its_dataset_with_its_cover_or_none_once_the_dataset_is_gone(site, world):
@@ -351,6 +351,19 @@ def test_a_finished_training_names_its_dataset_with_its_cover_or_none_once_the_d
     assert (first["dataset"]["name"], first["dataset"]["trigger_word"], first["dataset"]["class_word"]) == ("Portraits", "zxq", "woman")
     assert first["dataset"]["cover"] is not None
     assert gone["dataset"] is None
+
+
+def test_a_finished_training_names_the_family_and_the_file_it_was_trained_on_and_the_family_alone_once_the_file_is_gone(site, world, catalogue):  # noqa: F811
+    def trained_on():
+        return data(site().get(FINISHED))["runs"][0]["base_model"]
+
+    path = catalogue.models[world.run["base_model_id"]]["path"]
+
+    assert trained_on() == {"family": "MOSS-Image", "file": path.name, "file_size": path.stat().st_size}
+
+    del catalogue.models[world.run["base_model_id"]]
+
+    assert trained_on() == {"family": "MOSS-Image", "file": None, "file_size": None}
 
 
 def test_the_finished_trainings_show_the_last_five_unless_all_are_asked(site, trainers):

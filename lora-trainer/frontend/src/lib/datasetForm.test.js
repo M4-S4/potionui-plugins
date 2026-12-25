@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RECIPES, datasetFields, emptyForm, formErrors, nameError, recipeLabel, recipeOf } from './datasetForm.js';
+import { RECIPES, consentChange, datasetFields, emptyForm, formErrors, nameError, recipeLabel, recipeOf } from './datasetForm.js';
 
 const NAME = 'The name must have 1 to 80 characters';
 const TRIGGER = 'The trigger word has 2 to 32 letters, digits, underscores or hyphens';
@@ -62,4 +62,11 @@ test('a style or object dataset asks to confirm the right to use the images, not
 	}
 	assert.match(recipeOf('character').consent, /agreed to have a LoRA trained on their likeness/);
 	assert.equal(recipeOf('landscape').id, 'character');
+});
+
+test('changing the type asks for a consent only when the new type needs another one', () => {
+	assert.equal(consentChange('style', 'object'), '');
+	assert.equal(consentChange('character', 'character'), '');
+	assert.equal(consentChange('character', 'style'), RECIPES[1].consent);
+	assert.equal(consentChange('object', 'character'), RECIPES[0].consent);
 });

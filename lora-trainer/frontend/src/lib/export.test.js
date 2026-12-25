@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resultGrid } from './checkpoints.js';
-import { anotherExportNote, exportHeading, exportName, exportNotes, exportReady, exportTitle, nameHint } from './export.js';
+import { exportHeading, exportName, exportNotes, exportReady, exportTitle, nameHint } from './export.js';
 import { answer, checkpoint, merged } from './testSupport.js';
 
 test('the name of the exported model is cleaned with the rules of the server', () => {
@@ -45,16 +45,11 @@ test('a checkpoint whose file the cleanup removed cannot be exported nor chosen 
 	assert.deepEqual(resultGrid(run).rows.map((row) => [row.id, row.exportable]), [['c3', true], ['c2', true], ['c1', false]]);
 });
 
-test('after an export the export panel offers another checkpoint and the home card says where to export it', () => {
+test('after an export the panel offers another checkpoint', () => {
 	const kept = answer([checkpoint('c1', 100, { exportable: true }), checkpoint('c2', 200, { exportable: true })], { state: 'done', chosen_checkpoint_id: 'c2' });
-	const cleaned = answer([checkpoint('c1', 100, { exportable: false }), checkpoint('c2', 200, { exportable: true })], { state: 'done', chosen_checkpoint_id: 'c2' });
-	const another = 'Another checkpoint, the merged one included, can still be exported from the full result.';
 
 	assert.equal(exportHeading(answer([])), 'Export');
 	assert.equal(exportHeading(kept), 'Export another checkpoint');
-	assert.equal(anotherExportNote(kept), another);
-	assert.equal(anotherExportNote(cleaned), '');
-	assert.equal(anotherExportNote(answer([checkpoint('c1', 100, { exportable: true })])), '');
 });
 
 test('after the export the file is named, the library is told, and the base model is to be tagged by hand', () => {

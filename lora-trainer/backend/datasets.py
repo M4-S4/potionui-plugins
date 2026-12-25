@@ -108,11 +108,13 @@ def child(user, table, row_id, kind):
     raise NotFound(f"{kind}_not_found", f"This {kind} does not exist")
 
 
-def update(user, dataset_id, *, name=None, trigger_word=None, class_word=None):
+def update(user, dataset_id, *, name=None, recipe=None, trigger_word=None, class_word=None):
     dataset = own(user, dataset_id)
     changes = {}
     if name is not None:
         changes["name"] = _name(name)
+    if recipe is not None:
+        changes["recipe"] = _recipe(recipe)
     if trigger_word is not None:
         changes["trigger_word"] = _trigger_word(trigger_word)
     if class_word is not None:

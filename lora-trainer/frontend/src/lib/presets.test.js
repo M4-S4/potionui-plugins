@@ -5,7 +5,7 @@ import { OPTION_NAMES, optionsOf } from './runForm.js';
 
 const BASE = {
 	...Object.fromEntries(OPTION_NAMES.map((name) => [name, 0])),
-	rank: 16, max_steps: 900, checkpoint_every: 300, sample_every: 300, seed: 7, sample_prompts: ['ann woman'], extra_resolutions: [768]
+	rank: 16, max_steps: 900, checkpoint_every: 300, sample_every: 300, seed: 7, sample_prompts: ['ann woman'], images_per_prompt: 1, extra_resolutions: [768]
 };
 const DATA = { presets: [
 	{ id: 'quick', options: { ...BASE, max_steps: 600 } },
@@ -27,7 +27,7 @@ test('a preset this page does not know or without options is left out', () => {
 });
 
 test('the preset in use is found from the options, whatever the seed and the prompts', () => {
-	for (const { id, form } of presets) assert.equal(presetOf({ ...form, seed: 99, sample_prompts: 'other' }, presets, null), id);
+	for (const { id, form } of presets) assert.equal(presetOf({ ...form, seed: 99, sample_prompts: ['other'], images_per_prompt: 3 }, presets, null), id);
 	assert.equal(presetOf({ ...formOf(RECOMMENDED), rank: 8 }, presets, null), CUSTOM);
 	assert.equal(presetOf(null, presets, null), null);
 });
@@ -66,7 +66,15 @@ test('what the steps start from is left out when the answer of the server lacks 
 });
 
 test('a preset brought up to date keeps the seed and the prompts of the form', () => {
-	const form = refreshed({ ...formOf(RECOMMENDED), seed: 99, sample_prompts: 'mine' }, { id: RECOMMENDED, form: formOf('quick') }, ORIGIN);
+	const form = refreshed({ ...formOf(RECOMMENDED), seed: 99, sample_prompts: ['mine'], images_per_prompt: 2 }, { id: RECOMMENDED, form: formOf('quick') }, ORIGIN);
 
-	assert.deepEqual([form.seed, form.sample_prompts, form.max_steps, form.rank], [99, 'mine', 600, 32]);
+	assert.deepEqual([form.seed, form.sample_prompts, form.images_per_prompt, form.max_steps, form.rank], [99, ['mine'], 2, 600, 32]);
+});
+
+test('prompts left as they came follow a new trigger word, edited ones stay', () => {
+	const before = formOf(RECOMMENDED);
+	const renamed = { id: RECOMMENDED, form: { ...before, sample_prompts: ['eva woman'] } };
+
+	assert.deepEqual(refreshed({ ...before }, renamed, null, before).sample_prompts, ['eva woman']);
+	assert.deepEqual(refreshed({ ...before, sample_prompts: ['mine'] }, renamed, null, before).sample_prompts, ['mine']);
 });

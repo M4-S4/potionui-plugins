@@ -13,7 +13,6 @@ const IN_LIBRARY = 'The LoRA is now in the model library of the app, for the own
 const TAG_BY_HAND = 'Tag its base model by hand in the model library, so the app stops warning that the LoRA has no base model.';
 export const EXPORT = 'Export';
 const EXPORT_ANOTHER = 'Export another checkpoint';
-const ANOTHER_EXPORT = 'Another checkpoint, the merged one included, can still be exported from the full result.';
 const MERGED_EXPORT = 'the merged checkpoint';
 
 export function exportName(text) {
@@ -43,11 +42,6 @@ export function exportHeading(run) {
 export function exportTitle(run, checkpointId) {
 	const row = rowOf(run, checkpointId);
 	return row ? `${EXPORT} ${row.merged ? MERGED_EXPORT : `step ${row.step}`}` : exportHeading(run);
-}
-
-export function anotherExportNote(run) {
-	const others = list(run.checkpoints).some((checkpoint) => checkpoint.id !== run.chosen_checkpoint_id && isExportable(checkpoint));
-	return run.state === DONE && others ? ANOTHER_EXPORT : '';
 }
 
 export function exportNotes(exported) {

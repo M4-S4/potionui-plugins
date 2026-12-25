@@ -1,7 +1,7 @@
 import { textOf } from './values.js';
 
-const PERSON_CONSENT = 'The person shown in the images I will add agreed to have a LoRA trained on their likeness.';
-const RIGHTS_CONSENT = 'I may use the images I will add to train a LoRA on them.';
+const PERSON_CONSENT = 'The person shown in the images of this dataset agreed to have a LoRA trained on their likeness.';
+const RIGHTS_CONSENT = 'I may use the images of this dataset to train a LoRA on them.';
 
 export const RECIPES = [
 	{ id: 'character', label: 'Character', consent: PERSON_CONSENT, classHint: 'What the subject is, such as woman, man or dog.' },
@@ -61,6 +61,10 @@ export function datasetFields(form) {
 
 export function recipeOf(id) {
 	return RECIPES.find((recipe) => recipe.id === id) ?? RECIPES[0];
+}
+
+export function consentChange(from, to) {
+	return recipeOf(from).consent === recipeOf(to).consent ? '' : recipeOf(to).consent;
 }
 
 export function recipeLabel(id) {

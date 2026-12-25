@@ -1,9 +1,9 @@
 from src.plugin_api import HookContext
 
 if __name__.count(".") >= 2:
-    from ..backend import LOGGER, PLUGIN_ID, monitor, paths, renders, tables
+    from ..backend import LOGGER, PLUGIN_ID, live_scores, monitor, paths, renders, tables
 else:
-    from backend import LOGGER, PLUGIN_ID, monitor, paths, renders, tables
+    from backend import LOGGER, PLUGIN_ID, live_scores, monitor, paths, renders, tables
 
 
 def _prepare(steps) -> None:
@@ -21,7 +21,7 @@ def on_boot(context: HookContext) -> HookContext:
 
 
 def on_ready(context: HookContext) -> HookContext:
-    _prepare((("runs", monitor.reconcile), ("run monitor", monitor.start_watching)))
+    _prepare((("live scores", live_scores.start), ("runs", monitor.reconcile), ("run monitor", monitor.start_watching)))
     return context
 
 
@@ -30,6 +30,7 @@ def on_disable(context: HookContext) -> HookContext:
         return context
     try:
         monitor.shutdown()
+        live_scores.stop()
         renders.shutdown()
         LOGGER.info("[LORA-TRAINER] Training runs stopped")
     except Exception:

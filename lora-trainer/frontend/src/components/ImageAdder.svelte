@@ -1,12 +1,13 @@
 <script>
 	import { onDestroy } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
+	import Icon from './Icon.svelte';
 	import { fail, pickImages, tell } from '../lib/browser.js';
 	import { addItems, uploadToLibrary } from '../lib/client.js';
 	import { addedNotes, refsOf } from '../lib/media.js';
 	import { IMAGE_FILES, failedNotes, uploadFiles, uploadLabel } from '../lib/upload.js';
 
-	let { api, datasetId, counts, trainable, onAdded, onTrain } = $props();
+	let { api, datasetId, primary, onAdded } = $props();
 
 	let upload = $state.raw(null);
 	let fileInput = $state(null);
@@ -54,17 +55,10 @@
 	}
 </script>
 
-<div class="flex flex-wrap items-center gap-3">
-	<p class="mr-auto text-sm text-fg-muted">{counts.active} active, {counts.excluded} excluded</p>
-	<ActionButton variant={trainable ? 'secondary' : 'primary'} onclick={pick}>Add images</ActionButton>
-	<ActionButton disabled={upload !== null} onclick={() => fileInput?.click()}>Upload from this computer</ActionButton>
-	<input hidden type="file" accept={IMAGE_FILES} multiple bind:this={fileInput} onchange={uploadChosen} />
-	{#if trainable}<ActionButton variant="primary" onclick={onTrain}>Go to Training</ActionButton>{/if}
-</div>
-
 {#if upload}
-	<div class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" role="status">
-		<span class="mr-auto text-fg">{uploadLabel(upload)}</span>
-		<ActionButton variant="danger" onclick={() => uploading?.abort()}>Cancel upload</ActionButton>
-	</div>
+	<span class="text-sm text-fg" role="status">{uploadLabel(upload)}</span>
+	<ActionButton variant="danger" onclick={() => uploading?.abort()}>Cancel upload</ActionButton>
 {/if}
+<ActionButton disabled={upload !== null} onclick={() => fileInput?.click()}><Icon name="upload" />Upload</ActionButton>
+<ActionButton variant={primary ? 'primary' : 'secondary'} onclick={pick}><Icon name="plus" />Add images</ActionButton>
+<input hidden type="file" accept={IMAGE_FILES} multiple bind:this={fileInput} onchange={uploadChosen} />

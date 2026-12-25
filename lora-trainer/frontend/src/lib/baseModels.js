@@ -1,6 +1,7 @@
 import { findBaseModels, listModels } from './client.js';
-import { formatDuration, profileName } from './format.js';
+import { formatBytes, formatDuration, profileName } from './format.js';
 import { BASE_MODEL, COMPANIONS, MODEL_ROLES, SINGLE_FILE_TYPE, modelChoices } from './preflight.js';
+import { PROSE } from './items.js';
 import { QUALITY } from './runForm.js';
 import { above, filled, isObject, list, textOf } from './values.js';
 
@@ -61,11 +62,12 @@ export function readBaseModels(choices, data) {
 	const models = choices
 		.filter((choice) => offered.has(choice.id))
 		.map((choice) => {
-			const { memory_preset: preset, needs, family, single_file: single, refusal, note } = offered.get(choice.id);
+			const { memory_preset: preset, needs, family, single_file: single, caption_style: captionStyle, refusal, note } = offered.get(choice.id);
 			return {
 				...choice,
 				family: textOf(family) || null,
 				singleFile: single === true,
+				captionStyle: textOf(captionStyle) || PROSE,
 				note: textOf(note),
 				preset: textOf(preset) || null,
 				needs: isObject(needs) ? needs : null,
@@ -108,11 +110,6 @@ export async function offerModels(api, files, family) {
 	return { ...offer, files: { [BASE_MODEL.role]: models, ...Object.fromEntries(companions) }, refusal: answer.error?.message ?? '' };
 }
 
-export function choiceLabel(choice) {
-	if (choice.reason) return `${choice.label} (${choice.reason})`;
-	return choice.recommended ? `${choice.label} (recommended)` : choice.label;
-}
-
 export function preselected(choices) {
 	return choices.find((choice) => choice.recommended)?.id ?? '';
 }
@@ -130,5 +127,10 @@ export function companionNote(chosenId, choices, companion) {
 }
 
 export function familyLabel(families, family) {
-	return families.length > 1 ? (families.find((entry) => entry.id === family)?.label ?? '') : '';
+	return families.find((entry) => entry.id === family)?.label ?? '';
+}
+
+export function filesSize(base, chosen, files) {
+	const others = base?.singleFile ? [] : COMPANIONS.map(({ role }) => list(files[role]).find((choice) => choice.id === chosen[role]));
+	return formatBytes([base, ...others].reduce((total, choice) => total + (choice?.bytes ?? 0), 0) || null);
 }

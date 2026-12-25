@@ -5,22 +5,30 @@
 	import ExtendPanel from './ExtendPanel.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
+	import Bar from './Bar.svelte';
+	import BarFact from './BarFact.svelte';
+	import FilmPanel from './FilmPanel.svelte';
+	import Icon from './Icon.svelte';
 	import Panel from './Panel.svelte';
-	import ResultBar from './ResultBar.svelte';
+	import PurgePanel from './PurgePanel.svelte';
 	import ScoreBars from './ScoreBars.svelte';
 	import SlowImages from './SlowImages.svelte';
+	import Stage from './Stage.svelte';
+	import TestPreview from './TestPreview.svelte';
+	import { FIELD } from './field.js';
 	import { fail, pollEvery, sampleImages } from '../lib/browser.js';
-	import { checkpointRows, pickedCheckpoint, scoreNote } from '../lib/checkpoints.js';
+	import { NO_SCORE, checkpointRows, pickedCheckpoint, scoreNote } from '../lib/checkpoints.js';
 	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
-	import { exportNotes } from '../lib/export.js';
+	import { EXPORT, exportNotes, exportReady, exportTitle, nameHint } from '../lib/export.js';
 	import { addedStepsFailed } from '../lib/extend.js';
+	import { coverSample, stepsText, trainedOn } from '../lib/finished.js';
 	import { sampleProfileNote } from '../lib/format.js';
-	import { LOAD_TEST_POLL_MS, loadTestState } from '../lib/loadTest.js';
-	import { toggleTicked } from '../lib/merge.js';
+	import { LOAD_TEST_POLL_MS, loadTestState, testAction } from '../lib/loadTest.js';
+	import { mergeLabel, mergeReady, mergeShown, toggleTicked } from '../lib/merge.js';
 	import { renderFinished, renderState } from '../lib/renders.js';
-	import { resultActions, runSummary } from '../lib/runs.js';
+	import { resultActions } from '../lib/runs.js';
 
-	let { api, runId, onBack, onRun, onOpenDataset, onResults } = $props();
+	let { api, runId, onRun, onOpenDataset, onChanged } = $props();
 
 	let data = $state.raw(null);
 	let loadError = $state('');
@@ -32,14 +40,20 @@
 	let busy = $state(false);
 	let scoring = $state(false);
 	let ticked = $state.raw([]);
+	let opened = $state('');
 
 	const samples = sampleImages((sample) => getSample(api, runId, sample));
 	const poller = pollEvery(LOAD_TEST_POLL_MS, step);
-	const summary = $derived(data && runSummary(data));
 	const actions = $derived(data && resultActions(data));
 	const rows = $derived(data ? checkpointRows(data) : []);
 	const picked = $derived(data && pickedCheckpoint(data, chosen));
 	const failure = $derived(addedStepsFailed(data));
+	const model = $derived(data && trainedOn(data));
+	const row = $derived(rows.find(({ id }) => id === picked) ?? null);
+	const trial = $derived(data && testAction(data, picked, name));
+	const hint = $derived(nameHint(name));
+	const locked = $derived(busy || scoring);
+	const toggle = (panel) => (opened = opened === panel ? '' : panel);
 
 	onMount(() => {
 		poller.poll();
@@ -80,6 +94,7 @@
 			return false;
 		}
 		data = { ...data, ...result.data, load_test: null };
+		onChanged();
 		return true;
 	}
 
@@ -116,86 +131,60 @@
 	const render = (call, checkpointId) => update(call, checkpointId, poller.poll);
 </script>
 
-<section class="flex flex-col gap-4">
-	<div class="flex flex-wrap items-center gap-3">
-		<ActionButton onclick={onBack}>All datasets</ActionButton>
-		{#if data?.dataset_id}<ActionButton onclick={() => onResults(data.dataset_id)}>Back to the dataset</ActionButton>{/if}
-		<ActionButton onclick={onRun}>Back to the run</ActionButton>
-		{#if summary}
-			<div class="flex min-w-0 flex-1 flex-col">
-				<h1 class="truncate text-lg font-semibold text-fg">Result · {summary.state}</h1>
-				<p class="text-xs text-fg-muted">{summary.step}</p>
-			</div>
-		{/if}
-	</div>
+{#snippet stageActions()}
+	<ActionButton onclick={onRun}>Training journal</ActionButton>
+	{#if rows.length}<ActionButton pressed={opened === 'film'} onclick={() => toggle('film')}><Icon name="play" size="h-3 w-3" />Film</ActionButton>{/if}
+	{#if actions.export && data.extension}<ActionButton pressed={opened === 'steps'} onclick={() => toggle('steps')}><Icon name="plus" size="h-3.5 w-3.5" />Add steps</ActionButton>{/if}
+{/snippet}
 
+<Stage title={data ? [model.family, stepsText(data)].filter(Boolean).join(' · ') : 'Result'} text={data ? ['Trained on', model.file, model.size && `(${model.size})`].filter(Boolean).join(' ') : ''} actions={data ? stageActions : undefined}>
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={poller.poll} />
 	{:else if data}
-		{#if pollError}
-			<LoadFailure text={pollError} onRetry={poller.poll} />
+		{#if pollError}<LoadFailure text={pollError} onRetry={poller.poll} />{/if}
+		{#if failure}<Notice tone="danger" text={failure} />{/if}
+		{#if refusal}<Notice tone="danger" text={refusal} />{/if}
+		{#if opened === 'film'}<FilmPanel {api} run={data} onClose={() => (opened = '')} />{/if}
+		{#if opened === 'steps'}<ExtendPanel {api} run={data} onQueued={onRun} />{/if}
+		{#if data.load_test}
+			<div class="rounded-lg border border-line bg-surface-1 p-3"><TestPreview {api} run={data} /></div>
 		{/if}
-
-		{#if failure}
-			<Notice tone="danger" text={failure} />
-		{/if}
-
 		{#if rows.length}
-			<ResultBar
-				{api}
-				run={data}
-				{actions}
-				{picked}
-				bind:name
-				{ticked}
-				{busy}
-				{scoring}
-				{refusal}
-				onExport={exportChoice}
-				onTest={tryLoRA}
-				onMerge={merge}
-			/>
-			<div class="rounded-lg border border-line bg-surface-1 p-3">
+			<div class="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-lg border border-line bg-surface-1 p-3">
 				<ScoreBars {data} {picked} onpick={(id) => (chosen = id)} />
+				<p class="min-w-60 flex-1 text-xs text-fg-muted">
+					{#if scoring}Scoring the checkpoints… {/if}Score = likeness of the samples to the dataset. The light band is its margin of error: two rows whose bands overlap cannot be told
+					apart. Refine the score to narrow it. {sampleProfileNote(data.config?.samples)}
+				</p>
 			</div>
 		{/if}
-
-		<section class="flex flex-col gap-3">
-			<div class="flex flex-wrap items-center gap-2">
-				{#if rows.length}
-					<p class="mr-auto text-xs text-fg-muted">Every checkpoint with all its images. Click a row to pick it for Export and Test. Drawing uses the graphics card, one at a time. {sampleProfileNote(data.config?.samples)}</p>
-				{/if}
-				{#if scoring}<span class="text-xs text-fg-muted">Scoring the checkpoints…</span>{/if}
+		{#if note}<Notice tone="warning" text={note} />{/if}
+		{#if actions.export && mergeShown(data, ticked)}
+			<div class="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
+				<span class="mr-auto text-sm text-fg-muted">Average the ticked steps with equal weights. The merge appears in the list without samples: draw them to see and score it.</span>
+				<ActionButton disabled={busy || !mergeReady(data, ticked)} onclick={merge}>{mergeLabel(data, ticked)}</ActionButton>
 			</div>
-			{#if note}
-				<Notice tone="warning" text={note} />
-			{/if}
-			{#if rows.length}
-				<ol class="flex flex-col gap-2">
-					{#each rows as row (row.id)}
-						<CheckpointRow
-							{row}
-							picked={picked === row.id}
-							ticked={ticked.includes(row.id)}
-							mergeable={actions.export && row.mergeable}
-							locked={busy || scoring}
-							{samples}
-							onPick={() => (chosen = row.id)}
-							onTick={() => (ticked = toggleTicked(rows, ticked, row.id))}
-							onDraw={() => render(drawSamples, row.id)}
-							onRefine={() => render(refineScore, row.id)}
-						/>
-					{/each}
-				</ol>
-				<p class="text-xs text-fg-muted">
-					Score = likeness of the samples to the faces of the dataset. The light band is its margin of error: two rows whose bands overlap cannot be told apart. Refine the
-					score to narrow it.
-				</p>
-			{:else}
-				<p class="text-sm text-fg-muted">This run saved no checkpoint, so there is nothing to export.</p>
-			{/if}
-		</section>
-
+		{/if}
+		{#if rows.length}
+			<ol class="flex flex-col gap-2">
+				{#each rows as row (row.id)}
+					<CheckpointRow
+						{row}
+						picked={picked === row.id}
+						ticked={ticked.includes(row.id)}
+						mergeable={actions.export && row.mergeable}
+						{locked}
+						{samples}
+						onPick={() => (chosen = row.id)}
+						onTick={() => (ticked = toggleTicked(rows, ticked, row.id))}
+						onDraw={() => render(drawSamples, row.id)}
+						onRefine={() => render(refineScore, row.id)}
+					/>
+				{/each}
+			</ol>
+		{:else}
+			<p class="text-sm text-fg-muted">This run saved no checkpoint, so there is nothing to export.</p>
+		{/if}
 		{#if actions.exported}
 			<Panel title="Exported" gap="gap-2">
 				{#each exportNotes(data) as line (line)}
@@ -203,11 +192,19 @@
 				{/each}
 			</Panel>
 		{/if}
-
-		{#if actions.export}
-			<ExtendPanel {api} run={data} onQueued={onRun} />
-		{/if}
-
 		<SlowImages {api} {runId} step={data.step} {onOpenDataset} />
 	{/if}
-</section>
+</Stage>
+<Bar images={samples} source={row?.samples[0]?.name ?? (data && coverSample(data))} over={model?.family ?? 'Result'} title={data ? exportTitle(data, picked) : 'Loading…'} text={actions?.export ? hint.text : ''} tone={hint.error ? 'danger' : 'muted'}>
+	{#snippet center()}
+		{#if actions?.export && rows.length}
+			<input class="{FIELD} max-w-56" aria-label="Name of the file" placeholder="Name of the file" bind:value={name} autocomplete="off" spellcheck="false" />
+			<ActionButton disabled={locked || !trial.ready} onclick={() => tryLoRA(trial.exportFirst)}>{trial.label}</ActionButton>
+			<ActionButton variant="primary" disabled={locked || !exportReady(data, picked, name)} onclick={exportChoice}>{EXPORT}</ActionButton>
+		{/if}
+	{/snippet}
+	{#snippet side()}
+		{#if row}<BarFact label="Likeness" value={[row.score || NO_SCORE, row.margin].filter(Boolean).join(' ')} />{/if}
+		{#if actions?.purge}<PurgePanel {api} run={data} compact />{/if}
+	{/snippet}
+</Bar>

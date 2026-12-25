@@ -91,6 +91,7 @@ def _model(model_id, path, adapter, found):
         FAMILY: adapter.family,
         fitting.FORMAT: found.format,
         "single_file": adapter.single_file,
+        "caption_style": adapter.caption_style,
         "memory_preset": preset["id"] if preset and not refusal else None,
         "refusal": refusal,
         "note": _note(adapter),

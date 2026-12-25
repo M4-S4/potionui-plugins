@@ -18,6 +18,7 @@ const SETTLED = {
 	samples_at_start: true,
 	sample_side: 1024,
 	sample_prompts: ['ann woman, portrait', 'ann woman, full body'],
+	images_per_prompt: 1,
 	anchor_weight: 0,
 	rank_floor: 0,
 	face_weight: 1,
@@ -29,7 +30,7 @@ const SETTLED = {
 };
 
 test('the advanced options are the options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', 'extra_resolutions', 'caption_dropout', 'lora_kind']);
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'images_per_prompt', 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', 'extra_resolutions', 'caption_dropout', 'lora_kind']);
 });
 
 test('before any check no option is sent, so the server settles every one', () => {
@@ -88,9 +89,10 @@ test('choosing a resolution that was ticked as an extra size drops it from the e
 });
 
 test('each group of settings is summed up in one line that follows the form', () => {
-	const form = { max_steps: 900, resolution: 1024, extra_resolutions: [768], sample_every: 300, sample_prompts: 'a\nb', rank: 16, learning_rate: 0.0001 };
+	const form = { max_steps: 900, resolution: 1024, extra_resolutions: [768], sample_every: 300, sample_prompts: ['a', 'b'], images_per_prompt: 1, rank: 16, learning_rate: 0.0001 };
 
-	assert.deepEqual(optionSummaries(form), { steps: '900 steps at 1024 and 768 px', samples: '2 images every 300 steps', expert: 'rank 16, learning rate 0.0001' });
-	assert.equal(optionSummaries({ ...form, sample_prompts: 'a' }).samples, '1 image every 300 steps');
+	assert.deepEqual(optionSummaries(form), { steps: '900 at 1024 and 768 px', samples: '2 images every 300 steps', expert: 'rank 16, rate 0.0001' });
+	assert.equal(optionSummaries({ ...form, sample_prompts: ['a', ' '] }).samples, '1 image every 300 steps');
+	assert.equal(optionSummaries({ ...form, images_per_prompt: 3 }).samples, '6 images every 300 steps');
 	assert.equal(optionSummaries({ ...form, sample_every: 0 }).samples, 'none');
 });

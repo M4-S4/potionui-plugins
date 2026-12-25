@@ -1,7 +1,10 @@
-from . import dataset_versions, datasets, queue, runs
-from .engine_modules import protocol
+from functools import cache
+
+from . import dataset_versions, datasets, queue, runs, weights
+from .engine_modules import families, protocol
 
 CONFIG = "config"
+BASE_MODEL = "base_model"
 RUN_FIELDS = (
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
@@ -30,6 +33,11 @@ def dataset_id_of(run):
     return version["dataset_id"] if version else None
 
 
+def base_model(run, facts=weights.file_facts):
+    family = (run[CONFIG] or {}).get("family")
+    return {"family": families.get(family).label if family in families.FAMILIES else None, **facts(run["base_model_id"])}
+
+
 def run_view(run):
     position = queue.position(run["id"]) if run["state"] == runs.QUEUED else None
     return {**{name: run[name] for name in RUN_FIELDS}, "queue_position": position, "dataset_id": dataset_id_of(run)}
@@ -37,7 +45,10 @@ def run_view(run):
 
 def with_datasets(user, listed):
     owned = {dataset["id"]: dataset for dataset in datasets.list_for(user)}
-    return [{**view, "dataset": _dataset(owned.get(view["dataset_id"]))} for view in map(run_view, listed)]
+    facts = cache(weights.file_facts)
+    return [
+        {**view, "dataset": _dataset(owned.get(view["dataset_id"])), BASE_MODEL: base_model(view, facts)} for view in map(run_view, listed)
+    ]
 
 
 def _dataset(dataset):
@@ -51,7 +62,7 @@ def listed(user):
 def detailed(user, run_id):
     run = runs.get(user, run_id)
     checkpoints = [{name: row[name] for name in CHECKPOINT_FIELDS} for row in runs.checkpoints_of(run_id)]
-    return {**run_view(run), "checkpoints": checkpoints}
+    return {**run_view(run), "checkpoints": checkpoints, BASE_MODEL: base_model(run)}
 
 
 def event_view(event):

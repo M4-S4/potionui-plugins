@@ -6,4 +6,4 @@
 	let { api } = $props();
 </script>
 
-<CleanupPanel title="Training cache" action="Clear cache" read={() => getCache(api)} clean={() => clearCache(api)} describe={cacheEstimate} confirmation={cacheConfirm} />
+<CleanupPanel title="Training cache" compact action="Clear cache" read={() => getCache(api)} clean={() => clearCache(api)} describe={cacheEstimate} confirmation={cacheConfirm} />

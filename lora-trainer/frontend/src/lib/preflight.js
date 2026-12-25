@@ -1,5 +1,5 @@
 import { PROSE } from './items.js';
-import { filled, list, textOf } from './values.js';
+import { above, filled, list, textOf } from './values.js';
 
 export const SINGLE_FILE_TYPE = 'checkpoint';
 export const BASE_MODEL = { role: 'denoiser', type: 'diffusion_model', label: 'Base model', empty: 'None of the base models you can use can be trained here.' };
@@ -13,7 +13,7 @@ const BLOCKING = 'blocking';
 export function modelChoices(data) {
 	return list(data?.models)
 		.filter((model) => filled(model?.id))
-		.map((model) => ({ id: model.id, label: textOf(model.filename) || model.id }));
+		.map((model) => ({ id: model.id, label: textOf(model.filename) || model.id, bytes: above(model.file_size) ? model.file_size : null }));
 }
 
 export function planOf(chosen, family = null, singleFile = false) {

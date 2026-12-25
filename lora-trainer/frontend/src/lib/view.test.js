@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DATASET, DATASETS, DATASET_TABS, NEW_RUN, RESULT, RESULTS, RUN, datasetView, listView, newRunView, openRun, resultView, resultsView, runView, viewHash, viewOfHash } from './view.js';
+import { DATASET, DATASETS, DATASET_TABS, NEW_DATASET, NEW_RUN, RESULT, RESULTS, RUN, datasetView, listView, newDatasetView, newRunView, openRun, resultView, resultsView, runView, tabOf, viewHash, viewOfHash } from './view.js';
 
 test('the page opens on the list of datasets', () => {
 	assert.deepEqual(listView(), { screen: DATASETS, datasetId: null, runId: null });
@@ -59,4 +59,16 @@ test('an empty, unknown or malformed hash opens the list', () => {
 	for (const hash of ['', '#', null, undefined, '#datasets', '#result', '#result/', '#nope/R1', '#result/R1/x', '#run/../x', '#run/a b']) {
 		assert.deepEqual(viewOfHash(hash), listView(), String(hash));
 	}
+});
+
+test('a run belongs to the Training tab and a result to the Results tab, with the dataset it was opened from', () => {
+	assert.equal(tabOf(runView('r1', 'd1')), NEW_RUN);
+	assert.equal(tabOf(resultView('r1', 'd1')), RESULTS);
+	assert.equal(tabOf(datasetView('d1')), DATASET);
+	assert.deepEqual(openRun({ id: 'r1', state: 'done', dataset_id: 'd1' }), resultView('r1', 'd1'));
+});
+
+test('the new dataset screen has no address of its own', () => {
+	assert.equal(newDatasetView().screen, NEW_DATASET);
+	assert.equal(viewHash(newDatasetView()), '');
 });

@@ -21,6 +21,7 @@ class DatasetFields(BaseModel):
 
 class DatasetChanges(BaseModel):
     name: Optional[str] = None
+    recipe: Optional[str] = None
     trigger_word: Optional[str] = None
     class_word: Optional[str] = None
 

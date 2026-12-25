@@ -78,7 +78,7 @@ def plans(monkeypatch):
 
 
 @pytest.fixture
-def site(trainers, published, stops):
+def site(trainers, published, stops, catalogue):
     app = FastAPI()
     app.include_router(router)
 
@@ -208,7 +208,7 @@ def test_a_run_is_read_with_its_checkpoints_by_its_owner_and_an_admin(site):
 
     for user_id in (OWNER, ADMIN):
         view = data(site(user_id).get(f"{RUNS}/{run['id']}"))
-        assert set(view) == VIEW_KEYS | {"checkpoints"}
+        assert set(view) == VIEW_KEYS | {"checkpoints", "base_model"}
         assert [set(checkpoint) for checkpoint in view["checkpoints"]] == [CHECKPOINT_KEYS] * 2
         assert [(checkpoint["step"], checkpoint["path"]) for checkpoint in view["checkpoints"]] == [FIRST_CHECKPOINT, SECOND_CHECKPOINT]
 

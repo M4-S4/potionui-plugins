@@ -1,9 +1,11 @@
 <script>
+	import Fold from './Fold.svelte';
+	import PromptsEditor from './PromptsEditor.svelte';
 	import { FIELD, LABEL } from './field.js';
 	import { qualityNote } from '../lib/baseModels.js';
 	import { boundNote, extraSides, fitToSteps, isExtra, optionSummaries, toggleExtra, withResolution } from '../lib/runForm.js';
 
-	let { form = $bindable(), choices, fixed = [] } = $props();
+	let { form = $bindable(), choices, fixed = [], prompts, samplesText } = $props();
 
 	const FIXED_NOTE = 'As in the LoRA this run starts from.';
 	const STEPS = 'max_steps';
@@ -31,8 +33,7 @@
 	const DROPOUT_HELP = 'The share of the steps trained without the caption, from 0 to less than 1: 0.05 is 5 % of them. 0 turns it off.';
 	const SIDE_HELP = 'The size of each sample image, apart from the training resolution. At 768x768 each image takes about half the time; the likeness scores stay close but are a little less sure.';
 	const HELP = 'text-xs text-fg-muted';
-	const TWO_COLUMNS = 'sm:col-span-2';
-	const FULL_ROW = 'sm:col-span-2 lg:col-span-4';
+	const FULL_ROW = 'col-span-2';
 
 	let lowered = $state([]);
 	let paired = false;
@@ -97,69 +98,52 @@
 	</label>
 {/snippet}
 
-{#snippet group(title, summary, content)}
-	<details class="p-4">
-		<summary class="cursor-pointer">
-			<span class="text-md font-semibold text-fg">{title}</span>
-			<span class="ml-2 text-sm text-fg-muted">{summary}</span>
-		</summary>
-		<div class="grid gap-3 pt-3 sm:grid-cols-2 lg:grid-cols-4">{@render content()}</div>
-	</details>
-{/snippet}
-
-<section class="divide-y divide-line rounded-lg border border-line bg-surface-1" aria-label="Settings">
-	{#snippet steps()}
-		{@render number([STEPS, 'Steps'])}
-		{@render number(['checkpoint_every', 'Checkpoint every (steps)'])}
-		{@render select('resolution', 'Resolution', plain(choices.resolution), () => (form = withResolution(form)))}
-		<div class="flex flex-col gap-1 {TWO_COLUMNS}">
-			<span class={LABEL}>Also train at</span>
-			<div class="flex flex-wrap gap-4">
-				{#each extraSides(choices.resolution, form) as side (side)}
-					<label class="flex items-center gap-2 text-sm text-fg">
-						<input type="checkbox" checked={isExtra(form, side)} onchange={(event) => (form = toggleExtra(form, side, event.currentTarget.checked))} />
-						{side}x{side}
-					</label>
-				{/each}
-			</div>
-			<span class={HELP}>{EXTRA_HELP}</span>
+<Fold title="Steps and sizes" text={summaries.steps}>
+	{@render number([STEPS, 'Steps'])}
+	{@render number(['checkpoint_every', 'Checkpoint every (steps)'])}
+	{@render select('resolution', 'Resolution', plain(choices.resolution), () => (form = withResolution(form)))}
+	<div class="flex flex-col gap-1 {FULL_ROW}">
+		<span class={LABEL}>Also train at</span>
+		<div class="flex flex-wrap gap-4">
+			{#each extraSides(choices.resolution, form) as side (side)}
+				<label class="flex items-center gap-2 text-sm text-fg">
+					<input type="checkbox" checked={isExtra(form, side)} onchange={(event) => (form = toggleExtra(form, side, event.currentTarget.checked))} />
+					{side}x{side}
+				</label>
+			{/each}
 		</div>
-		{@render checkbox('upscale', 'Upscale small images', UPSCALE_HELP)}
-	{/snippet}
-	{@render group('Steps and sizes', summaries.steps, steps)}
+		<span class={HELP}>{EXTRA_HELP}</span>
+	</div>
+	{@render checkbox('upscale', 'Upscale small images', UPSCALE_HELP)}
+</Fold>
 
-	{#snippet samples()}
-		{@render number(['sample_every', 'Samples every (steps)'])}
-		{@render helpedSelect('sample_quality', 'Sample quality', choices.sample_quality, qualityNote(choices.sample_quality, form.sample_quality), TWO_COLUMNS)}
-		{@render helpedSelect('sample_side', 'Sample size', squares(choices.sample_side), SIDE_HELP, TWO_COLUMNS)}
-		{@render checkbox(
-			'samples_at_start',
-			'Samples before training',
-			`Draws the sample prompts with ${fixed.length ? 'the LoRA this run starts from' : 'the base model alone'}, to compare with the trained steps. Untick it to save one round of samples.`
-		)}
-		<label class="{LABEL} {FULL_ROW}">
-			Sample prompts, one per line
-			<textarea class="{FIELD} min-h-24 resize-y" bind:value={form.sample_prompts}></textarea>
-		</label>
-	{/snippet}
-	{@render group('Sample images', summaries.samples, samples)}
+<Fold title="Sample images" text={summaries.samples}>
+	<PromptsEditor bind:form original={prompts} />
+	{#if samplesText}<p class="text-xs text-fg-muted {FULL_ROW}">{samplesText}</p>{/if}
+	{@render number(['sample_every', 'Samples every (steps)'])}
+	{@render helpedSelect('sample_quality', 'Sample quality', choices.sample_quality, qualityNote(choices.sample_quality, form.sample_quality), FULL_ROW)}
+	{@render helpedSelect('sample_side', 'Sample size', squares(choices.sample_side), SIDE_HELP, FULL_ROW)}
+	{@render checkbox(
+		'samples_at_start',
+		'Samples before training',
+		`Draws the sample prompts with ${fixed.length ? 'the LoRA this run starts from' : 'the base model alone'}, to compare with the trained steps. Untick it to save one round of samples.`
+	)}
+</Fold>
 
-	{#snippet expert()}
-		{#each EXPERT_NUMBERS as entry (entry[0])}
-			{@render number(entry)}
-		{/each}
-		{@render select('scheduler', 'Scheduler', plain(choices.scheduler))}
-		{@render number(['caption_dropout', 'Caption dropout', DROPOUT_HELP], TWO_COLUMNS)}
-		<fieldset class="flex flex-col gap-3 border-t border-line pt-3 {FULL_ROW}">
-			<legend class="text-sm font-semibold text-fg">Quality, experimental</legend>
-			<p class={HELP}>{QUALITY_HELP}</p>
-			<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-				{#each QUALITY_OPTIONS as entry (entry[0])}
-					{@render number(entry)}
-				{/each}
-			</div>
-			{@render helpedSelect('lora_kind', 'Adapter', choices.lora_kind.map((kind) => ({ value: kind, label: KIND_LABELS[kind] ?? kind })), KIND_HELP, 'sm:max-w-xs')}
-		</fieldset>
-	{/snippet}
-	{@render group('Expert settings', summaries.expert, expert)}
-</section>
+<Fold title="Expert settings" text={summaries.expert}>
+	{#each EXPERT_NUMBERS as entry (entry[0])}
+		{@render number(entry)}
+	{/each}
+	{@render select('scheduler', 'Scheduler', plain(choices.scheduler))}
+	{@render number(['caption_dropout', 'Caption dropout', DROPOUT_HELP], FULL_ROW)}
+	<fieldset class="flex flex-col gap-3 border-t border-line pt-3 {FULL_ROW}">
+		<legend class="text-sm font-semibold text-fg">Quality, experimental</legend>
+		<p class={HELP}>{QUALITY_HELP}</p>
+		<div class="grid grid-cols-2 items-start gap-3">
+			{#each QUALITY_OPTIONS as entry (entry[0])}
+				{@render number(entry)}
+			{/each}
+		</div>
+		{@render helpedSelect('lora_kind', 'Adapter', choices.lora_kind.map((kind) => ({ value: kind, label: KIND_LABELS[kind] ?? kind })), KIND_HELP, FULL_ROW)}
+	</fieldset>
+</Fold>

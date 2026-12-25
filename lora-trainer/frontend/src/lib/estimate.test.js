@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { UNTIMED, UNTIMED_PRESERVATION, estimateRun, memoryOf, readTiming, readyAt, shares, sourceNote, spanText, totalText } from './estimate.js';
+import { UNTIMED, UNTIMED_PRESERVATION, estimateRun, memoryOf, readTiming, readyAt, samplesNote, sourceNote, spanText, totalText } from './estimate.js';
 
 const DATA = {
 	step: { seconds: [2, 2], source: 'reference' },
@@ -13,7 +13,7 @@ const DATA = {
 const TIMING = readTiming(DATA);
 const OPTIONS = {
 	max_steps: 900, resolution: 1024, extra_resolutions: [], preservation: 0, preservation_every: 1,
-	sample_every: 300, samples_at_start: true, sample_quality: 'faithful', sample_side: 1024, sample_prompts: ['a', 'b']
+	sample_every: 300, samples_at_start: true, sample_quality: 'faithful', sample_side: 1024, sample_prompts: ['a', 'b'], images_per_prompt: 1
 };
 const training = (options) => estimateRun({ ...OPTIONS, ...options }, TIMING).training[0];
 const samples = (options) => estimateRun({ ...OPTIONS, ...options }, TIMING).samples[0];
@@ -38,6 +38,7 @@ test('the samples follow the rounds, the prompts, the quality and the size', () 
 	assert.equal(samples({ max_steps: 901 }), 1500);
 	assert.equal(samples({ sample_quality: 'fast' }), 600);
 	assert.equal(samples({ sample_side: 512 }), 300);
+	assert.equal(samples({ images_per_prompt: 3 }), 3600);
 	assert.equal(samples({ sample_every: 0 }), 0);
 });
 
@@ -96,16 +97,6 @@ test('a range is shown as such, in minutes and hours', () => {
 	assert.equal(totalText({ total: [3000, 4500] }), '50 min to 1 h 15 min');
 });
 
-test('the shares of the bar add up to the whole and leave out what takes no time', () => {
-	const whole = shares(estimateRun(OPTIONS, TIMING));
-	const bare = shares(estimateRun({ ...OPTIONS, sample_every: 0 }, TIMING));
-
-	assert.deepEqual(whole.map(({ name }) => name), ['preparing', 'training', 'samples']);
-	assert.ok(Math.abs(whole.reduce((sum, { percent }) => sum + percent, 0) - 100) < 1e-9);
-	assert.deepEqual(bare.map(({ name }) => name), ['preparing', 'training']);
-	assert.deepEqual(shares(null), []);
-});
-
 test('the memory compares the need with the free and the whole memory of the card', () => {
 	const needs = { vram_mib: 10240 };
 
@@ -116,4 +107,12 @@ test('the memory compares the need with the free and the whole memory of the car
 	assert.equal(memoryOf(needs, null, null).percent, null);
 	assert.equal(memoryOf({ ...needs, estimated: true }, 11264, 12288).estimated, true);
 	assert.equal(memoryOf(null, 1, 1), null);
+});
+
+test('the samples note counts the images of a round, the rounds and the time they add', () => {
+	assert.equal(samplesNote({ ...OPTIONS, images_per_prompt: 2 }, TIMING), '2 prompts x 2 = 4 images each time, 4 times. Adds about 40 min.');
+	assert.equal(samplesNote(OPTIONS, null), '2 prompts x 1 = 2 images each time, 4 times.');
+	assert.match(samplesNote({ ...OPTIONS, sample_every: 0 }, TIMING), /^No sample image/);
+	assert.equal(samplesNote({ ...OPTIONS, sample_prompts: [] }, TIMING), '');
+	assert.equal(samplesNote({ ...OPTIONS, max_steps: null }, TIMING), '');
 });

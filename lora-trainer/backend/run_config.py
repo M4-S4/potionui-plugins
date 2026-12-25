@@ -80,7 +80,7 @@ def _training(adapter, recipe, options, max_hours):
 
 
 def _samples(adapter, options):
-    quality, prompts = options[names.SAMPLE_QUALITY], list(options[names.SAMPLE_PROMPTS])
+    quality, prompts = options[names.SAMPLE_QUALITY], options[names.SAMPLE_PROMPTS] * options[names.IMAGES_PER_PROMPT]
     profile = adapter.sample_profiles[quality]
     speed = extra_loras.speed(profile)
     if speed is None and extra_loras.SPEED_LORA in profile:

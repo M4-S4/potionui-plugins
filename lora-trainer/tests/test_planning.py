@@ -443,7 +443,7 @@ def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_for
     assert (bf16["model_id"], bf16["format"], bf16["memory_preset"]) == ("bf16", "bf16", "moss-image-bf16")
     assert (bf16["needs"]["estimated"], bf16["needs"]["steps_per_second"]) == (True, None)
     assert [int8] == [
-        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "memory_preset": "moss-int8-12gb", "refusal": None, "note": None, "needs": INT8_NEEDS},
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "caption_style": "prose", "memory_preset": "moss-int8-12gb", "refusal": None, "note": None, "needs": INT8_NEEDS},
     ]
 
 

@@ -1,21 +1,32 @@
-import { HIGHEST, NO_SCORE, resultGrid } from './checkpoints.js';
-import { serverTime } from './format.js';
+import { pickedCheckpoint, resultGrid } from './checkpoints.js';
+import { formatBytes, serverTime } from './format.js';
 import { DONE, EXPORTING, SELECTING } from './runStates.js';
-import { isObject, list } from './values.js';
+import { above, isObject, list, textOf } from './values.js';
 
-export const HOME_CHECKPOINTS = 5;
 const BADGES = { [SELECTING]: 'To export', [EXPORTING]: 'Exporting', [DONE]: 'Exported' };
-const UNKNOWN_LENGTH = 'Training';
+const UNKNOWN_MODEL = 'Training';
+const GONE = 'The model file is no longer on the server';
+
+export function trainedOn(run) {
+	const base = run?.base_model;
+	const file = textOf(base?.file);
+	return { family: textOf(base?.family) || UNKNOWN_MODEL, file: file || GONE, size: file ? formatBytes(base.file_size) : '' };
+}
+
+export function stepsText({ step, config }) {
+	const planned = config?.training?.max_steps;
+	if (!Number.isInteger(planned)) return '';
+	return above(step) && step < planned ? `${step} of ${planned} steps` : `${planned} steps`;
+}
 
 export function finishedCard(run) {
-	const steps = run.config?.training?.max_steps;
 	const exported = run.state === DONE;
 	return {
 		id: run.id,
 		run,
-		title: Number.isInteger(steps) ? `${steps} steps` : UNKNOWN_LENGTH,
+		...trainedOn(run),
+		steps: stepsText(run),
 		badge: BADGES[run.state] ?? run.state,
-		toExport: run.state === SELECTING,
 		exported,
 		when: exported ? { label: 'Exported', date: serverTime(run.finished_at) } : { label: 'Finished', date: serverTime(run.updated_at) }
 	};
@@ -29,29 +40,12 @@ export function readFinished(data) {
 	return { total, runs, more: Math.max(total - runs.length, 0) };
 }
 
-export function homeCheckpoints(result) {
-	const rows = resultGrid(result).rows;
-	return {
-		rows: rows.slice(0, HOME_CHECKPOINTS).map((row) => ({
-			id: row.id,
-			title: row.label,
-			detail: row.merged || (row.best ? HIGHEST : ''),
-			score: row.score || NO_SCORE,
-			width: row.score ? Math.round(Number(row.score) * 100) : 0,
-			best: row.best
-		})),
-		hidden: Math.max(rows.length - HOME_CHECKPOINTS, 0)
-	};
-}
-
-export function previewRow(result, chosenId) {
-	const rows = resultGrid(result).rows;
-	const chosen = rows.find((row) => row.id === chosenId);
-	const shown = chosen ?? rows.find((row) => row.best) ?? rows.find((row) => !row.merged);
-	if (!shown) return null;
-	return { title: !chosen && shown.best ? `${shown.label} (${HIGHEST.toLowerCase()})` : shown.label, cells: shown.cells, merged: Boolean(shown.merged) };
-}
-
 export function showAllLabel(more) {
 	return `Show all (${more} more)`;
+}
+
+export function coverSample(result) {
+	const { rows } = resultGrid(result);
+	const picked = rows.find((row) => row.id === pickedCheckpoint(result));
+	return [picked, ...rows].find((row) => row?.samples.length)?.samples[0].name ?? null;
 }

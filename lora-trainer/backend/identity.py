@@ -43,7 +43,7 @@ def recipe_of(run):
     return RECIPES[dataset_versions.manifest(run["dataset_version_id"])["recipe"]]
 
 
-def _reference(run, vectors):
+def reference_of(run, vectors):
     version_id = run["dataset_version_id"]
     folder = dataset_versions.folder(version_id)
     images = [folder / item["file"] for item in dataset_versions.manifest(version_id)["items"]]
@@ -76,12 +76,12 @@ def samples(run, row):
     ]
 
 
-def _cosine(vector, reference):
+def likeness_to(vector, reference):
     unit = _unit(vector) if vector else None
     return None if unit is None else sum(left * right for left, right in zip(unit, reference))
 
 
-def _mean(values):
+def mean(values):
     found = [value for value in values if value is not None]
     return sum(found) / len(found) if found else None
 
@@ -104,12 +104,12 @@ def score(run_id, vectors):
     pending = [row for row in runs.checkpoints_of(run_id) if row["samples"] is None]
     if not pending:
         return runs.checkpoints_of(run_id)
-    reference = _reference(run, vectors)
+    reference = reference_of(run, vectors)
     listed = {row["id"]: samples(run, row) for row in pending}
     files = [sample["path"] for row in pending for sample in listed[row["id"]]] if reference is not None else []
     folder = paths.run_folder(run_id)
     found = dict(zip(files, vectors([folder / path for path in files])))
     for row in pending:
-        scored = [{**sample, SCORE: _cosine(found.get(sample["path"]), reference)} for sample in listed[row["id"]]]
-        runs.score_checkpoint(row["id"], scored, _mean(sample[SCORE] for sample in scored))
+        scored = [{**sample, SCORE: likeness_to(found.get(sample["path"]), reference)} for sample in listed[row["id"]]]
+        runs.score_checkpoint(row["id"], scored, mean(sample[SCORE] for sample in scored))
     return runs.checkpoints_of(run_id)

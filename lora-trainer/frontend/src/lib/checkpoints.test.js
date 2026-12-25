@@ -1,16 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkpointRows, pickedCheckpoint, pickerOptions, resultGrid, scoreBar, scoreBars, scoreNote } from './checkpoints.js';
-import { PROMPTS, answer, checkpoint, drawing, listed, merged } from './testSupport.js';
+import { answer, checkpoint, drawing, listed, merged } from './testSupport.js';
 
 const scored = (path, prompt_index, score) => ({ path, prompt_index, seed: 1, score });
-
-test('the grid has one column per sample prompt of the run, in the order of the prompts', () => {
-	assert.deepEqual(resultGrid(answer([])).prompts, PROMPTS);
-	for (const config of [null, {}, { samples: {} }, { samples: { prompts: 'one' } }]) {
-		assert.deepEqual(resultGrid(answer([], { config })).prompts, [], JSON.stringify(config));
-	}
-});
 
 test('the grid has one row per checkpoint, newest first', () => {
 	const grid = resultGrid(answer([checkpoint('c2', 200), checkpoint('c1', 100), checkpoint('c3', 300)]));
@@ -22,26 +15,16 @@ test('the grid has one row per checkpoint, newest first', () => {
 	assert.deepEqual(resultGrid(answer(undefined)).rows, []);
 });
 
-test('each cell is the sample the server listed for that checkpoint and that prompt, by the last part of its path', () => {
-	const samples = [listed(100, 2), listed(100, 0), { path: 'samples/deep/000100-1.png', prompt_index: 1 }];
-
-	const [row] = resultGrid(answer([checkpoint('c1', 100, { samples })])).rows;
-
-	assert.deepEqual(row.cells, ['000100-0.png', '000100-1.png', '000100-2.png']);
-});
-
-test('a checkpoint with no listed sample has only empty cells', () => {
+test('a checkpoint with no listed sample shows none', () => {
 	const grid = resultGrid(answer([checkpoint('c1', 100), checkpoint('c2', 200, { samples: [listed(200, 1)] })]));
 
-	assert.deepEqual(grid.rows.map((row) => row.cells), [[null, '000200-1.png', null], [null, null, null]]);
+	assert.deepEqual(grid.rows.map((row) => row.samples.map(({ name }) => name)), [['000200-1.png'], []]);
 });
 
-test('a sample with no readable path, or for a prompt the run does not have, leaves its cell empty', () => {
-	const samples = [{ path: 7, prompt_index: 0 }, { path: '', prompt_index: 1 }, listed(100, 3)];
+test('samples drawn several times for one prompt carry the place of that prompt', () => {
+	const run = answer([checkpoint('c1', 100, { samples: [0, 1, 2, 3].map((index) => listed(100, index)) })], { config: { samples: { prompts: ['a', 'a', 'b', 'b'] } } });
 
-	const [row] = resultGrid(answer([checkpoint('c1', 100, { samples })])).rows;
-
-	assert.deepEqual(row.cells, [null, null, null]);
+	assert.deepEqual(resultGrid(run).rows[0].samples.map(({ caption }) => caption), ['Prompt 1', 'Prompt 1', 'Prompt 2', 'Prompt 2']);
 });
 
 test('the identity score is shown with two decimals, and none when it was not computed', () => {
@@ -87,7 +70,6 @@ test('a merged checkpoint comes first and names the steps it is the mean of', ()
 		['c2', ''],
 		['c1', '']
 	]);
-	assert.deepEqual(grid.rows[0].cells, [null, null, null]);
 	assert.equal(resultGrid(answer([checkpoint('m', 300, { merged_steps: [] })])).rows[0].merged, 'Mean of the last checkpoints');
 });
 
@@ -235,7 +217,6 @@ test('every listed sample of a checkpoint is shown, refined ones included, with 
 		{ name: 'odd.png', caption: '' }
 	]);
 	assert.equal(row.images, 6);
-	assert.deepEqual(row.cells, ['000100-0.png', '000100-1.png', null]);
 });
 
 test('a checkpoint still on disk with samples can have its score refined, one without can have them drawn', () => {

@@ -1,10 +1,10 @@
-import { fitToSteps, formOf, optionsOf } from './runForm.js';
+import { PER_PROMPT, PROMPTS, fitToSteps, formOf, optionsOf } from './runForm.js';
 import { above, isObject, list } from './values.js';
 
 export const RECOMMENDED = 'recommended';
 export const CUSTOM = 'custom';
 const CHARACTER = 'character';
-const FREE = ['seed', 'sample_prompts'];
+const FREE = ['seed', PROMPTS, PER_PROMPT];
 const TEXTS = {
 	quick: { label: 'Quick try', note: () => 'See if the images work before a full training. Fewer steps and lighter samples: expect a weaker likeness.' },
 	[RECOMMENDED]: { label: 'Recommended', note: ({ recipe }, untried) => (untried ? 'The default settings. Not tried yet with this model.' : recipe === CHARACTER ? 'The settings our tests led to for this model.' : 'Common practice for this kind of dataset. Not measured here yet.') },
@@ -42,15 +42,17 @@ export function presetOf(form, presets, origin) {
 	return presets.find((preset) => compared(presetForm(preset, origin)) === wanted)?.id ?? CUSTOM;
 }
 
-export function refreshed(form, preset, origin) {
-	return { ...presetForm(preset, origin), ...Object.fromEntries(FREE.map((name) => [name, form[name]])) };
+export function refreshed(form, preset, origin, before = null) {
+	const kept = Object.fromEntries(FREE.map((name) => [name, form[name]]));
+	const untouched = before && JSON.stringify(before[PROMPTS]) === JSON.stringify(form[PROMPTS]);
+	return { ...presetForm(preset, origin), ...kept, ...(untouched ? { [PROMPTS]: preset.form[PROMPTS] } : {}) };
 }
 
-export function presetCards(presets, dataset, origin, untried = false, basis = null) {
+export function presetCards(presets, dataset, origin, untried = false, basis = null, form = null) {
 	const shown = presets.length ? presets : Object.keys(TEXTS).map((id) => ({ id, form: null }));
 	return shown.map((preset) => {
 		const { label, note } = TEXTS[preset.id];
 		const steps = preset.id === RECOMMENDED ? stepsNote(basis, preset.form?.max_steps) : '';
-		return { id: preset.id, label, note: note(dataset, untried) + steps, options: preset.form && optionsOf(presetForm(preset, origin)) };
+		return { id: preset.id, label, note: note(dataset, untried) + steps, options: preset.form && optionsOf(form ? refreshed(form, preset, origin) : presetForm(preset, origin)) };
 	});
 }

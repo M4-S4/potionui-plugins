@@ -1,32 +1,106 @@
 @tailwind utilities;
 
-.lt-name {
-	width: 12rem;
-	max-width: 100%;
+.lt-dots {
+	background-image: radial-gradient(rgb(var(--line)) 1px, transparent 1px);
+	background-size: 14px 14px;
 }
 
-.lt-button > * {
-	min-width: 9.5rem;
-	justify-content: center;
+.lt-screen {
+	display: grid;
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	grid-template: "pane" auto "stage" 1fr "bar" auto / minmax(0, 1fr);
 }
 
-.lt-test {
-	width: 20rem;
-	max-width: 100%;
-	min-height: 6rem;
+.lt-screen[hidden] {
+	display: none;
+}
+
+.lt-pane {
+	grid-area: pane;
+	border-bottom-width: 1px;
+}
+
+.lt-stage {
+	grid-area: stage;
+}
+
+.lt-bar {
+	grid-area: bar;
+	position: sticky;
+	bottom: 0;
+	z-index: 10;
 }
 
 .lt-samples > li {
 	width: 8rem;
 }
 
-@media (min-width: 640px) {
-	.lt-sticky {
-		position: sticky;
-		top: 0;
-		z-index: 10;
+.lt-tiles {
+	display: grid;
+	gap: 0.75rem;
+	grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+}
+
+.lt-current {
+	box-shadow: inset 2px 0 0 rgb(var(--signal));
+}
+
+.lt-fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+.lt-fold[open] .lt-fold-mark {
+	transform: rotate(180deg);
+}
+
+.lt-popover {
+	overscroll-behavior: contain;
+}
+
+@media (min-width: 1024px) {
+	.lt-screen {
+		overflow: hidden;
+		grid-template: "pane stage" minmax(0, 1fr) "bar bar" auto / 24rem minmax(0, 1fr);
 	}
 
+	.lt-pane {
+		overflow-y: auto;
+		border-bottom-width: 0;
+		border-right-width: 1px;
+	}
+
+	.lt-stage {
+		overflow-y: auto;
+	}
+
+	.lt-bar {
+		position: static;
+		min-height: 5.6875rem;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	}
+
+	.lt-bar-side {
+		justify-content: flex-end;
+	}
+
+	.lt-samples > li {
+		width: 11rem;
+	}
+
+	.lt-tiles {
+		grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+	}
+}
+
+@media (min-width: 1440px) {
+	.lt-screen {
+		grid-template-columns: 28rem minmax(0, 1fr);
+	}
+}
+
+@media (min-width: 640px) {
 	.lt-row-head {
 		width: 15rem;
 		flex: none;
@@ -42,4 +116,35 @@
 
 .lt-picked {
 	box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85);
+}
+
+.lt-portrait {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.lt-learning {
+	grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+}
+
+.lt-reveal {
+	transition: opacity 1.2s ease;
+}
+
+.lt-glow,
+.lt-advance {
+	transition: opacity 0.4s ease, width 0.6s ease;
+}
+
+@media (min-width: 1280px) {
+	.lt-portrait {
+		grid-template-columns: minmax(0, 34rem) minmax(20rem, 1fr);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.lt-reveal,
+	.lt-glow,
+	.lt-advance {
+		transition: none;
+	}
 }

@@ -215,10 +215,14 @@ export function runStages(session, config, now, live) {
 	return { stages: shown, left, unknown };
 }
 
-export function timeLeftText(plan) {
+export function shortTimeLeft(plan) {
 	if (plan.left === null) return '';
-	const missing = plan.unknown.length ? `Not counted yet: ${plan.unknown.map((label) => label.toLowerCase()).join(', ')}` : '';
-	if (plan.left < 1) return missing ? `Time left not known yet. ${missing}` : 'Almost done';
-	const left = formatDuration(plan.left);
-	return missing ? `At least ${left} left. ${missing}` : `About ${left} left`;
+	const partial = plan.unknown.length > 0;
+	if (plan.left < 1) return partial ? 'Time left not known yet' : 'Almost done';
+	return `${partial ? 'At least' : 'About'} ${formatDuration(plan.left)} left`;
+}
+
+export function timeLeftText(plan) {
+	const left = shortTimeLeft(plan);
+	return left && plan.unknown.length ? `${left}. Not counted yet: ${plan.unknown.map((label) => label.toLowerCase()).join(', ')}` : left;
 }

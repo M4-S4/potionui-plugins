@@ -19,6 +19,8 @@ import {
 	getGeneration,
 	clearCache,
 	getCache,
+	getFilm,
+	getLive,
 	getLosses,
 	listFinished,
 	getPurge,
@@ -37,7 +39,6 @@ import {
 	normalizeError,
 	purgeRun,
 	removeItem,
-	renameDataset,
 	resumeRun,
 	finishRun,
 	runPreflight,
@@ -52,6 +53,7 @@ import {
 	drawSamples,
 	refineScore,
 	stopRun,
+	updateDataset,
 	uploadToLibrary
 } from './client.js';
 
@@ -73,7 +75,7 @@ const ROUTES = [
 	['listDatasets', () => listDatasets, [], 'plugin', 'GET', '/datasets', undefined],
 	['createDataset', () => createDataset, [{ name: 'Ann', recipe: 'character' }], 'plugin', 'POST', '/datasets', { name: 'Ann', recipe: 'character' }],
 	['getDataset', () => getDataset, ['d 1'], 'plugin', 'GET', '/datasets/d%201', undefined],
-	['renameDataset', () => renameDataset, ['d/1', 'New'], 'plugin', 'PATCH', '/datasets/d%2F1', { name: 'New' }],
+	['updateDataset', () => updateDataset, ['d/1', { name: 'New' }], 'plugin', 'PATCH', '/datasets/d%2F1', { name: 'New' }],
 	['deleteDataset', () => deleteDataset, ['d1'], 'plugin', 'DELETE', '/datasets/d1', undefined],
 	['listItems', () => listItems, ['d1'], 'plugin', 'GET', '/datasets/d1/items', undefined],
 	['addItems', () => addItems, ['d1', [{ kind: 'library', item_id: 'u1' }]], 'plugin', 'POST', '/datasets/d1/items', { refs: [{ kind: 'library', item_id: 'u1' }] }],
@@ -108,6 +110,7 @@ const ROUTES = [
 	['getRunEvents', () => getRunEvents, ['r1', 120], 'plugin', 'GET', '/runs/r1/events?offset=120&limit=2000', undefined],
 	['listFinished', () => listFinished, ['d/1', false], 'plugin', 'GET', '/finished?dataset_id=d%2F1', undefined],
 	['listFinished', () => listFinished, ['d/1', true], 'plugin', 'GET', '/finished?dataset_id=d%2F1&all=true', undefined],
+	['getLive', () => getLive, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/live', undefined],
 	['getLosses', () => getLosses, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/losses', undefined],
 	['getResult', () => getResult, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/result', undefined],
 	['computeScores', () => computeScores, ['r 1'], 'plugin', 'POST', '/runs/r%201/scores', undefined],

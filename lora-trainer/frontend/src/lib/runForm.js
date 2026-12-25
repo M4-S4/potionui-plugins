@@ -1,10 +1,13 @@
-import { counted, isObject, list, positive } from './values.js';
+import { counted, countOf, isObject, list, positive } from './values.js';
 
 export const QUALITY = 'sample_quality';
 const EXTRA = 'extra_resolutions';
-const PROMPTS = 'sample_prompts';
-export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', PROMPTS, 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', EXTRA, 'caption_dropout', 'lora_kind'];
-const LINE = '\n';
+export const PROMPTS = 'sample_prompts';
+export const PER_PROMPT = 'images_per_prompt';
+export const PROMPTS_LIMIT = 4;
+export const PER_PROMPT_LIMIT = 4;
+export const OPTION_NAMES = ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', QUALITY, 'samples_at_start', 'sample_side', PROMPTS, PER_PROMPT, 'anchor_weight', 'rank_floor', 'face_weight', 'preservation', 'preservation_every', EXTRA, 'caption_dropout', 'lora_kind'];
+const LINE_BREAKS = /\s*[\n\r]+\s*/g;
 const BOUNDED_BY_STEPS = ['warmup_steps', 'checkpoint_every', 'sample_every'];
 const AT_MOST_STEPS = 'At most the number of steps.';
 
@@ -43,25 +46,26 @@ export function boundNote(name, lowered, form) {
 
 export function formOf(options) {
 	if (!isObject(options)) return null;
-	return Object.fromEntries(OPTION_NAMES.map((name) => [name, name === PROMPTS ? list(options[name]).join(LINE) : options[name]]));
+	const form = Object.fromEntries(OPTION_NAMES.map((name) => [name, options[name]]));
+	return { ...form, [PROMPTS]: [...list(options[PROMPTS])], [PER_PROMPT]: options[PER_PROMPT] ?? 1 };
 }
 
-function prompts(text) {
-	return text.split(LINE).map((prompt) => prompt.trim()).filter(Boolean);
+function written(prompts) {
+	return list(prompts).map((prompt) => prompt.trim().replace(LINE_BREAKS, ' ')).filter(Boolean);
 }
 
 export function optionsOf(form) {
 	if (!form) return {};
-	return Object.fromEntries(OPTION_NAMES.map((name) => [name, name === PROMPTS ? prompts(form[name]) : form[name]]));
+	return Object.fromEntries(OPTION_NAMES.map((name) => [name, name === PROMPTS ? written(form[name]) : form[name]]));
 }
 
 export function optionSummaries(form) {
 	const { max_steps: steps, resolution, sample_every: every, rank, learning_rate: rate } = form;
 	const sides = [resolution, ...list(form[EXTRA])].join(' and ');
-	const drawn = prompts(form[PROMPTS]).length;
+	const drawn = written(form[PROMPTS]).length * countOf(form[PER_PROMPT]);
 	return {
-		steps: `${steps ?? 'no'} steps at ${sides} px`,
+		steps: `${steps ?? 'no'} at ${sides} px`,
 		samples: every === 0 ? 'none' : `${counted(drawn, 'image', 'images')} every ${every ?? 'no'} steps`,
-		expert: `rank ${rank ?? 'not set'}, learning rate ${rate ?? 'not set'}`
+		expert: `rank ${rank ?? 'not set'}, rate ${rate ?? 'not set'}`
 	};
 }

@@ -55,7 +55,7 @@ def test_the_datasets_of_the_user_are_listed_without_those_of_others(people):
     assert len(answer(tools.DatasetsTool, ADMIN)["datasets"]) == 2
 
 
-def test_the_runs_of_the_user_come_newest_first_with_their_state_steps_and_family(people):
+def test_the_runs_of_the_user_come_newest_first_with_their_state_steps_and_family(people, catalogue):
     first = runs.insert(OWNER, "01M4NGDDGASNZ1SFY7236C95QW", "m", "a" * 64, CONFIG)
     second = at(runs.TRAINING)
     runs.insert(OTHER, "01M4NGDDGASNZ1SFY7236C95QW", "m", "a" * 64, CONFIG)
@@ -67,7 +67,7 @@ def test_the_runs_of_the_user_come_newest_first_with_their_state_steps_and_famil
     assert listed[0]["state"] == runs.TRAINING
 
 
-def test_one_run_is_read_with_its_checkpoints_and_another_users_run_is_not_found(people):
+def test_one_run_is_read_with_its_checkpoints_and_another_users_run_is_not_found(people, catalogue):
     run = runs.insert(OWNER, "01M4NGDDGASNZ1SFY7236C95QW", "m", "a" * 64, CONFIG)
 
     read = answer(tools.RunTool, OWNER, run_id=run["id"])

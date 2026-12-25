@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { datasetSummary, datasetTabs, readyToTrain, runsOf, tabByKey } from './tabs.js';
+import { datasetSummary, datasetTabs, runsOf, tabByKey } from './tabs.js';
 
 const run = (state, dataset_id = 'd1', more = {}) => ({ state, dataset_id, ...more });
 const item = (caption, state = 'active') => ({ id: caption, state, caption });
@@ -27,13 +27,6 @@ test('the arrow keys go around the tabs and other keys do nothing', () => {
 
 test('the runs of a dataset leave out those of the others', () => {
 	assert.deepEqual(runsOf([run('done'), run('done', 'd2'), run('done', null)], 'd1'), [run('done')]);
-});
-
-test('a dataset is ready to train once it has active images and each has a caption', () => {
-	assert.equal(readyToTrain([]), false);
-	assert.equal(readyToTrain([item('', 'excluded')]), false);
-	assert.equal(readyToTrain([item('smiling'), item('')]), false);
-	assert.equal(readyToTrain([item('smiling'), item('', 'excluded')]), true);
 });
 
 test('the list says what each dataset holds and what waits for a choice', () => {

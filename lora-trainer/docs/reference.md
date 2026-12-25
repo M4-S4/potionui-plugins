@@ -24,9 +24,20 @@ The plugin adds two limits that an admin can put on a plan in **Admin › Plans*
 | Disk space for training datasets and runs | The files of the user's datasets and runs. The shared training cache does not count. A new run is refused when its estimate would go over. |
 | Training hours per month | The time the user's runs held the graphics card this month: preparing, caching, training and drawing samples. Time paused for a generation or waiting for a choice does not count. A new run is refused once the hours are spent, until the first day of next month. A run already going is not stopped. |
 
-An admin also sees a **Training cache** block on the home page of LoRA Trainer, with the size of the cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
+In the **Training** tab, an admin also sees the size of the training cache that runs share (the encoded captions and images) and a **Clear cache** button. Clearing it is refused while a run is active; the next run builds what it needs again.
 
-The home page lists the datasets, with the runs in progress on top. The other runs are in the **Results** tab of their dataset, the ones that failed, were cancelled or were interrupted under **Runs without a result**. The address of the page names the screen you are on, such as a tab of a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
+## The page
+
+| Part | What it holds |
+|---|---|
+| **Dataset** menu | Your datasets by type, with a search on the name, the type and the words, the number of images and results of each and what waits for an export. The button at the end of a row renames or deletes a dataset; **New dataset** creates one. |
+| **Model** menu | The base models of the server by family, with the size of each file. A model this server cannot train on stays in the list with the reason. The page keeps the last model chosen for each dataset, in this browser. |
+| **Images** tab | The settings of the dataset and its captions at left, its images beside. Clicking an image opens it at left with its caption. The boxes on the images select several of them, to include, exclude or remove them together. |
+| **Training** tab | The files, the presets and the options at left, the images the run will train on beside. While a run of the dataset trains, it shows that run; **Set up another training** goes back to the settings. |
+| **Results** tab | The finished trainings of the dataset at left, with the model of each, and the picked one beside. The runs that failed, were cancelled or were interrupted are under **Runs without a result**. |
+| Bar at the bottom | The state of what is on the screen and its actions: **Launch** in Images and Training, the commands of a run, and the export in Results. |
+
+A run in progress stays at the top right, whatever the dataset on the screen. The address of the page names the screen you are on, such as a tab of a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
 
 ## Who can train
 
@@ -37,7 +48,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar. A user who may not tr
 | Field | Rule |
 |---|---|
 | Name | 1 to 80 characters, unique among your datasets. |
-| Recipe | Character (a person), Style or Object. The recipe sets the instruction given to the language model that writes the captions, the sample prompts and how the likeness is scored; the training settings are those of Character for all three. |
+| Recipe | Character (a person), Style or Object. The recipe sets the instruction given to the language model that writes the captions, the sample prompts and how the likeness is scored; the training settings are those of Character for all three. It can be changed later; when the new one needs another consent, the page asks for it. |
 | Trigger word | 2 to 32 letters, digits, underscores or hyphens: the made-up word that calls the person in a prompt. |
 | Class word | One line of 1 to 40 characters, such as `woman`, `man` or `person`. |
 | Consent | A box to tick. Character: the person shown in the images agreed to have a LoRA trained on their likeness. Style and Object: you may use the images to train a LoRA on them. The page does not create a dataset without it. |
@@ -52,7 +63,7 @@ An image can be excluded from the next runs without being removed from the datas
 
 Training puts the trigger word and the class word at the start of every caption by itself. At each step it picks one of the captions of the image at random, when the image has variants.
 
-Each image can also keep one caption per style, beside its prose caption: `tags` (comma-separated tags) and `json` (a structured description). Every model family reads one style, and a run trains on the captions of that style; the Check and the frozen version of the dataset use them too. Anima reads tags, Ideogram 4.6 reads JSON, and the other families read prose. The Captions panel has a button per style: each shows, edits, counts and writes the captions of its own style, and **Write captions automatically** asks the language model for a caption in that style. Caption variants belong to the prose caption; a run on another style trains on its one caption. The findings on similar captions look at prose captions only, since tags repeat by nature.
+Each image can also keep one caption per style, beside its prose caption: `tags` (comma-separated tags) and `json` (a structured description). Every model family reads one style, and a run trains on the captions of that style; the Check and the frozen version of the dataset use them too. Anima reads tags, Ideogram 4.6 reads JSON, and the other families read prose. **Caption type**, in the Images tab, has a button per style: each shows, edits, counts and writes the captions of its own style, and **Write captions automatically** asks the language model for a caption in that style. Caption variants belong to the prose caption; a run on another style trains on its one caption. The findings on similar captions look at prose captions only, since tags repeat by nature.
 
 ## The Check
 
@@ -91,7 +102,7 @@ On a server without a graphics card that training can use, the page says "This s
 
 ## Options of a run
 
-The **Training** tab fills every option from the preset you choose. The options are folded in three groups, **Steps and sizes**, **Sample images** and **Expert settings**, each summed up in one line.
+The **Training** tab fills every option from the preset you choose. The options are folded in three groups, **Steps and sizes**, **Sample images** and **Expert settings**, each summed up in one line. **Time and memory** gives the detail of the estimate.
 
 ### Presets
 
@@ -103,7 +114,7 @@ Choose the base model first: the presets and their times follow it.
 | Recommended | The options of the recipe, listed below, with the steps set for your images | The default. Measured for Character only, on MOSS-Image and FLUX.2 Klein 4B. |
 | Trigger word only | Recommended, with the preservation on | What you trained appears far less without the trigger word. |
 
-When you change an option, no preset is marked any more, except for the seed and the sample prompts; choosing a card brings its options back. A run that starts from a LoRA keeps the rank, the alpha and the adapter of that LoRA with every preset.
+When you change an option, no preset is marked any more, except for the seed, the sample prompts and the images per prompt; choosing a card brings its options back. A run that starts from a LoRA keeps the rank, the alpha and the adapter of that LoRA with every preset.
 
 ### What the presets adapt to
 
@@ -169,11 +180,11 @@ Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1;
 
 ### Start from
 
-**Start from**, beside the base model in the **Training** tab, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
+**Start from**, in the advanced settings of the **Training** tab, appears once a finished run of yours was trained on the chosen base model. It starts the new run from one of its checkpoints, step or merged, instead of the base model alone. The dataset can be the same one, changed or not, or another one.
 
 The new run keeps the rank, the alpha and the adapter of that LoRA; they cannot be changed. Everything else is new: the optimizer, the order of the images, the seed, and the steps, which count from 1. The learning rate rises over the first 50 steps by default, because the optimizer knows nothing yet about a LoRA that already learned; this value was not measured. **Samples before training** then shows what the LoRA drew before the new steps.
 
-The run works on its own copy of the LoRA, so the first run can be cleaned up afterwards. Another base model, even of the same family, is refused, and so is a LoRA that was not trained here. To train a run further on the same images with nothing else changed, use **Add steps** on its Result screen: it goes on exactly from where the run stopped.
+The run works on its own copy of the LoRA, so the first run can be cleaned up afterwards. Another base model, even of the same family, is refused, and so is a LoRA that was not trained here. To train a run further on the same images with nothing else changed, use **Add steps** on its result: it goes on exactly from where the run stopped.
 
 ### All the options
 
@@ -196,6 +207,7 @@ The run works on its own copy of the LoRA, so the first run can be cleaned up af
 | Samples before training | on | on or off |
 | Sample size | 1024 | 512, 768 or 1024 pixels of side |
 | Sample prompts | two prompts, a portrait and a full-body shot, with the trigger and class words | 1 to 4 prompts of one line of 500 characters at most |
+| Images per prompt | 1 | 1 to 4. Each image of a prompt has its own seed, and its time adds up. |
 
 The steps and the alpha of Character on MOSS-Image come from two full runs that differed only by alpha, 16 and 1, on one person with one seed. Likeness was scored every 300 steps on 8 images: with alpha 16 it passed the limit set before the test at step 600, and with alpha 1 at step 900. At step 900 with alpha 16, on the full set of test images, the scores were:
 
@@ -236,13 +248,13 @@ When you lower Steps under one of the periods or the warmup, that field is lower
 
 The seed fixes the images, flips, caption choices and noise drawn at each step. Two runs with the same seed and options draw the same, and their losses stay within a thousandth, but their LoRA files are not identical: the graphics card does not compute the training bit for bit the same twice.
 
-Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, with less detail. On a 12 GB card with the samples decoded on the graphics card, a Fast sample took about 74 seconds against 147 for Faithful; with the samples decoded on the processor, as the 12 GB preset does to keep the card under the peak of the training, Faithful takes about 163 seconds, and New run adds the expected time of the samples to the training time. In that test the likeness scores of the Fast samples were lower on average and ranked the checkpoints differently, so choose the checkpoint to export on Faithful samples.
+Sample quality sets how many steps draw each sample image; the training is the same. Fast draws with half the steps of Faithful, with less detail. On a 12 GB card with the samples decoded on the graphics card, a Fast sample took about 74 seconds against 147 for Faithful; with the samples decoded on the processor, as the 12 GB preset does to keep the card under the peak of the training, Faithful takes about 163 seconds, and the Training tab adds the expected time of the samples to the training time. In that test the likeness scores of the Fast samples were lower on average and ranked the checkpoints differently, so choose the checkpoint to export on Faithful samples.
 
-Turbo draws the samples in 8 steps without guidance, with a small speed LoRA made for the base model (HaDeS MOSS Turbo v2.0, Apache 2.0) added only while the samples are drawn: the training never sees it. In a full 1 800-step run on a 12 GB card, a Turbo sample took about 31 seconds with the image decoded on the processor (149 for Faithful), the samples took 7 minutes instead of 35, and the Turbo scores picked the same best checkpoint as Faithful, but the images differ from a full render (composition, clothes); draw the final choice with Faithful. New run offers Turbo only when an administrator has added that file to the models of the server; the plugin finds it by its sha256. A second trial profile, Turbo sft, uses a 4-step speed LoRA made for the SFT model, offered the same way.
+Turbo draws the samples in 8 steps without guidance, with a small speed LoRA made for the base model (HaDeS MOSS Turbo v2.0, Apache 2.0) added only while the samples are drawn: the training never sees it. In a full 1 800-step run on a 12 GB card, a Turbo sample took about 31 seconds with the image decoded on the processor (149 for Faithful), the samples took 7 minutes instead of 35, and the Turbo scores picked the same best checkpoint as Faithful, but the images differ from a full render (composition, clothes); draw the final choice with Faithful. The Training tab offers Turbo only when an administrator has added that file to the models of the server; the plugin finds it by its sha256. A second trial profile, Turbo sft, uses a 4-step speed LoRA made for the SFT model, offered the same way.
 
-Sample size sets the side of each sample image, apart from the training resolution. In one measured run at 768 pixels, each image took about half the time of 1024 pixels, the average likeness score stayed close and the best checkpoint was the same; with two images per checkpoint, treat this as a hint. New run shows the expected sample time only at the measured size.
+Sample size sets the side of each sample image, apart from the training resolution. In one measured run at 768 pixels, each image took about half the time of 1024 pixels, the average likeness score stayed close and the best checkpoint was the same; with two images per checkpoint, treat this as a hint. The Training tab shows the expected sample time only at the measured size.
 
-Samples before training draws the sample prompts with the base model alone, before the first step, to compare with the trained checkpoints. Untick it to save one round of samples. The Run and Result screens name the sample quality the run used.
+Samples before training draws the sample prompts with the base model alone, before the first step, to compare with the trained checkpoints. Untick it to save one round of samples. The screens of a run and of its result name the sample quality the run used.
 
 The optimizer is AdamW. The optimizer state is kept with the last checkpoint only, so that a stopped run resumes where it was.
 
@@ -289,29 +301,39 @@ The face boxes are found when the dataset is frozen for a run, by the face detec
 
 **Stop** saves a checkpoint at the current step and ends the run as Interrupted. **Resume** continues from the last checkpoint and may change the learning rate. **Cancel** ends the run for good.
 
-**Add steps**, on the Result screen, trains a finished run further, see below. While the added steps wait or run, **Cancel** gives up those steps only: the run goes back to Training finished with every checkpoint it has, and so does a run whose added steps fail.
+**Add steps**, in the Results tab, trains a finished run further, see below. While the added steps wait or run, **Cancel** gives up those steps only: the run goes back to Training finished with every checkpoint it has, and so does a run whose added steps fail.
 
-**Finish here**, on an interrupted run that has a checkpoint, ends the training at its last checkpoint and opens the Result screen, after asking to confirm. You choose, export and test among the checkpoints it has, like after a full run, but the run can no longer be resumed; **Add steps** trains it further. The checkpoint saved by **Stop** has no samples when the stop falls between two rounds of samples: **Draw samples** draws them.
+**Finish here**, on an interrupted run that has a checkpoint, ends the training at its last checkpoint and opens its result, after asking to confirm. You choose, export and test among the checkpoints it has, like after a full run, but the run can no longer be resumed; **Add steps** trains it further. The checkpoint saved by **Stop** has no samples when the stop falls between two rounds of samples: **Draw samples** draws them.
 
 ### During the run
 
-The Run screen shows the stages with their progress and the time left, the step, the speed, the loss curve and the samples. While the run trains:
+The screen of a run shows its stages with their progress and the time left, the step, the speed, the loss curve and the samples. While the run trains:
 
 - **Draw samples now** draws the samples at the current step, with the prompts of the run or a prompt you write. A sample with your own prompt is kept but gets no likeness score.
 - **Save a checkpoint now** writes a checkpoint at the current step.
 - **Apply periods** changes how often checkpoints and samples are made.
 
+The portrait shows the newest sample of a prompt, faded into from the one before, with a thumbnail for each step drawn and for those to come. Clicking a thumbnail shows that step, and **Replay** plays them in order. It only shows samples the run draws anyway, and it stops moving while the page is hidden.
+
+**Likeness** follows the score of the samples, computed after each round on the processor of the server, like the one of the result but on the samples of the run only. Where the models that compute it are missing or set to run on the graphics card, nothing is computed during the training and the curve stays empty; the scores then come with the result.
+
+**Images learned** lights the image of the last step done and counts how many times each one was learned.
+
 **Images that learn slowly** lists the images whose loss stays at 1.2 times the average or more, measured over at least 3 steps and compared at the same noise level. Such an image may be blurry, badly captioned or unlike the others.
 
 ## The result
 
-When training ends, the Result screen lists one row per checkpoint with all its samples. An export card at the top, which stays in view on a wide screen, names the picked checkpoint and holds the export name, **Export**, **Test**, the last test and **Clean up**. Below it, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style or Object run, it compares each whole sample image to the images of the dataset with the image embedder of the server. Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
+When training ends, the Results tab lists one row per checkpoint with all its samples, and names the model the run was trained on, with the size of its file. The bar at the bottom names the picked checkpoint and holds the name of the file, **Export**, **Test** and **Clean up**. Above the rows, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style or Object run, it compares each whole sample image to the images of the dataset with the image embedder of the server. Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
 
 Each score comes with a margin of error, shown as `± 0.06` and as a light band on its bar: two rows whose bands overlap cannot be told apart. With the 2 samples of a run the margin comes from a measured spread of the score between images; from 5 images on, it comes from the images of that checkpoint. **Refine +8**, on a row, draws 8 more images of that checkpoint, with the prompts of the run and new seeds, and scores them: the score becomes the mean of all its images and the margin narrows. Refine it again for 8 more. It uses the graphics card like **Draw samples** below, and needs the checkpoint to have samples first. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It can be exported like the others.
 
-To merge other checkpoints, tick **merge** on two steps or more and click **Merge N steps** in the export card: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and the steps removed by **Clean up** can no longer be ticked. A merge is possible until the run is cleaned up, also after an export.
+To merge other checkpoints, tick **merge** on two steps or more and click **Merge N steps**: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and the steps removed by **Clean up** can no longer be ticked. A merge is possible until the run is cleaned up, also after an export.
 
 A merged checkpoint starts with no samples and no score. **Draw samples**, on any checkpoint without samples, draws them with the prompts and seeds of the run, then scores it like the steps. Drawing uses the graphics card: it is refused while a training run waits or runs, while a generation holds the card, or with less than about 9 500 MiB free. One checkpoint is drawn at a time. A generation that starts on the same card stops the drawing, which then says so; click **Draw samples** again once the card is free.
+
+### Film
+
+**Film**, at the top of a result, makes a short video from the samples the run already has, one prompt at a time: each step fades into the next, with its number, and the last one stays longer. It lasts 24 seconds at most. No image is drawn for it, and it is made on the processor the first time you ask, then kept with the run. It needs the samples of at least two steps, and the video encoder that PotionUI uses for its own videos.
 
 ### Export
 
@@ -319,11 +341,11 @@ Pick a checkpoint, give a name of 1 to 64 letters, digits, dashes or underscores
 
 After an export, any checkpoint whose file is still there, the merged one included, can be exported under its own name. The run then points at the last exported file, and the earlier files stay in the models. A failed export leaves the run on its previous export.
 
-**Test** starts a generation with the last exported LoRA at strength 1.0 through the preset of its family, such as MOSS-Image or Flux2, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. A LoRA of FLUX.2 Klein 4B is tested in 8 steps on the distilled model, `flux-2-klein-4b.safetensors`, which the Flux2 preset is made for; without that file on the server, the test is refused and says so. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image in the export card when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
+**Test** starts a generation with the last exported LoRA at strength 1.0 through the preset of its family, such as MOSS-Image or Flux2, with the prompt `<trigger> <class>, portrait, natural light`. It needs that preset to be available to you. A LoRA of FLUX.2 Klein 4B is tested in 8 steps on the distilled model, `flux-2-klein-4b.safetensors`, which the Flux2 preset is made for; without that file on the server, the test is refused and says so. When the picked checkpoint is not the exported one, the button reads **Export and test**: it exports that checkpoint under the name you typed, then tests it. The page follows the generation and shows its image above the checkpoints when it has finished; click the image to open it full size. It is also in your History. **Test** again after a finished test starts a new generation; a new export starts a new test too.
 
 ### Add steps
 
-**Add steps**, at the bottom of the Result screen, queues a finished run again for the number of steps you give, on the same images and options. It goes on from its last step checkpoint with the state of the optimizer, so the result is the one the run would have had with more steps from the start, within the small differences between two runs with the same seed. The screen shows the last step, the new one and the time at the speed the run had. The disk space, the quotas and the server are checked again first. The checkpoints, their scores and the exported file stay; the new last three checkpoints get a merge of their own.
+**Add steps**, at the top of a result, queues a finished run again for the number of steps you give, on the same images and options. It goes on from its last step checkpoint with the state of the optimizer, so the result is the one the run would have had with more steps from the start, within the small differences between two runs with the same seed. The screen shows the last step, the new one and the time at the speed the run had. The disk space, the quotas and the server are checked again first. The checkpoints, their scores and the exported file stay; the new last three checkpoints get a merge of their own.
 
 It is not offered when the training state was removed by **Clean up**, when the learning rate followed the cosine schedule, which ends at zero, or when the run has used all the training time the server allows for one run.
 
@@ -407,7 +429,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
 - Z-Image has no Fast samples: with the same LoRA, two samples drawn in 15 and in 20 steps were blurred, and sharp in 30.
 - MiniMax H3-Image is a distilled model that draws in 6 steps. Its training needs the file `minimax_h3_image_training_adapter_v1.safetensors` among the LoRAs of the server; the plugin recognises it by its content, whatever its name. It is used during the training steps only: the samples are drawn without it and the exported LoRA does not contain it. On a 12 GB card nearly the whole model waits in the memory of the server, which needs about 64 GB, and each step is slower for it. Its text encoder also goes through the card block by block.
 - On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate. A time is given for it only with the card and the base model file of the table above; otherwise it appears once a run has ended with these settings on the server.
-- FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Trigger word only, Style, Object and LoKr were not tried with it, so New run gives no time for Trigger word only. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
+- FLUX.2 Klein 4B was measured with one Character run of 1800 steps at 1024 and 768 pixels, on one person: about 9 800 MiB of the card on top of what it already used, 1.4 seconds a step on average, 43 seconds a Fast sample and 68 a Faithful one. Trigger word only, Style, Object and LoKr were not tried with it, so the Training tab gives no time for Trigger word only. Some samples drawn during the run show a band of 6 to 8 pixels at the right edge; the images made with the LoRA in PotionUI do not.
 - Played on a server in Docker on Windows with a 12 GB graphics card. Linux without Docker and macOS were not tried; macOS has no graphics card that training can use. On Windows without Docker, the plugin turns on and its engine launcher was tested, but no training was played; there, a process started by the engine that survives a forced stop is stopped again at the next stop of the same run, but one left by an engine that ended by itself can stay behind.
 - With MOSS-Image and FLUX.2 Klein 4B, the text encoder writes the captions on the graphics card when at least 9 200 MiB of it are free as the captions start (20 480 MiB for every other family, and only on a card of more than 16 GB), in under a second a caption, and lets the card go before the model loads; otherwise it runs on the processor, at about 25 seconds a caption. Either way it runs only the first time: then the training cache serves the captions.
 - The exported LoRA has no base model tag: the app warns at each generation that uses it until you set its base model by hand in the model library. The export panel says so.

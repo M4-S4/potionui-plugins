@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, checkpoints, export, extend, gpu_guard, identity, load_test, losses, merge, monitor, purge, renders, runs, views, weights
+from . import cache, checkpoints, export, extend, film, gpu_guard, identity, live, load_test, losses, merge, monitor, purge, renders, runs, views, weights
 from .errors import Conflict, NotFound, TrainerError
 from .routes_common import answer, refused, wrap
 from .routes_runs import GENERATE, Strict
@@ -16,6 +16,7 @@ from .views import run_view
 router = APIRouter()
 CHECKPOINT_FIELDS = ("id", "step", "identity_score")
 PNG = "image/png"
+MP4 = "video/mp4"
 FINISHED_SHOWN = 5
 
 
@@ -58,6 +59,7 @@ def result(user, run_id):
         "render": renders.state(run_id),
         "extension": extend.state(run),
         export.FILE: weights.file_name(run["output_model_id"]),
+        views.BASE_MODEL: views.base_model(run),
     }
 
 
@@ -163,6 +165,20 @@ async def load_test_run(run_id: str, user: User = Depends(get_current_active_use
 @router.get("/runs/{run_id}/losses")
 def read_losses(run_id: str, user: User = Depends(get_current_active_user)):
     return answer(lambda: losses.for_run(user, run_id))
+
+
+@router.get("/runs/{run_id}/live")
+def read_live(run_id: str, user: User = Depends(get_current_active_user)):
+    return answer(lambda: live.for_run(user, run_id))
+
+
+@router.get("/runs/{run_id}/film")
+async def read_film(run_id: str, sample: int = Query(0, ge=0), user: User = Depends(get_current_active_user)):
+    try:
+        path = await asyncio.to_thread(film.make, user, run_id, sample)
+    except TrainerError as error:
+        raise refused(error) from None
+    return FileResponse(path, media_type=MP4)
 
 
 @router.get("/runs/{run_id}/samples/{name}")

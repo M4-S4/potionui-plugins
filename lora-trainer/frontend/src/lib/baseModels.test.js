@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { choiceLabel, companionChoices, companionNote, familyLabel, listModelFiles, offerModels, preselected, qualityNote, readBaseModels, withCompanions } from './baseModels.js';
+import { companionChoices, companionNote, familyLabel, filesSize, listModelFiles, offerModels, preselected, qualityNote, readBaseModels, withCompanions } from './baseModels.js';
 
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
@@ -24,7 +24,7 @@ test('base models keep the order and names of the core, only those the server of
 		family: 'moss_image',
 		families: [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin' }, { label: 'nameless' }, null],
 		models: [
-			{ model_id: 'm3', family: 'moss_image', format: 'bf16', memory_preset: null, needs: null },
+			{ model_id: 'm3', family: 'moss_image', format: 'bf16', caption_style: 'tags', memory_preset: null, needs: null },
 			{ model_id: 'm1', family: 'moss_image', format: 'int8_convrot', memory_preset: 'moss-int8-12gb', needs: NEEDS }
 		],
 		choices: { resolution: [512, 768, 1024], scheduler: ['constant', 'cosine'], sample_side: [768, 1024], lora_kind: ['lora', 'lokr'], sample_quality: ['faithful', 'fast'] },
@@ -37,8 +37,8 @@ test('base models keep the order and names of the core, only those the server of
 		family: 'moss_image',
 		families: [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'twin' }],
 		models: [
-			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', singleFile: false, note: '', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
-			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', singleFile: false, note: '', preset: null, needs: null, reason: NO_PRESET }
+			{ id: 'm1', label: 'moss-int8.safetensors', family: 'moss_image', singleFile: false, captionStyle: 'prose', note: '', preset: 'moss-int8-12gb', needs: NEEDS, reason: '' },
+			{ id: 'm3', label: 'moss-bf16.safetensors', family: 'moss_image', singleFile: false, captionStyle: 'tags', note: '', preset: null, needs: null, reason: NO_PRESET }
 		],
 		choices: {
 			resolution: [512, 768, 1024],
@@ -123,7 +123,7 @@ test('a base model answer that cannot be read offers nothing', () => {
 		NOTHING
 	);
 	assert.deepEqual(readBaseModels(core, { companions: { vae: { files: ['ae.safetensors', 3, ''], recommended_ids: [null, 'v1'] } } }).companions.vae, { files: ['ae.safetensors'], recommended: ['v1'] });
-	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, singleFile: false, note: '', preset: null, needs: null, reason: NO_PRESET }]);
+	assert.deepEqual(readBaseModels(core, { models: [null, { model_id: 'm1', memory_preset: '', needs: 'big' }] }).models, [{ id: 'm1', label: 'm1', family: null, singleFile: false, captionStyle: 'prose', note: '', preset: null, needs: null, reason: NO_PRESET }]);
 });
 
 test('the recommended encoders come first, in the order of the core, and are marked', () => {
@@ -139,8 +139,6 @@ test('the recommended encoders come first, in the order of the core, and are mar
 		{ id: 't3', label: 'c.safetensors', recommended: true },
 		{ id: 't1', label: 'a.safetensors', recommended: false }
 	]);
-	assert.deepEqual(choices.map(choiceLabel), ['b.safetensors (recommended)', 'c.safetensors (recommended)', 'a.safetensors']);
-	assert.equal(choiceLabel({ label: 'moss-bf16.safetensors', reason: NO_PRESET }), `moss-bf16.safetensors (${NO_PRESET})`);
 });
 
 test('the first recommended file is chosen for the user, none when no file is recommended', () => {
@@ -182,12 +180,12 @@ test('a base model says whether a single file holds it all', () => {
 	assert.deepEqual(read.models.map((model) => model.singleFile), [true, false]);
 });
 
-test('the family of the base model is named only when the server trains more than one', () => {
+test('the family of the base model is named, and an unknown one has no name', () => {
 	const families = [{ id: 'moss_image', label: 'MOSS-Image' }, { id: 'twin', label: 'Twin' }];
 
 	assert.equal(familyLabel(families, 'twin'), 'Twin');
 	assert.equal(familyLabel(families, 'other'), '');
-	assert.equal(familyLabel(families.slice(0, 1), 'moss_image'), '');
+	assert.equal(familyLabel(families.slice(0, 1), 'moss_image'), 'MOSS-Image');
 });
 
 const FILES = { diffusion_model: ['m1', 'm2'], text_encoder: ['t1', 't2'], vae: ['v1'], checkpoint: ['w1'] };
@@ -246,4 +244,14 @@ test('an empty companion takes the recommended file, a chosen one stays, and a l
 	assert.deepEqual(withCompanions({ text_encoder: '', vae: '' }, files), { text_encoder: 't2', vae: 'v1' });
 	assert.deepEqual(withCompanions({ text_encoder: 't1', vae: '' }, files), { text_encoder: 't1', vae: 'v1' });
 	assert.deepEqual(withCompanions({}, { text_encoder: [{ id: 't1', recommended: false }], vae: [] }), { text_encoder: '', vae: '' });
+});
+
+test('the size of the files adds the encoder and the VAE, and a single file counts alone', () => {
+	const gigabyte = 1024 ** 3;
+	const files = { text_encoder: [{ id: 't', bytes: 2 * gigabyte }], vae: [{ id: 'v', bytes: gigabyte }] };
+	const chosen = { text_encoder: 't', vae: 'v' };
+
+	assert.equal(filesSize({ bytes: 9 * gigabyte }, chosen, files), '12.0 GB');
+	assert.equal(filesSize({ bytes: 9 * gigabyte, singleFile: true }, chosen, files), '9.0 GB');
+	assert.equal(filesSize({ bytes: null, singleFile: true }, chosen, files), '');
 });

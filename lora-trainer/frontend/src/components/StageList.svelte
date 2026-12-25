@@ -22,11 +22,13 @@
 	<ol class="flex flex-col gap-2">
 		{#each plan.stages as stage (stage.key)}
 			<li class="flex flex-col gap-1">
-				<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-					<span class="w-24 shrink-0 text-xs {STATES[stage.state].tone}">{STATES[stage.state].text}</span>
-					<span class={stage.state === 'waiting' ? 'text-fg-muted' : 'font-medium text-fg'}>{stage.label}</span>
-					{#if stage.detail}<span class="text-fg-muted">{stage.detail}</span>{/if}
-					{#if stage.state === 'active' && stage.left}<span class="ml-auto font-mono text-xs text-fg-muted">{formatDuration(stage.left)} left</span>{/if}
+				<div class="flex items-baseline gap-3 text-sm">
+					<span class="w-16 shrink-0 text-xs {STATES[stage.state].tone}">{STATES[stage.state].text}</span>
+					<span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+						<span class={stage.state === 'waiting' ? 'text-fg-muted' : 'font-medium text-fg'}>{stage.label}</span>
+						{#if stage.detail}<span class="text-fg-muted">{stage.detail}</span>{/if}
+					</span>
+					{#if stage.state === 'active' && stage.left}<span class="shrink-0 font-mono text-xs text-fg-muted">{formatDuration(stage.left)} left</span>{/if}
 				</div>
 				{#if stage.state === 'active'}
 					<div class="h-1.5 overflow-hidden rounded-full bg-surface-3">

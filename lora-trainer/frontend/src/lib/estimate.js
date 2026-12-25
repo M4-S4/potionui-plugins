@@ -1,7 +1,7 @@
 import { formatBytes } from './format.js';
 import { isPreserving, slowdown } from './preservation.js';
 import { pixelShare } from './sizes.js';
-import { above, isObject, textOf, whole } from './values.js';
+import { above, countOf, counted, isObject, textOf, whole } from './values.js';
 
 const MINUTE = 60;
 const HOUR = 60;
@@ -51,13 +51,20 @@ function trainingSpan(options, timing) {
 	return times(timing.step.seconds, steps * slowdown(timing.slowdown, options) * pixelShare(timing.pixels, sides.map((side) => side ** 2)));
 }
 
+function sampleRounds({ max_steps: steps, sample_every: every, samples_at_start: atStart }) {
+	return Math.ceil(steps / every) + (atStart ? 1 : 0);
+}
+
+function imagesPerRound(options) {
+	return options.sample_prompts.length * countOf(options.images_per_prompt);
+}
+
 function samplesSpan(options, timing) {
 	const { sample_every: every, max_steps: steps } = options;
 	if (every === 0) return NOTHING;
 	const image = timing.images[options.sample_quality];
 	if (!image || !whole(every) || !above(steps)) return null;
-	const rounds = Math.ceil(steps / every) + (options.samples_at_start ? 1 : 0);
-	return times(image.seconds, rounds * options.sample_prompts.length * pixelShare(image.side ** 2, [options.sample_side ** 2]));
+	return times(image.seconds, sampleRounds(options) * imagesPerRound(options) * pixelShare(image.side ** 2, [options.sample_side ** 2]));
 }
 
 export function estimateRun(options, timing) {
@@ -99,6 +106,16 @@ export function totalText(estimate) {
 	return `${estimate.missing?.length ? 'at least' : 'about'} ${minutesText(least)}`;
 }
 
+export function samplesNote(options, timing) {
+	const { sample_every: every, max_steps: steps } = options;
+	if (every === 0) return 'No sample image is drawn during the run.';
+	const images = imagesPerRound(options);
+	if (!above(every) || !above(steps) || !images) return '';
+	const span = timing ? samplesSpan(options, timing) : null;
+	const added = span ? ` Adds ${span[0] === span[1] ? 'about ' : ''}${spanText(span)}.` : '';
+	return `${counted(options.sample_prompts.length, 'prompt', 'prompts')} x ${options.images_per_prompt} = ${counted(images, 'image', 'images')} each time, ${counted(sampleRounds(options), 'time', 'times')}.${added}`;
+}
+
 export function readyAt(estimate, now) {
 	return estimate?.total ? estimate.total.map((seconds) => new Date(now.getTime() + seconds * 1000)) : null;
 }
@@ -116,15 +133,6 @@ export function sourceNote(estimate, options, timing, card) {
 	const note = SOURCES[timing.step.source]?.(card, timing.referenceCard) ?? '';
 	const guessed = timing.step.source !== SCALED && above(estimate.samples?.[1]) && timing.images[options.sample_quality]?.source === SCALED;
 	return guessed ? `${note} The time of the sample images is estimated from their step count.` : note;
-}
-
-const SHARE_ORDER = ['preparing', 'training', 'samples'];
-
-export function shares(estimate) {
-	if (!estimate?.total) return [];
-	const middle = (span) => (span[0] + span[1]) / 2;
-	const total = middle(estimate.total);
-	return SHARE_ORDER.filter((name) => above(estimate[name]?.[1])).map((name) => ({ name, percent: (middle(estimate[name]) / total) * 100 }));
 }
 
 function gigabytes(mib) {

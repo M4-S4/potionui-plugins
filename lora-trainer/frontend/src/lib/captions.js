@@ -100,3 +100,8 @@ export function jobLine(job) {
 	const line = LINES[job.state]?.(job) ?? '';
 	return line && job.styles.length > 1 ? `${styleLabel(job.style)}. ${line}` : line;
 }
+
+export function modelStyleNote(style, modelStyle, family) {
+	if (!family) return '';
+	return style === modelStyle ? `${family}, the chosen model, trains on these.` : `${family}, the chosen model, trains on the ${styleLabel(modelStyle)} captions instead.`;
+}

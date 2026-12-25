@@ -13,9 +13,9 @@ test('the three base models are asked by their role, each from the models of its
 });
 
 test('the models of a type become choices named by their file', () => {
-	assert.deepEqual(modelChoices({ models: [{ id: 'm1', filename: 'moss.safetensors' }, { id: 'm2' }, { filename: 'no-id.safetensors' }], total: 3 }), [
-		{ id: 'm1', label: 'moss.safetensors' },
-		{ id: 'm2', label: 'm2' }
+	assert.deepEqual(modelChoices({ models: [{ id: 'm1', filename: 'moss.safetensors', file_size: 7 }, { id: 'm2' }, { filename: 'no-id.safetensors' }], total: 3 }), [
+		{ id: 'm1', label: 'moss.safetensors', bytes: 7 },
+		{ id: 'm2', label: 'm2', bytes: null }
 	]);
 	assert.deepEqual(modelChoices(null), []);
 });

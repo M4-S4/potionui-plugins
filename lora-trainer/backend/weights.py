@@ -57,6 +57,11 @@ def file_name(model_id):
     return path.name if path is not None else None
 
 
+def file_facts(model_id):
+    path, _ = _present(model_id)
+    return {"file": path.name, "file_size": path.stat().st_size} if path is not None else {"file": None, "file_size": None}
+
+
 def _one(role, model_id, visible, wanted):
     if visible is not None and model_id not in visible:
         raise _unavailable(role)

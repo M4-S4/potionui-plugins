@@ -1,10 +1,10 @@
 import { formatBytes } from './format.js';
 import { groupFindings, planOf } from './preflight.js';
 import { formOf, optionsOf } from './runForm.js';
-import { countOf, isObject } from './values.js';
+import { storedText } from './storage.js';
+import { countOf, counted, isObject } from './values.js';
 
 const PREFLIGHT_FAILED = 'preflight_failed';
-const CHECK_PREFIX = 'lora-trainer:check:';
 
 function keyOf(plan, form, items) {
 	return JSON.stringify([plan?.family ?? null, plan?.models, plan?.start_from ?? null, optionsOf(form), items.map(({ id, state, caption, variants, styled_captions }) => [id, state, caption, variants ?? [], styled_captions ?? {}])]);
@@ -80,16 +80,15 @@ export function restoreCheck(text, items) {
 	return { chosen: plan.models, family: plan.family ?? null, startFrom: record.start_from?.checkpoint_id ?? '', check, report: groupFindings(record.data, items) };
 }
 
-function quietly(action, fallback) {
-	try {
-		return action();
-	} catch {
-		return fallback;
-	}
-}
+export const savedChecks = storedText('lora-trainer:check:');
 
-export const savedChecks = {
-	read: (storage, datasetId) => quietly(() => storage.getItem(CHECK_PREFIX + datasetId), null),
-	write: (storage, datasetId, record) => quietly(() => storage.setItem(CHECK_PREFIX + datasetId, record)),
-	forget: (storage, datasetId) => quietly(() => storage.removeItem(CHECK_PREFIX + datasetId))
-};
+const TITLES = { success: 'Ready to train', warning: 'Look before you launch', danger: 'The run cannot start yet' };
+
+export function launchStatus({ busy, verdict, counts, base }) {
+	if (busy) return { title: busy, text: '', tone: 'muted' };
+	if (verdict) return { title: TITLES[verdict.tone], text: verdict.text, tone: verdict.tone };
+	if (!counts.active) return { title: 'Not ready yet', text: counts.total ? 'Every image is excluded' : 'This dataset has no image', tone: 'muted' };
+	if (counts.uncaptioned) return { title: 'Not ready yet', text: `${counted(counts.uncaptioned, 'image has', 'images have')} no caption`, tone: 'muted' };
+	if (!base) return { title: 'Choose a model', text: 'The Model menu lists the ones you can train on', tone: 'muted' };
+	return { title: 'Ready to train', text: 'Every image has a caption', tone: 'muted' };
+}

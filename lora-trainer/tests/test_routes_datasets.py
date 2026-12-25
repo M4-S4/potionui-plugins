@@ -75,6 +75,13 @@ def test_a_dataset_is_renamed_and_deleted_by_its_owner(site):
     refused(site().get(url), 404, "dataset_not_found")
 
 
+def test_the_owner_changes_the_recipe_of_a_dataset(site):
+    url = f"{DATASETS}/{created(site)['id']}"
+
+    assert site().patch(url, json={"recipe": "object"}).json()["data"]["recipe"] == "object"
+    refused(site().patch(url, json={"recipe": "landscape"}), 400, "invalid_recipe")
+
+
 def test_another_user_cannot_reach_a_dataset_or_its_items(site, library):
     dataset = created(site)
     url = f"{DATASETS}/{dataset['id']}"
