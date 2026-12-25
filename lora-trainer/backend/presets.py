@@ -13,6 +13,7 @@ def _quick(options, qualities):
         run_options.MAX_STEPS: round(options[run_options.MAX_STEPS] * QUICK_SHARE, -2),
         run_options.SAMPLE_QUALITY: quality,
         run_options.SAMPLES_AT_START: False,
+        run_options.PRESERVATION: 0.0,
     }
 
 
@@ -23,4 +24,6 @@ def offered(recipe, adapter, dataset) -> list:
         RECOMMENDED: {},
         TRIGGER_ONLY: {run_options.PRESERVATION: 1.0, run_options.PRESERVATION_EVERY: 1},
     }
+    if recipe.preservation:
+        del changes[TRIGGER_ONLY]
     return [{"id": name, "options": {**options, **changed}} for name, changed in changes.items()]

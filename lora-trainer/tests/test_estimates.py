@@ -196,6 +196,19 @@ def test_the_presets_are_whole_sets_of_options_that_follow_the_family(library, d
     assert found["card"] == {"name": cards.REFERENCE, "total_mib": 12282}
 
 
+def test_an_animal_on_moss_trains_with_the_trigger_word_only_from_the_recommended_preset(library, server, dataset):
+    animal = datasets.create(make_user(OWNER), "Zyvrel", "creature", "zyvrel", "creature")
+    filled(library, animal, 17)
+    options = {
+        family: {preset["id"]: preset["options"] for preset in estimates.presets_for(make_user(OWNER), animal["id"], family, None)["presets"]}
+        for family in (MOSS, KLEIN)
+    }
+
+    assert {name: found["preservation"] for name, found in options[MOSS].items()} == {"quick": 0.0, "recommended": 1.0}
+    assert options[MOSS]["recommended"]["max_steps"] == 900
+    assert {name: found["preservation"] for name, found in options[KLEIN].items()} == {"quick": 0.0, "recommended": 0.0, "trigger_only": 1.0}
+
+
 def test_the_presets_follow_the_images_left_in_the_dataset_and_say_what_they_start_from(library, dataset):
     items = filled(library, dataset, 41)
     asked = make_user(OWNER), dataset["id"], KLEIN, None

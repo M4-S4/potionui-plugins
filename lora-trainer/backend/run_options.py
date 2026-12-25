@@ -152,7 +152,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         RANK_FLOOR: (0, partial(_whole, low=0, high=rank)),
         FACE_WEIGHT: (1.0, _fraction),
         WEIGHT_ON_FACE: (1.0, _fraction),
-        PRESERVATION: (0.0, _weight),
+        PRESERVATION: (recipe.preservation, _weight),
         PRESERVATION_EVERY: (1, partial(_whole, low=1, high=PRESERVATION_EVERY_LIMIT)),
         EXTRA_RESOLUTIONS: (extras, partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
         CAPTION_DROPOUT: (recipe.caption_dropout, _dropout),

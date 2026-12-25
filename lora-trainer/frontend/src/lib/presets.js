@@ -1,10 +1,12 @@
 import { PER_PROMPT, PROMPTS, fitToSteps, formOf, optionsOf } from './runForm.js';
+import { isPreserving } from './preservation.js';
 import { above, isObject, list } from './values.js';
 
 export const RECOMMENDED = 'recommended';
 export const CUSTOM = 'custom';
 const CHARACTER = 'character';
 const FREE = ['seed', PROMPTS, PER_PROMPT];
+const HELD = ({ trigger_word: trigger }) => `Includes Trigger word only: what you trained appears far less without "${trigger}". Slower steps. Tried here on one dataset.`;
 const TEXTS = {
 	quick: { label: 'Quick try', note: () => 'See if the images work before a full training. Fewer steps and lighter samples: expect a weaker likeness.' },
 	[RECOMMENDED]: { label: 'Recommended', note: ({ recipe }, untried) => (untried ? 'The default settings. Not tried yet with this model.' : recipe === CHARACTER ? 'The settings our tests led to for this model.' : 'Common practice for this kind of dataset. Not measured here yet.') },
@@ -53,6 +55,6 @@ export function presetCards(presets, dataset, origin, untried = false, basis = n
 	return shown.map((preset) => {
 		const { label, note } = TEXTS[preset.id];
 		const steps = preset.id === RECOMMENDED ? stepsNote(basis, preset.form?.max_steps) : '';
-		return { id: preset.id, label, note: note(dataset, untried) + steps, options: preset.form && optionsOf(form ? refreshed(form, preset, origin) : presetForm(preset, origin)) };
+		return { id: preset.id, label, note: (preset.id === RECOMMENDED && isPreserving(preset.form) ? HELD(dataset) : note(dataset, untried)) + steps, options: preset.form && optionsOf(form ? refreshed(form, preset, origin) : presetForm(preset, origin)) };
 	});
 }

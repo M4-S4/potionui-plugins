@@ -51,6 +51,16 @@ test('the cards are shown without options before a model is chosen, and name the
 	assert.equal(presetCards(presets, DATASET, null)[0].options.max_steps, 600);
 });
 
+test('the recommended card says when it already trains with the trigger word only', () => {
+	const held = readPresets({ presets: [DATA.presets[0], { id: RECOMMENDED, options: { ...BASE, preservation: 1 } }] });
+	const cards = presetCards(held, { ...DATASET, recipe: 'creature' }, null);
+
+	assert.deepEqual(cards.map(({ id }) => id), ['quick', RECOMMENDED]);
+	assert.match(cards[1].note, /Trigger word only.*"ann".*Slower steps/);
+	assert.doesNotMatch(presetCards(presets, { ...DATASET, recipe: 'creature' }, null)[1].note, /Trigger word only/);
+	assert.equal(presetOf(held[1].form, held, null), RECOMMENDED);
+});
+
 test('the recommended card says when its steps were set for the number of images, the other cards do not', () => {
 	const basis = readBasis({ basis: { images: 30, reference_images: 17, reference_steps: 600 } });
 	const notes = presetCards(presets, DATASET, null, false, basis).map(({ note }) => note);

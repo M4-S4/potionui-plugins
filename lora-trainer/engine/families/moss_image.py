@@ -84,6 +84,7 @@ class MossImageAdapter(FlowAdapter):
             },
         },
     )
+    recipe_settings = {"creature": {"preservation": 1.0}}
     settings_tried = True
     kept_block_mib = 950
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, speed_profile="custom", steps=8)

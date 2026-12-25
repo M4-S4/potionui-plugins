@@ -7,7 +7,7 @@ import yaml
 
 from backend import dataset_items, dataset_versions, datasets, extra_loras, paths, run_config, run_options, runs, tuning
 from backend.errors import Invalid
-from backend.recipes import CHARACTER, OBJECT, STYLE
+from backend.recipes import CHARACTER, CREATURE, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
 from engine.config import ABSOLUTE_PATH_PATTERN, LORA_KINDS, ROOT_RULES, load_config
 from engine.errors import EngineError
@@ -36,6 +36,13 @@ def no_speed_lora(catalogue):  # noqa: F811
 
 def settle(raw, recipe=CHARACTER):
     return run_options.settle(recipe, get("moss_image"), DATASET, raw)
+
+
+def test_a_run_takes_the_preservation_of_its_type_unless_asked_otherwise():
+    animal = tuning.tuned(CREATURE, get("moss_image"), 17)
+
+    assert [settle(raw, animal)["preservation"] for raw in (None, {"preservation": 0})] == [1.0, 0]
+    assert settle(None)["preservation"] == 0
 
 
 def refusal(raw):

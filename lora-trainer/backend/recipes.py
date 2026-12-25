@@ -61,6 +61,7 @@ class Recipe:
     same_face: float = SAME_FACE
     alike_cosine: float | None = None
     tuned_like: str | None = None
+    preservation: float = 0.0
 
     def prompts(self, subject):
         return [template.format_map({SUBJECT: subject}) for template in self.sample_prompts]

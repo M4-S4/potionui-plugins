@@ -122,6 +122,8 @@ Choose the base model first: the presets and their times follow it.
 | Recommended | The options of the recipe, listed below, with the steps set for your images | The default. Measured for Character only, on MOSS-Image and FLUX.2 Klein 4B. |
 | Trigger word only | Recommended, with the preservation on | What you trained appears far less without the trigger word. |
 
+For an Animal on MOSS-Image, Recommended already has the preservation on, so there is no separate Trigger word only card. Quick try keeps it off there. To train at full length without it, set **Preservation weight** to 0.
+
 When you change an option, no preset is marked any more, except for the seed, the sample prompts and the images per prompt; choosing a card brings its options back. A run that starts from a LoRA keeps the rank, the alpha and the adapter of that LoRA with every preset.
 
 ### What the presets adapt to
@@ -153,7 +155,9 @@ When you change an option, no preset is marked any more, except for the seed, th
 - **The rank.** The alpha follows the rank you type as long as the two are equal.
 - **The graphics card.** It sets the memory settings and the times, never what the LoRA learns: the same dataset gets the same steps on every card.
 
-Only the Character steps for 17 images were measured. The rest comes from what the makers of the models and of training tools advise, which differs widely from one to the other, and was not measured here.
+- **Trigger word only.** It is on by default for an Animal on MOSS-Image, and off for every other type and model, where it was not measured or stays your choice.
+
+Only the Character steps for 17 images were measured. An Animal was tried at 900 steps with 15 images on MOSS-Image. The rest comes from what the makers of the models and of training tools advise, which differs widely from one to the other, and was not measured here.
 
 ### Time and memory
 
@@ -187,7 +191,19 @@ Measured with full runs of 1 800 steps with alpha 1 at 1024 pixels on a 12 GB ca
 | Likeness without the trigger word (lower is better) | 0.62 | 0.25 |
 | Likeness of other people (lower is better) | 0.41 | 0.20 |
 
-Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1; both stay adjustable under Quality, experimental. It was not measured with the Style and Object recipes, nor with the steps, the alpha of 16, the second training size and the caption dropout that Character uses by default.
+On an Animal, one invented creature trained twice on MOSS-Image with the same 15 images, 900 steps and the default options, on a 12 GB card. The control images were judged by eye:
+
+| | Without it | Trigger word only |
+|---|---|---|
+| Time of a step | 2.0 seconds | 4.5 seconds |
+| Whole run | 49 min | 1 h 26 |
+| Images with the trigger word that show the creature | 7 of 8 | 7 of 8 |
+| Images without the trigger word that show it | 4 of 4 | 0 of 4 |
+| Other animals that take some of its traits | 2 of 4 | 0 of 4 |
+
+This is why it is on by default for that type on that model.
+
+Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1; both stay adjustable under Quality, experimental. It was not measured with the other recipes. For Character, it was not measured with the steps, the alpha of 16, the second training size and the caption dropout it uses by default.
 
 ### Start from
 
@@ -279,7 +295,7 @@ A LoKr adapter is compiled too, but keeps its computation in float32. A run crea
 
 ### Quality, experimental
 
-These options are off by default. Anchor weight and Preservation weight have been measured on one character only. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
+These options are off by default, except the preservation for an Animal on MOSS-Image. Anchor weight was measured on one character only, Preservation weight on one character and one creature. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
 
 | Option | Off at | Range | What it does |
 |---|---|---|---|
@@ -287,7 +303,7 @@ These options are off by default. Anchor weight and Preservation weight have bee
 | Rank at high noise | 0 | 0 to Rank | On each step, keeps only this many ranks of every LoRA when the noise is full and every rank when there is no noise, in between in proportion. The samples and the exported LoRA use every rank. |
 | Weight outside the face | 1 | 0 to 1 | Character only. The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
 | Weight on the face | 1 | 0 to 1 | Clothing and Pose only. The loss inside the box of the largest face found on each image takes this weight; outside the box it stays 1. Meant to make the LoRA learn less of the people. |
-| Preservation weight | 0 | 0 to 1000 | After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
+| Preservation weight | 0 | 0 to 1000 | 1 by default for an Animal on MOSS-Image. After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
 | Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
 | Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
 

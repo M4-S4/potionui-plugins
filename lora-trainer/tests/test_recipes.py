@@ -29,6 +29,12 @@ def test_a_newer_type_trains_with_the_settings_each_family_gives_an_older_one_an
     assert new.flip is False
 
 
+def test_only_the_animal_type_on_moss_holds_the_class_word_to_the_base_model():
+    held = [(recipe.id, family) for recipe in RECIPES.values() for family in FAMILIES if tuned(recipe, get(family), 17).preservation]
+
+    assert held == [("creature", "moss_image")]
+
+
 def test_a_type_with_its_own_settings_in_a_family_does_not_take_those_of_another():
     from types import SimpleNamespace
 

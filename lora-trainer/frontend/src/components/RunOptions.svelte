@@ -23,13 +23,13 @@
 		['rank_floor', 'Rank at high noise', 'Trains only this many ranks on the noisiest steps and every rank on the clearest ones, which can help with few images. 0 turns it off.'],
 		['face_weight', 'Weight outside the face', 'From 0 to 1. Below 1, the training cares less about what lies outside the face found on each image. 1 turns it off.'],
 		['weight_on_face', 'Weight on the face', 'From 0 to 1. Below 1, the training cares less about the face found on each image, so that the LoRA learns less of the people. 1 turns it off.'],
-		['preservation', 'Preservation weight', 'The strength behind Trigger word only, above. Keeps the images of the class word without the trigger word close to the base model. 0 turns it off.'],
+		['preservation', 'Preservation weight', 'The strength behind Trigger word only. Keeps the images of the class word without the trigger word close to the base model. 0 turns it off.'],
 		['preservation_every', 'Preserve every (steps)', 'Does the preservation on one step out of this many, to save time. 1 does it on every step. Has no effect while the preservation weight is 0.']
 	];
 	const SHOWN_WHEN = { face_weight: ({ likeness }) => likeness === 'face', weight_on_face: ({ shows_people: people }) => people === true };
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
 	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
-	const QUALITY_HELP = 'These options are off by default. Only the anchor and the preservation were measured, on one character: preservation at 1 on every step gave the best result, the lighter settings gave little. Change one at a time to compare.';
+	const QUALITY_HELP = 'These options are off by default, except the preservation for an Animal on MOSS-Image. Only the anchor and the preservation were measured, on one character and, for the preservation, one creature: preservation at 1 on every step gave the best result, the lighter settings gave little. Change one at a time to compare.';
 	const EXTRA_HELP = 'Each image is also trained at the sizes ticked here. A smaller size makes the steps shorter on average; the cached images take more room on disk.';
 	const UPSCALE_HELP = 'Images smaller than the training resolution are enlarged to it. Larger images are always reduced to it.';
 	const DROPOUT_HELP = 'The share of the steps trained without the caption, from 0 to less than 1: 0.05 is 5 % of them. 0 turns it off.';
