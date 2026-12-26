@@ -75,6 +75,8 @@ def _training(adapter, recipe, options, max_hours):
         section[names.PRESERVATION] = options[names.PRESERVATION]
         if options[names.PRESERVATION_EVERY] != 1:
             section[names.PRESERVATION_EVERY] = options[names.PRESERVATION_EVERY]
+    if options[names.EMA_DECAY]:
+        section[names.EMA_DECAY] = options[names.EMA_DECAY]
     training_lora = extra_loras.training(adapter)
     if training_lora is not None:
         section[extra_loras.TRAINING_LORA] = training_lora

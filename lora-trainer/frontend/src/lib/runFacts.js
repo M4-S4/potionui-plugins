@@ -16,13 +16,14 @@ export function runFacts(run) {
 	if (!config) return [];
 	const { file, size } = trainedOn(run);
 	const { rank, alpha, kind = 'lora' } = config.lora ?? {};
-	const { preservation, preservation_every: every = SAME_SHARE } = config.training ?? {};
+	const { preservation, preservation_every: every = SAME_SHARE, ema_decay: decay } = config.training ?? {};
 	return [
 		['Model', [file, size].filter(Boolean).join(PART)],
 		['Steps', `${config.training?.max_steps} at ${sides(config.buckets).join(' and ')} px`],
 		['Sample images', samplesText(config.samples)],
 		['Expert', `${kind === 'lora' ? 'LoRA' : 'LoKr'}, rank ${rank}, alpha ${alpha}, rate ${config.optimizer?.lr}`],
 		['Seed', String(config.seed)],
-		...(preservation ? [['Preservation', every === SAME_SHARE ? `weight ${preservation}` : `weight ${preservation}, every ${every} steps`]] : [])
+		...(preservation ? [['Preservation', every === SAME_SHARE ? `weight ${preservation}` : `weight ${preservation}, every ${every} steps`]] : []),
+		...(decay ? [['Weight averaging', String(decay)]] : [])
 	];
 }

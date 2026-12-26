@@ -24,11 +24,13 @@ test('the facts of a run name its model, its steps, its samples and its expert s
 	});
 });
 
-test('the preservation is listed only when the run used it, and a run without samples says so', () => {
+test('the preservation and the averaging are listed only when the run used them, and a run without samples says so', () => {
 	const facts = (training, samples) => Object.fromEntries(runFacts({ ...RUN, config: { ...RUN.config, training, samples } }));
 
 	assert.equal(facts({ max_steps: 9, preservation: 1 }).Preservation, 'weight 1');
 	assert.equal(facts({ max_steps: 9, preservation: 1, preservation_every: 3 }).Preservation, 'weight 1, every 3 steps');
+	assert.equal(facts({ max_steps: 9, ema_decay: 0.98 })['Weight averaging'], '0.98');
+	assert.equal('Weight averaging' in facts({ max_steps: 9 }), false);
 	assert.equal(facts({ max_steps: 9 }, { every_steps: 0, prompts: ['a'] })['Sample images'], 'none');
 	assert.deepEqual(runFacts({}), []);
 });

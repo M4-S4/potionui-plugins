@@ -24,7 +24,8 @@
 		['face_weight', 'Weight outside the face', 'From 0 to 1. Below 1, the training cares less about what lies outside the face found on each image. 1 turns it off.'],
 		['weight_on_face', 'Weight on the face', 'From 0 to 1. Below 1, the training cares less about the face found on each image, so that the LoRA learns less of the people. 1 turns it off.'],
 		['preservation', 'Preservation weight', 'The strength behind Trigger word only. Keeps the images of the class word without the trigger word close to the base model. 0 turns it off.'],
-		['preservation_every', 'Preserve every (steps)', 'Does the preservation on one step out of this many, to save time. 1 does it on every step. Has no effect while the preservation weight is 0.']
+		['preservation_every', 'Preserve every (steps)', 'Does the preservation on one step out of this many, to save time. 1 does it on every step. Has no effect while the preservation weight is 0.'],
+		['ema_decay', 'Weight averaging', 'From 0 to 0.9999. Every checkpoint and sample then uses a running average of the last steps instead of the weights of one step: 0.98 averages about 50 steps. 0 turns it off.']
 	];
 	const SHOWN_WHEN = { face_weight: ({ likeness }) => likeness === 'face', weight_on_face: ({ shows_people: people }) => people === true };
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };

@@ -27,6 +27,7 @@ const SETTLED = {
 	weight_on_face: 1,
 	preservation: 0,
 	preservation_every: 1,
+	ema_decay: 0,
 	extra_resolutions: [],
 	caption_dropout: 0,
 	lora_kind: 'lora'

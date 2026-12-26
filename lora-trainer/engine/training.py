@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import logging
 import time
@@ -6,6 +7,7 @@ import torch
 from torch.nn.functional import mse_loss
 
 from . import checkpoint, compilation, hardware, memory, optim
+from .average import WeightAverage
 from .captions import UNCONDITIONAL, class_text
 from .data import epoch_batches, face_weights
 from .errors import EngineError
@@ -19,6 +21,7 @@ GENERATORS = ("data", "noise", "sigma", "augment")
 PRESERVATION_NOISE = "preservation"
 LORA_SEED = "lora"
 SEED_BYTES = 8
+EMA_UPDATES = "ema_updates"
 NO_FACE_BOX = "no image of this dataset version has a face box, so the loss weight stays the same everywhere"
 BLOCKS_NOT_KEPT = "the graphics card ran out of memory with {count} blocks kept in it; the run goes on without keeping them, with slower steps"
 
@@ -44,6 +47,7 @@ class Trainer:
         self.sample_losses = []
         self.preservation_pass = None
         self.resumed = None
+        self.resumed_live = None
         self.undo_compilation = None
         self.uncompile = None
         self.conditions = None
@@ -52,6 +56,7 @@ class Trainer:
         self.injection = None
         self.optimizer = None
         self.scheduler = None
+        self.average = None
 
     @property
     def step(self):
@@ -66,10 +71,19 @@ class Trainer:
             "scheduler": self.scheduler.state_dict(),
             "loss_ema": self.progress.loss_ema,
             "elapsed_s": self.progress.elapsed,
+            **({EMA_UPDATES: self.average.updates} if self.average else {}),
         }
+
+    def weights(self):
+        return self.average.states() if self.average else (self.injection.state_dict(), None)
+
+    def weights_to_show(self):
+        return self.average.shown() if self.average else contextlib.nullcontext()
 
     def resume(self, checkpoint_dir):
         self.resumed = checkpoint.load_checkpoint(checkpoint_dir)
+        if self.config.training.ema_decay:
+            self.resumed_live = checkpoint.load_live(checkpoint_dir)
         *_, state = self.resumed
         self.journal.step = state["step"]
         self.batches = tuple(tuple(batch) for batch in state["batches"])
@@ -101,13 +115,17 @@ class Trainer:
         self.scheduler = optim.build_scheduler(self.optimizer, config.optimizer, config.training.max_steps)
         if self.resumed is not None:
             lora_state, optimizer_state, trainer_state = self.resumed
-            self.injection.load_state_dict(lora_state)
+            self.injection.load_state_dict(self.resumed_live or lora_state)
             self.optimizer.load_state_dict(optimizer_state)
             self.scheduler.load_state_dict(trainer_state["scheduler"])
             self._apply_learning_rate()
-            self.resumed = None
         elif config.lora.init is not None:
             self.injection.load_state_dict(checkpoint.load_init(config.lora.init))
+        if config.training.ema_decay:
+            self.average = WeightAverage(self.injection, config.training.ema_decay)
+            if self.resumed is not None:
+                self.average.restore(lora_state, trainer_state[EMA_UPDATES])
+        self.resumed = self.resumed_live = None
 
     def _apply_learning_rate(self):
         lr = self.config.optimizer.lr
@@ -200,6 +218,8 @@ class Trainer:
         self._anchor()
         lr = self.optimizer.param_groups[0]["lr"]
         self.optimizer.step()
+        if self.average:
+            self.average.update()
         self.scheduler.step()
         self.optimizer.zero_grad(set_to_none=True)
         if self.config.lora.anchor_weight:

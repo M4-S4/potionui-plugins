@@ -236,11 +236,12 @@ class Run(Job):
         if self.saved_step == self.step:
             return False
         trainer = self.trainer
+        lora_state, live_state = trainer.weights()
         path = checkpoint.write_checkpoint(
-            self.run_dir, self.step, trainer.injection.state_dict(), trainer.optimizer.state_dict(), trainer.state(),
+            self.run_dir, self.step, lora_state, trainer.optimizer.state_dict(), trainer.state(), live_state,
         )
         if not self.config.checkpoints.keep_optimizer:
-            checkpoint.drop_older_optimizers(path)
+            checkpoint.drop_older_resume_files(path)
         self.saved_step = self.step
         relative = path.relative_to(self.run_dir).as_posix()
         logger.info("checkpoint %s", relative)
@@ -251,7 +252,8 @@ class Run(Job):
         return checkpoint.step_name(self.step)
 
     def render_samples(self, prompt=None, extra=0):
-        super().render_samples(prompt, extra)
+        with self.trainer.weights_to_show():
+            super().render_samples(prompt, extra)
         self.sampled_step = self.step
 
     def release_models(self):
