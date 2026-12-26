@@ -478,7 +478,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
   | Anima | bf16 | none | 5 800 MiB | 1.0 | 40 / 32 |
   | FLUX 3 Image Klein | int8 | none | 8 100 MiB | 2.1 | 92 / 54 |
   | Z-Image | int8 | none | 9 200 MiB | 2.9 | 73 |
-  | Qwen-Image 2.1 | bf16 | 20 of 32 | 9 400 MiB | 4.7 | 159 / 92 |
+  | Qwen-Image 2.1 | bf16 | 20 of 32 | 9 400 MiB | 4.7 | 91 / 62 |
   | MiniMax H3-Image | int8 | 40 of 50 | 9 000 MiB | 4.7 | 23 |
   | Ideogram 4.6 | int8 | 14 of 34 | 10 500 MiB | 5.1 | 40 |
   | Krea 2 | int8 | 19 of 28 | 10 200 MiB | 8.1 | 272 / not timed |
@@ -494,6 +494,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
   | MiniMax H3-Image | 0.26 | 0.45 | 0.56 | 0.60 | 0.58 | |
   | Ideogram 4.6, old noise setting | 0.28 | 0.36 | 0.49 | 0.56 | 0.60 | The hair stays brown where the person has red hair, at step 1200 too |
 - Ideogram 4.6 was trained with a noise setting of the wrong sign in all these runs: half of its steps were under a noise level of 0.27, against 0.73 now, while the colours of an image are set at high noise. A second run of 900 steps with JSON captions had the same fault, scored 0.60 on the same prompts and kept the brown hair. The setting is corrected in this version and was not tried on a card yet.
+- Qwen-Image 2.1 samples and its load test are drawn at CFG 1, without guidance, as its authors advise. On the same LoRA, prompts and seeds, eight images of one person scored 0.71 at CFG 1 and 0.69 at CFG 4, a gap too small to call better, with no faulty image on either side, in 91 seconds an image instead of 152. In 20 steps at CFG 1 they scored 0.71 in 62 seconds. Hands were not visible, so they were not judged. The samples of the likeness table above were drawn at CFG 4.
 - Z-Image has no Fast samples: with the same LoRA, two samples drawn in 15 and in 20 steps were blurred, and sharp in 30.
 - MiniMax H3-Image is a distilled model that draws in 6 steps. Its training needs the file `minimax_h3_image_training_adapter_v1.safetensors` among the LoRAs of the server; the plugin recognises it by its content, whatever its name. It is used during the training steps only: the samples are drawn without it and the exported LoRA does not contain it. On a 12 GB card nearly the whole model waits in the memory of the server, which needs about 64 GB, and each step is slower for it. Its text encoder also goes through the card block by block.
 - On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate. A time is given for it only with the card and the base model file of the table above; otherwise it appears once a run has ended with these settings on the server.
