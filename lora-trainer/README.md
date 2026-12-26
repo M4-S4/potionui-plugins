@@ -58,7 +58,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 ## Limits worth knowing
 
 - Seven types: a person (Character), a style, an object, an animal or invented creature, a piece of clothing or an accessory, a place, and a pose or action. Character was measured on MOSS-Image and, with one run on one person, on FLUX.2 Klein 4B. Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. Animal, Clothing, Place and Pose were tried on MOSS-Image, on one invented creature, one outfit, one room and one pose; Style and Object were not tried. A LoRA of a piece of clothing or a pose can also learn the people of the images: use images of several people.
-- A LoRA of a place also shows its place in images that do not use its trigger word. **Trigger word only** prevented that for an animal, an outfit and a pose; it was not tried on a place, where you have to choose it yourself.
+- Without **Trigger word only**, a LoRA of an animal, an outfit, a place or a pose also shows it in images that do not use its trigger word. For these four types it is on by default with MOSS-Image only; it was not tried on them with another model, where you have to choose it yourself.
 - FLUX.2 Klein 4B trains from its bf16 base model only. MOSS-Image trains from its int8 base model, or from its bf16 one with memory settings that were computed, not measured.
 - Anima, Z-Image, FLUX 3 Image Klein, SDXL, Qwen-Image 2.1, Ideogram 4.6 and MiniMax H3-Image were tried on one person only, on a 12 GB card: each learned the face, and their settings may need changes. Ideogram 4.6 missed the hair colour with a noise setting that this version corrects, and was not tried again since. Krea 2 had one run of 900 steps whose likeness was not judged. The [reference](docs/reference.md) gives the scores. The Training tab says so when you choose one.
 - With a 12 GB card, Qwen-Image 2.1, Krea 2, Ideogram 4.6 and MiniMax H3-Image keep part of the model in the memory of the server, which makes each step slower.
@@ -71,6 +71,10 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Not tried in this version: Windows without Docker, Linux without Docker, and macOS, which has no graphics card that training can use.
 
 ## Changes
+
+### What changed since 0.4.0
+
+- **A place stays behind its trigger word.** On MOSS-Image a Place now trains with **Trigger word only** by default, as Animal, Clothing and Pose do. Tried on one room: 7 of 8 control images show it instead of 5, and none of the four images without its trigger word instead of all four. The number of lamps is still often wrong. A run then takes about 2 h 18 instead of 1 h 15 on a 12 GB card.
 
 ### What changed in 0.4.0
 

@@ -196,8 +196,8 @@ def test_the_presets_are_whole_sets_of_options_that_follow_the_family(library, d
     assert found["card"] == {"name": cards.REFERENCE, "total_mib": 12282}
 
 
-@pytest.mark.parametrize("recipe, steps", [("creature", 900), ("clothing", 1200), ("pose", 1200)])
-def test_an_animal_a_garment_or_a_pose_on_moss_trains_with_the_trigger_word_only_from_the_recommended_preset(library, server, dataset, recipe, steps):
+@pytest.mark.parametrize("recipe, steps", [("creature", 900), ("clothing", 1200), ("place", 1500), ("pose", 1200)])
+def test_an_animal_a_garment_a_place_or_a_pose_on_moss_trains_with_the_trigger_word_only_from_the_recommended_preset(library, server, dataset, recipe, steps):
     held = datasets.create(make_user(OWNER), "Zyvrel", recipe, "zyvrel", "subject")
     filled(library, held, 17)
     options = {
