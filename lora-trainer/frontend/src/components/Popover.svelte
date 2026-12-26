@@ -12,7 +12,8 @@
 
 	function settle() {
 		if (window.innerWidth < PHONE) {
-			place = `inset: ${EDGE}px;`;
+			const under = window.innerHeight - anchor.closest('.lt-page').getBoundingClientRect().bottom;
+			place = `inset: ${EDGE}px ${EDGE}px ${under + EDGE}px;`;
 			return;
 		}
 		const box = anchor.getBoundingClientRect();

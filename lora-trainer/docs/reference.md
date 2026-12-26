@@ -37,7 +37,7 @@ In the **Training** tab, an admin also sees the size of the training cache that 
 | **Results** tab | The finished trainings of the dataset at left, with the model of each, and the picked one beside. The runs that failed, were cancelled or were interrupted are under **Runs without a result**. |
 | Bar at the bottom | The state of what is on the screen and its actions: **Launch** in Images and Training, the commands of a run, and the export in Results. |
 
-A run in progress stays at the top right, whatever the dataset on the screen. The address of the page names the screen you are on, such as a tab of a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
+The three tabs sit on the same line as the two menus, and under them on a narrow screen. A run in progress stays at the top right, whatever the dataset on the screen. The address of the page names the screen you are on, such as a tab of a dataset, a run or a result: reloading the page or opening that address again shows the same screen.
 
 ## Who can train
 

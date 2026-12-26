@@ -14,7 +14,7 @@
 	}
 </script>
 
-<div bind:this={list} class="lt-dots flex h-14 shrink-0 items-end gap-1 overflow-x-auto border-b border-line px-4 lg:h-[69px]" role="tablist" aria-label={label}>
+<div bind:this={list} class="flex shrink-0 divide-x divide-line-strong border-t border-line bg-surface-1 lg:ml-1 lg:rounded-md lg:border lg:border-line-strong" role="tablist" aria-label={label}>
 	{#each tabs as tab (tab.id)}
 		<button
 			type="button"
@@ -24,7 +24,7 @@
 			aria-selected={tab.id === current}
 			tabindex={tab.id === current ? 0 : -1}
 			disabled={disabled && tab.id !== current}
-			class="flex h-10 items-center gap-2 whitespace-nowrap rounded-t-md border-b-2 px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 {tab.id === current ? 'border-fg bg-surface-2 text-fg' : 'border-transparent text-fg-muted hover:text-fg'}"
+			class="flex h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 text-sm focus-visible:z-10 disabled:cursor-not-allowed disabled:opacity-50 lg:h-8 lg:first:rounded-l-md lg:last:rounded-r-md {tab.id === current ? 'bg-signal/10 font-semibold text-signal' : 'text-fg-muted hover:text-fg'}"
 			onclick={() => onChoose(tab.id)}
 			onkeydown={move}
 		>
