@@ -58,7 +58,7 @@ def test_denoise_samples_the_latents_of_a_square_of_the_given_side_with_the_samp
 
 
 def test_the_first_labels_keep_the_seeds_of_the_run_and_later_ones_get_new_seeds_per_prompt():
-    from engine.loop import SEED_LIMIT, sample_seed
+    from engine.run_files import SEED_LIMIT, sample_seed
 
     seeds = (7, 11)
     later = [sample_seed(seeds, label) for label in range(2, 10)]
@@ -75,14 +75,14 @@ def test_the_first_labels_keep_the_seeds_of_the_run_and_later_ones_get_new_seeds
     ("step-00000200-1.png", None), ("step-00000100-1.jpg", None), ("step-00000100-.png", None), ("step-00000100-².png", None),
 ])
 def test_a_sample_label_is_the_number_after_the_name_of_its_checkpoint(name, label):
-    from engine.loop import sample_label
+    from engine.run_files import sample_label
 
     assert sample_label(name, "step-00000100") == label
 
 
 @pytest.mark.parametrize("present, first", [((), 2), ((0, 1), 2), ((0,), 2), ((0, 1, 5), 6), ((0, 1, 2, 3), 4)])
 def test_refined_images_start_after_the_last_label_and_never_inside_the_prompts(tmp_path, present, first):
-    from engine.loop import next_label
+    from engine.run_files import next_label
 
     for label in present:
         (tmp_path / f"merged-x-{label}.png").write_bytes(b"png")

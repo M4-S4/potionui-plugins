@@ -1,11 +1,15 @@
 import json
 import os
+import re
 import struct
 from pathlib import Path
+
+from ..errors import EngineError
 
 HEADER_SIZE_BYTES = 8
 METADATA_KEY = "__metadata__"
 NOT_SAFETENSORS = "is not a safetensors file"
+MATRIX_DIMENSIONS = 2
 
 
 def read_header(path, refuse):
@@ -49,3 +53,47 @@ def strip_prefix(tensors, prefixes, exclusive=None):
         best = max(counts, key=counts.get)
         prefix = best if counts[best] else ""
     return {key[len(prefix):]: entry for key, entry in tensors.items() if key.startswith(prefix)}
+
+
+def count_blocks(name, tensors, blocks, label, refuse):
+    prefix = f"{blocks}."
+    indices = {int(index) for key in tensors if key.startswith(prefix) and (index := key[len(prefix):].split(".", 1)[0]).isdigit()}
+    if not indices:
+        raise refuse(name, f"has no {label}")
+    missing = sorted(set(range(max(indices) + 1)) - indices)
+    if missing:
+        raise refuse(name, f"misses {label} {missing[0]} of its {max(indices) + 1}")
+    return max(indices) + 1
+
+
+def weight(name, tensors, key, refuse):
+    entry = tensors.get(f"{key}.weight")
+    if entry is None:
+        raise refuse(name, f"misses the weight of {key}")
+    return entry
+
+
+def matrix(name, tensors, key, refuse):
+    entry = weight(name, tensors, key, refuse)
+    shape = entry.get("shape")
+    if not isinstance(shape, list) or len(shape) != MATRIX_DIMENSIONS or not all(type(size) is int and size > 0 for size in shape):
+        raise refuse(name, f"stores {key} with the shape {shape}, not a matrix")
+    return entry["dtype"], (shape[1], shape[0])
+
+
+def _unreadable(name, reason):
+    return EngineError("weights", f"{name} {reason}", {"file": name})
+
+
+def block_bytes(path, lists):
+    found = {}
+    for key, entry in read_header(path, _unreadable).items():
+        start, end = entry["data_offsets"]
+        for place, blocks in enumerate(lists):
+            match = re.match(rf"(|.*\.){re.escape(blocks)}\.(\d+)\.", key)
+            if match:
+                sizes = found.setdefault(place, {}).setdefault(match[1], {})
+                sizes[int(match[2])] = sizes.get(int(match[2]), 0) + end - start
+                break
+    largest = [max(found[place].values(), key=lambda sizes: sum(sizes.values())) for place in sorted(found)]
+    return [sizes[index] for sizes in largest for index in sorted(sizes)]

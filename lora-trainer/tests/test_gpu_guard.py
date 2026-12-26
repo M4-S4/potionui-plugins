@@ -190,3 +190,7 @@ def test_the_card_is_idle_since_the_last_time_it_was_busy_and_never_while_held(m
     assert gpu_guard.idle_seconds(start + timedelta(minutes=9)) == 0
     gpu_guard.leave(start + timedelta(minutes=10))
     assert gpu_guard.idle_seconds(start + timedelta(minutes=12)) == 120
+
+
+def test_the_size_of_the_card_is_the_one_of_the_smallest_local_card(card):
+    assert gpu_guard.total_mib() == 12288

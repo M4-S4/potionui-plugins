@@ -2,25 +2,29 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from functools import partial
 
 import pytest
 
 import src.plugin_api.limits as core_limits
-from backend import compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, planning, runs
+from backend import access, base_models, caption_types, compat, dataset_items, dataset_versions, datasets, disk, gpu_guard, limits, paths, planning, runs
 from backend.api import router
-from backend.captions import TMP_DIR
 from backend.errors import Forbidden, Invalid
 from backend.recipes import CHARACTER
 from engine.config import ABSOLUTE_PATH_PATTERN, SCHEDULERS
 from engine import families
 from engine.families import Layout, get
 from engine.families.moss_image import MossImageAdapter
+from engine.families.sdxl import SdxlAdapter
 from src.plugin_api.limits import LimitStatus
 
 from .conftest import store_settings
 from .dataset_support import ADMIN, OUTSIDER, OWNER, TRAINERS, make_user
 from .test_run_config import strings
-from .weight_support import catalogue, int8_file, moss_file  # noqa: F401
+from .weight_support import (  # noqa: F401
+    anima_file, catalogue, flux3_file, ideogram_file, int8_file, klein_file, krea2_file, minimax_h3_image_file, moss_file, qwen_image21_file, sdxl_file,
+    z_image_file,
+)
 
 VALIDATED = "0.4.0"
 SIDE = 64
@@ -30,8 +34,9 @@ TYPES = {"denoiser": "diffusion_model", "text_encoder": "text_encoder", "vae": "
 SHAS = {"denoiser": "1" * 64, "text_encoder": "2" * 64, "vae": "3" * 64}
 REQUEST = {"models": MODELS}
 FREE_MIB = 10369
+TOTAL_MIB = 12282
 MOSS_PRESET = "01M52YQH5XRAH60J82RY5NTM2V"
-INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9200, "card_gb": 12, "steps_per_second": 0.391, "preservation_slowdown": 2.28, "pixels": 1048576}
+INT8_NEEDS = {"vram_mib": 9854 - 740 + 879, "ram_gb": 24, "text_encoder_on_cpu": True, "text_encoder_gpu_min_free_mib": 9200, "card_gb": 12, "steps_per_second": 0.391, "estimated": False, "preservation_slowdown": 2.28, "pixels": 1048576}
 SHIPPED = SimpleNamespace(modes={"txt2img": SimpleNamespace(forms=[SimpleNamespace(fields=[
     SimpleNamespace(name="text_encoder", children=None, configuration={"recommendations": [{"name": "encoder.safetensors", "sha256": SHAS["text_encoder"]}]}),
     SimpleNamespace(name="vae", children=None, configuration={"recommendations": [{"name": "ae.safetensors", "sha256": SHAS["vae"]}]}),
@@ -49,7 +54,7 @@ def distinct_vectors(paths):
 
 
 def one_face_each(paths, min_score):
-    return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9}] for _ in paths]
+    return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9, "landmarks": []}] for _ in paths]
 
 
 @pytest.fixture
@@ -60,6 +65,7 @@ def world(trainers, library, catalogue, monkeypatch):
     monkeypatch.setattr(media, "detect_faces", one_face_each)
     monkeypatch.setattr(disk, "free_bytes", lambda path: PLENTY)
     monkeypatch.setattr(gpu_guard, "free_mib", lambda: FREE_MIB)
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: TOTAL_MIB)
     monkeypatch.setattr(presets, "preset_template", lambda preset_id: SHIPPED if preset_id == MOSS_PRESET else None)
     for role, model_id in MODELS.items():
         catalogue.add(model_id, TYPES[role], SHAS[role], build=int8_file if role == "denoiser" else None, visible_to=(OWNER,))
@@ -95,7 +101,7 @@ def refused(error_class, call, *arguments, **keywords):
 
 
 def scratch_entries():
-    folder = paths.roots().datasets.parent / TMP_DIR
+    folder = paths.roots().tmp
     return sorted(folder.iterdir()) if folder.is_dir() else []
 
 
@@ -223,6 +229,13 @@ def test_warnings_alone_do_not_block_and_the_preflight_reports_options_and_estim
     assert result["free_bytes"] == PLENTY
 
 
+@pytest.mark.parametrize("count, steps", [(COUNT, 900), (28, 1200)])
+def test_a_check_without_options_takes_the_steps_for_the_number_of_images(world, count, steps):
+    world.fill(count)
+
+    assert preflight(world)["options"]["max_steps"] == steps
+
+
 def test_a_launchable_request_creates_a_queued_run_on_the_frozen_version(world):
     world.fill()
 
@@ -295,8 +308,32 @@ def test_the_longest_run_the_administrator_set_goes_into_the_config(world, monke
     assert create(world)["config"]["training"]["max_hours"] == 7
 
 
-def test_a_base_model_in_a_format_without_a_measured_preset_is_refused_from_what_its_file_holds(world):
+def test_a_card_too_small_for_a_base_model_says_so_in_the_offer_and_refuses_the_run(world, monkeypatch):
     world.fill()
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: 4096)
+
+    offered = offered_models(world, [MODELS["denoiser"]])["models"][0]
+    error = refused(Invalid, create, world)
+
+    assert (offered["memory_preset"], offered["needs"], error.code) == (None, None, "card_too_small")
+    assert offered["refusal"] == error.message
+
+
+def test_a_run_created_on_a_smaller_card_keeps_blocks_in_the_memory_of_the_server(world, monkeypatch):
+    world.fill()
+    monkeypatch.setattr(MossImageAdapter, "block_bytes", lambda adapter, path: [500 * 2**20] * 10)
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: 10240)
+
+    preset = create(world)["config"]["memory_preset"]
+
+    assert (preset["offloaded_blocks"], preset["compile"], preset["measured"]["estimated"]) == (5, "off", True)
+
+
+def test_a_base_model_in_a_format_without_a_measured_preset_is_refused_from_what_its_file_holds(world, monkeypatch):
+    world.fill()
+    preset = MossImageAdapter.memory_presets[0]
+    unweighed = {name: value for name, value in preset["measured"].items() if name != "weights_mib"}
+    monkeypatch.setattr(MossImageAdapter, "memory_presets", ({**preset, "measured": unweighed},))
     world.catalogue.add("full", "diffusion_model", build=moss_file, visible_to=(OWNER,))
 
     error = refused(Invalid, preflight, world, request={"models": {**MODELS, "denoiser": "full"}})
@@ -347,13 +384,13 @@ def test_an_admin_cannot_plan_a_run_on_the_dataset_of_another_user(world):
 def test_a_user_who_may_not_train_is_refused(world):
     world.fill()
 
-    assert refused(Forbidden, create, world, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
+    assert refused(Forbidden, create, world, user=make_user(OUTSIDER)).code == access.TRAINING_NOT_ALLOWED[0]
 
 
 def test_an_unknown_family_is_refused(world):
     world.fill()
 
-    assert refused(Invalid, preflight, world, request={**REQUEST, "family": "sdxl"}).code == "invalid_family"
+    assert refused(Invalid, preflight, world, request={**REQUEST, "family": "unheard_of"}).code == "invalid_family"
 
 
 def test_a_bad_option_or_model_is_a_request_error_and_not_a_finding(world):
@@ -391,25 +428,27 @@ def test_the_temporary_copies_are_gone_after_a_preflight_and_after_a_failure(wor
     assert scratch_entries() == []
 
 
-def base_models(world, asked, user=None, family=None, **companions):
-    return planning.base_models(user or world.owner, {"model_ids": asked, "family": family, **companions})
+def offered_models(world, asked, user=None, family=None, **companions):
+    return base_models.offered(user or world.owner, {"model_ids": asked, "family": family, **companions})
 
 
 def test_the_base_models_are_the_asked_files_the_family_can_train_with_their_format_and_memory_preset(world):
     world.catalogue.add("bf16", "diffusion_model", build=moss_file, visible_to=(OWNER,))
     world.catalogue.add("other", "diffusion_model", visible_to=(OWNER,))
 
-    found = base_models(world, ["other", "bf16", MODELS["text_encoder"], MODELS["denoiser"]])
+    found = offered_models(world, ["other", "bf16", MODELS["text_encoder"], MODELS["denoiser"]])
 
+    bf16, int8 = found["models"]
     assert found["family"] == "moss_image"
-    assert found["models"] == [
-        {"model_id": "bf16", "family": "moss_image", "format": "bf16", "memory_preset": None, "needs": None},
-        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "memory_preset": "moss-int8-12gb", "needs": INT8_NEEDS},
+    assert (bf16["model_id"], bf16["format"], bf16["memory_preset"]) == ("bf16", "bf16", "moss-image-bf16")
+    assert (bf16["needs"]["estimated"], bf16["needs"]["steps_per_second"]) == (True, None)
+    assert [int8] == [
+        {"model_id": MODELS["denoiser"], "family": "moss_image", "format": "int8_convrot", "single_file": False, "caption_style": "prose", "memory_preset": "moss-int8-12gb", "refusal": None, "note": None, "needs": INT8_NEEDS},
     ]
 
 
 def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_the_free_memory_of_the_card_is_given(world):
-    found = base_models(world, [MODELS["denoiser"]])
+    found = offered_models(world, [MODELS["denoiser"]])
 
     assert found["models"][0]["needs"] == {
         "vram_mib": 9854 - 740 + gpu_guard.HEADROOM_MIB,
@@ -418,6 +457,7 @@ def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_
         "text_encoder_gpu_min_free_mib": 9200,
         "card_gb": 12,
         "steps_per_second": 0.391,
+        "estimated": False,
         "preservation_slowdown": 2.28,
         "pixels": 1048576,
     }
@@ -427,7 +467,7 @@ def test_the_needs_of_a_base_model_are_those_measured_for_its_memory_preset_and_
 def test_the_text_encoders_and_vaes_asked_about_that_are_the_files_the_preset_of_the_family_recommends_are_named(world):
     world.catalogue.add("te-other", "text_encoder", "f" * 64, visible_to=(OWNER,))
 
-    found = base_models(world, [], text_encoder_ids=["te-other", MODELS["text_encoder"]], vae_ids=[MODELS["vae"]])
+    found = offered_models(world, [], text_encoder_ids=["te-other", MODELS["text_encoder"]], vae_ids=[MODELS["vae"]])
 
     assert found["companions"] == {
         "text_encoder": {"files": ["encoder.safetensors"], "recommended_ids": [MODELS["text_encoder"]]},
@@ -436,7 +476,7 @@ def test_the_text_encoders_and_vaes_asked_about_that_are_the_files_the_preset_of
 
 
 def test_without_text_encoders_or_vaes_asked_about_the_recommended_files_are_still_named(world):
-    found = base_models(world, [])
+    found = offered_models(world, [])
 
     assert found["companions"] == {
         "text_encoder": {"files": ["encoder.safetensors"], "recommended_ids": []},
@@ -445,7 +485,7 @@ def test_without_text_encoders_or_vaes_asked_about_the_recommended_files_are_sti
 
 
 def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_that_are_choices(world):
-    choices = base_models(world, [])["choices"]
+    choices = offered_models(world, [])["choices"]
 
     assert choices == {"resolution": [512, 768, 1024], "scheduler": list(SCHEDULERS), "sample_quality": ["faithful", "fast"], "sample_side": [512, 768, 1024], "lora_kind": ["lora", "lokr"]}
     for name, values in choices.items():
@@ -454,7 +494,7 @@ def test_the_base_models_come_with_the_values_the_family_takes_for_the_options_t
 
 
 def test_the_base_models_come_with_the_sample_profiles_of_the_family(world):
-    assert base_models(world, [])["sample_profiles"] == {
+    assert offered_models(world, [])["sample_profiles"] == {
         "faithful": {
             "steps": 50, "cfg": 3.0, "shift": 5.0,
             "measured": {"seconds_per_image": 163.0, "date": "2026-12-20", "card_gb": 12, "side": 1024},
@@ -467,7 +507,7 @@ def test_the_base_models_add_a_speed_lora_profile_once_its_file_is_on_the_server
     turbo = get("moss_image").sample_profiles["turbo"]
     catalogue.add("turbo", "lora", turbo["speed_lora"]["sha256"])
 
-    answer = base_models(world, [])
+    answer = offered_models(world, [])
 
     assert answer["sample_profiles"]["turbo"] == turbo
     assert "turbo_sft" not in answer["sample_profiles"]
@@ -477,8 +517,91 @@ def test_the_base_models_add_a_speed_lora_profile_once_its_file_is_on_the_server
 def test_the_base_models_are_refused_to_a_user_who_may_not_train_and_for_an_unknown_family(world):
     asked = [MODELS["denoiser"]]
 
-    assert refused(Forbidden, base_models, world, asked, user=make_user(OUTSIDER)).code == datasets.TRAINING_NOT_ALLOWED[0]
-    assert refused(Invalid, base_models, world, asked, family="sdxl").code == "invalid_family"
+    assert refused(Forbidden, offered_models, world, asked, user=make_user(OUTSIDER)).code == access.TRAINING_NOT_ALLOWED[0]
+    assert refused(Invalid, offered_models, world, asked, family="unheard_of").code == "invalid_family"
+
+
+TIMED = {"anima": anima_file, "z_image": partial(z_image_file, dtype="I8"), "flux3_klein": partial(flux3_file, dtype="I8"), "sdxl": sdxl_file}
+COMPUTED = {"qwen_image21": qwen_image21_file, "krea2": krea2_file, "ideogram4": ideogram_file}
+TRAINING_LORA = get("minimax_h3_image").training_lora
+
+
+@pytest.mark.parametrize("family", COMPUTED)
+def test_a_family_kept_partly_in_ram_on_the_card_it_was_tried_on_is_offered_with_computed_memory(world, family):
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=COMPUTED[family], visible_to=(OWNER,))
+
+    (model,) = offered_models(world, ["new"])["models"]
+
+    assert (model["family"], model["refusal"]) == (family, None)
+    assert model["memory_preset"] == f"{family.replace('_', '-')}-{model['format']}"
+    assert (model["needs"]["estimated"], model["needs"]["steps_per_second"], model["needs"]["pixels"]) == (True, None, 1048576)
+    assert model["needs"]["vram_mib"] >= get(family).working_mib + gpu_guard.HEADROOM_MIB
+    assert model["note"].startswith(base_models.FEW_RUNS_ONLY if family == "krea2" else base_models.ONE_PERSON_ONLY) and "base file" in model["note"]
+
+
+def test_a_family_never_trained_on_a_card_says_so(world, monkeypatch):
+    monkeypatch.setattr(type(get("krea2")), "offloaded_speeds", {})
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=krea2_file, visible_to=(OWNER,))
+
+    assert offered_models(world, ["new"])["models"][0]["note"].startswith(base_models.NEVER_TRAINED)
+
+
+@pytest.mark.parametrize("family", TIMED)
+def test_a_family_tried_on_one_person_is_offered_with_its_measures_and_a_note_that_says_so(world, family):
+    kind = "checkpoint" if get(family).single_file else "diffusion_model"
+    world.catalogue.add("new", kind, "4" * 64, build=TIMED[family], visible_to=(OWNER,))
+
+    (model,) = offered_models(world, ["new"])["models"]
+
+    assert (model["family"], model["refusal"], model["needs"]["estimated"]) == (family, None, False)
+    assert model["needs"]["steps_per_second"] > 0
+    assert model["note"].startswith(base_models.ONE_PERSON_ONLY) and "base file" in model["note"]
+
+
+@pytest.mark.parametrize("family", COMPUTED)
+def test_a_run_of_a_family_without_a_measured_preset_is_created_with_its_computed_memory_settings(world, family):
+    world.catalogue.add("new", "diffusion_model", "4" * 64, build=COMPUTED[family], visible_to=(OWNER,))
+    _, added = world.fill()
+    for item in added:
+        dataset_items.set_caption(world.owner, item["id"], '{"high_level_description": "a smile", "compositional_deconstruction": {"background": "a park"}}', style=get(family).caption_style)
+
+    run = create(world, request={"models": {**MODELS, "denoiser": "new"}})
+
+    preset = run["config"]["memory_preset"]
+    assert run["config"]["family"] == family
+    assert (preset["offloaded_blocks"], preset["compile"], preset["decode_on_cpu"], preset["text_encoder_on_cpu"]) == (0, "off", True, True)
+    assert preset["measured"]["estimated"] is True and "steps_per_second" not in preset["measured"]
+    assert "training_lora" not in run["config"]["training"]
+
+
+@pytest.fixture
+def h3(world):
+    world.catalogue.add("h3", "diffusion_model", "4" * 64, build=minimax_h3_image_file, visible_to=(OWNER,))
+    return world
+
+
+def test_a_family_that_needs_a_training_lora_is_refused_by_name_until_the_file_is_on_the_server(h3):
+    (missing,) = offered_models(h3, ["h3"])["models"]
+    h3.catalogue.add("adapter", "lora", TRAINING_LORA["sha256"])
+    (found,) = offered_models(h3, ["h3"])["models"]
+
+    assert (missing["family"], missing["memory_preset"]) == ("minimax_h3_image", None)
+    assert TRAINING_LORA["file"] in missing["refusal"]
+    assert (found["memory_preset"], found["refusal"]) == ("minimax-h3-image-int8_convrot", None)
+
+
+def test_a_run_of_a_family_that_needs_a_training_lora_carries_the_file_and_is_refused_without_it(h3):
+    h3.fill()
+    request = {"models": {**MODELS, "denoiser": "h3"}}
+
+    error = refused(Invalid, create, h3, request=request)
+    h3.catalogue.add("adapter", "lora", TRAINING_LORA["sha256"])
+    run = create(h3, request=request)
+
+    assert error.code == "training_lora_not_available" and TRAINING_LORA["file"] in error.message
+    assert run["config"]["training"]["training_lora"] == {"model_id": "adapter", "sha256": TRAINING_LORA["sha256"], "strength": 1.0}
+    assert run["config"]["samples"]["steps"] == 6
+    assert run["config"]["dataset"]["caption_dropout"] == 0.0
 
 
 TWIN_BYTES = b"twin weights"
@@ -513,7 +636,7 @@ def twin(world, monkeypatch):
 
 
 def test_with_two_families_the_base_models_are_the_files_of_either_each_named_with_the_family_that_reads_it(twin):
-    found = base_models(twin, ["twin-dit", "other", MODELS["denoiser"]])
+    found = offered_models(twin, ["twin-dit", "other", MODELS["denoiser"]])
 
     assert [(model["model_id"], model["family"], model["memory_preset"]) for model in found["models"]] == [
         ("twin-dit", "twin", "twin-12gb"), (MODELS["denoiser"], "moss_image", "moss-int8-12gb"),
@@ -522,13 +645,13 @@ def test_with_two_families_the_base_models_are_the_files_of_either_each_named_wi
 
 
 def test_with_two_families_and_none_asked_the_options_are_those_of_the_family_of_the_first_base_model_offered(twin):
-    assert base_models(twin, ["twin-dit", MODELS["denoiser"]])["family"] == "twin"
-    assert base_models(twin, [MODELS["denoiser"], "twin-dit"])["family"] == "moss_image"
-    assert base_models(twin, [])["family"] == "moss_image"
+    assert offered_models(twin, ["twin-dit", MODELS["denoiser"]])["family"] == "twin"
+    assert offered_models(twin, [MODELS["denoiser"], "twin-dit"])["family"] == "moss_image"
+    assert offered_models(twin, [])["family"] == "moss_image"
 
 
 def test_with_two_families_the_family_asked_gives_its_own_options_profiles_and_companions(twin):
-    found = base_models(twin, [MODELS["denoiser"]], family="twin", text_encoder_ids=[MODELS["text_encoder"]])
+    found = offered_models(twin, [MODELS["denoiser"]], family="twin", text_encoder_ids=[MODELS["text_encoder"]])
 
     assert found["family"] == "twin"
     assert found["choices"]["resolution"] == [512]
@@ -583,10 +706,75 @@ def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of
     assert not blocked["can_launch"]
     assert {code for code, item_id in blocking(blocked) if item_id} == {"empty_caption"}
     for number, item in enumerate(added):
-        dataset_items.set_caption(twin.owner, item["id"], f"tag{number}, smile", style="tags")
+        dataset_items.set_caption(twin.owner, item["id"], f"1girl, solo, smile, park, daylight, upper body, tag{number}", style="tags")
+        dataset_items.set_variants(twin.owner, item["id"], ["zxq in prose"])
+    checked = preflight(twin, request=asked)
 
     run = create(twin, request=asked)
 
     folder = paths.version_dir(paths.roots(), twin.dataset["id"], run["dataset_version_id"])
     written = json.loads((folder / dataset_versions.CAPTIONS_FILE).read_text(encoding="utf-8"))
-    assert [entry["caption"] for entry in written["items"]] == [f"tag{number}, smile" for number in range(len(added))]
+    assert [entry["caption"] for entry in written["items"]] == [
+        f"1girl, solo, smile, park, daylight, upper body, tag{number}" for number in range(len(added))
+    ]
+    assert checked["caption_style"] == "tags"
+    assert not {"similar_captions", "captions_alike", "trigger_in_caption"} & {finding["code"] for finding in checked["findings"]}
+
+
+class OfferedSdxl(SdxlAdapter):
+    memory_presets = ({**MossImageAdapter.memory_presets[0], "id": "sdxl-12gb", "format": "fp16"},)
+
+
+@pytest.fixture
+def sdxl(world, monkeypatch):
+    monkeypatch.setattr(families, "FAMILIES", ("moss_image", "sdxl"))
+    monkeypatch.setitem(families._INSTANCES, "sdxl", OfferedSdxl())
+    monkeypatch.setitem(compat.VALIDATED_CORE_VERSIONS, "sdxl", (VALIDATED,))
+    world.catalogue.add("whole", "checkpoint", "4" * 64, build=sdxl_file, visible_to=(OWNER,))
+    world.fill()
+    return world
+
+
+def test_a_checkpoint_is_offered_as_a_single_file_only_to_a_family_that_trains_on_one(sdxl):
+    sdxl.catalogue.add("moss-as-checkpoint", "checkpoint", build=int8_file, visible_to=(OWNER,))
+    sdxl.catalogue.add("sdxl-as-dit", "diffusion_model", build=sdxl_file, visible_to=(OWNER,))
+
+    found = offered_models(sdxl, ["whole", "moss-as-checkpoint", "sdxl-as-dit", MODELS["denoiser"]])
+
+    assert [(model["model_id"], model["family"], model["single_file"]) for model in found["models"]] == [
+        ("whole", "sdxl", True), (MODELS["denoiser"], "moss_image", False),
+    ]
+
+
+def test_a_run_planned_with_a_checkpoint_alone_takes_its_text_encoder_and_vae_from_it(sdxl):
+    asked = {"models": {"denoiser": "whole"}}
+
+    report = preflight(sdxl, request=asked)
+    run = create(sdxl, request=asked)
+
+    assert report["can_launch"], report["findings"]
+    assert (run["config"]["family"], run["base_model_id"]) == ("sdxl", "whole")
+    assert {role: entry["model_id"] for role, entry in run["config"]["weights"].items()} == dict.fromkeys(MODELS, "whole")
+
+
+@pytest.mark.parametrize("asked, reason", [
+    ({"models": {"denoiser": "whole"}, "family": "moss_image"}, "MOSS-Image does not train on a checkpoint file"),
+    ({"models": MODELS, "family": "sdxl"}, "SDXL trains on one checkpoint file that holds its text encoder and its VAE"),
+])
+def test_a_family_asked_for_a_base_model_of_the_other_kind_is_a_blocking_finding(sdxl, asked, reason):
+    report = preflight(sdxl, request=asked)
+
+    assert [finding["message"] for finding in report["findings"] if finding["severity"] == "blocking"] == [f"The base model cannot be trained on: {reason}"]
+
+
+def test_captions_written_for_another_type_give_one_warning_until_they_are_kept(world):
+    _, items = world.fill()
+    datasets.update(world.owner, world.dataset["id"], recipe="style")
+    dataset_items.set_caption(world.owner, items[0]["id"], "a woman smiling at the camera")
+
+    [finding] = [found for found in preflight(world)["findings"] if found["code"] == "captions_of_another_type"]
+
+    assert (finding["severity"], finding["detail"]) == ("warning", {"count": COUNT - 1})
+    assert "Character, not Style" in finding["message"]
+    caption_types.keep(world.dataset["id"])
+    assert "captions_of_another_type" not in {found["code"] for found in preflight(world)["findings"]}

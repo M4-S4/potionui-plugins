@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+CAPTIONS_FILE = "captions.json"
+PICTURES_AT_ONCE = 8
 EXIT_PASSED, EXIT_FAILED, EXIT_UNUSABLE = 0, 1, 2
 UNUSABLE_ERRORS = (OSError, ValueError, KeyError, TypeError)
 
@@ -59,8 +61,12 @@ def verdict(with_scores, without_scores, images_with, images_without, sigmas=3.0
     }
 
 
+def images_in(directory):
+    return sorted(path for path in Path(directory).iterdir() if path.suffix.lower() in IMAGE_SUFFIXES)
+
+
 def collect(directory, detect, embed):
-    paths = sorted(path for path in Path(directory).iterdir() if path.suffix.lower() in IMAGE_SUFFIXES)
+    paths = images_in(directory)
     faces = detect([str(path) for path in paths]) if paths else []
     counts = {path: len(face) for path, face in zip(paths, faces)}
     found = [(path, face[0]["landmarks"]) for path, face in zip(paths, faces) if face]
@@ -137,6 +143,45 @@ def run_vectors(args):
     return EXIT_PASSED
 
 
+class Folder:
+    def __init__(self, root):
+        self.root = Path(root)
+
+    def asset_dir(self, name):
+        return self.root / name
+
+
+def picture_function(root):
+    from src.features.media_index.vision_embedder import SiglipVisionEmbedder
+
+    embedder = SiglipVisionEmbedder(Folder(root), auto_download=False, model_lifecycle=Unmanaged())
+    if not embedder.is_available():
+        raise FileNotFoundError(f"no weights of {embedder.model_name} under {root}")
+    return embedder.embed_images
+
+
+def run_pictures(args):
+    paths = images_in(args.images)
+    embed = picture_function(args.models)
+    vectors = [vector for start in range(0, len(paths), PICTURES_AT_ONCE) for vector in embed([str(path) for path in paths[start:start + PICTURES_AT_ONCE]])]
+    Path(args.out).write_text(json.dumps({"images": [{"file": path.name, "vector": vector} for path, vector in zip(paths, vectors)]}), encoding="utf-8")
+    print(json.dumps({"out": args.out, "images": len(vectors)}))
+    return EXIT_PASSED
+
+
+def run_boxes(args):
+    from backend.dataset_versions import add_faces
+    from src.platform.util import face_boxes
+
+    detector, folder = model_file(args.detector), Path(args.dataset)
+    captions = json.loads((folder / CAPTIONS_FILE).read_text(encoding="utf-8"))
+    entries = [{name: value for name, value in entry.items() if name != "face"} for entry in captions["items"]]
+    add_faces(entries, folder, lambda images: face_boxes.detect(detector, images, args.minimum_score))
+    Path(args.out).write_text(json.dumps({**captions, "items": entries}, ensure_ascii=False), encoding="utf-8")
+    print(json.dumps({"out": args.out, "images": len(entries), "faces": sum("face" in entry for entry in entries)}))
+    return EXIT_PASSED
+
+
 def cosine(vector, reference):
     return scores([vector], reference)[0] if vector is not None and reference is not None else None
 
@@ -172,6 +217,17 @@ def parser():
     vectors.add_argument("--detector")
     vectors.add_argument("--embedder")
     vectors.set_defaults(run=run_vectors)
+    pictures = commands.add_parser("pictures")
+    pictures.add_argument("--images", required=True)
+    pictures.add_argument("--models", required=True)
+    pictures.add_argument("--out", required=True)
+    pictures.set_defaults(run=run_pictures)
+    boxes = commands.add_parser("boxes")
+    boxes.add_argument("--dataset", required=True)
+    boxes.add_argument("--detector", required=True)
+    boxes.add_argument("--minimum-score", type=float, default=0.5)
+    boxes.add_argument("--out", required=True)
+    boxes.set_defaults(run=run_boxes)
     coherence = commands.add_parser("coherence")
     coherence.add_argument("--vectors", required=True)
     coherence.add_argument("--master")

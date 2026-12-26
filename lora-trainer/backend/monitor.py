@@ -1,25 +1,13 @@
 import asyncio
-import logging
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Optional
 
-from . import gpu_guard, launcher, paths, queue, run_config, runs
+from . import LOGGER, gpu_guard, launcher, paths, queue, run_config, runs
+from .engine_modules import protocol
 from .errors import Conflict
 
-if __name__.count(".") >= 2:
-    from ..engine.protocol import (
-        CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, DONE, ERROR, FAILED, FINISHED, PHASE, PROGRESS, STARTED, STOP, STOPPED,
-        TRAINING, YIELD, YIELDED, Control, EngineError, EventReader, read_state,
-    )
-else:
-    from engine.protocol import (
-        CACHING_LATENTS, CACHING_TEXT, CHECKPOINT, DONE, ERROR, FAILED, FINISHED, PHASE, PROGRESS, STARTED, STOP, STOPPED,
-        TRAINING, YIELD, YIELDED, Control, EngineError, EventReader, read_state,
-    )
-
-LOGGER = logging.getLogger("plugins.lora-trainer")
 HEARTBEAT_LIMIT = timedelta(seconds=30)
 STOP_GRACE = 30.0
 STOP_LIMIT = timedelta(seconds=60)
@@ -32,8 +20,8 @@ INTERNAL = "internal"
 SHOWN_CLASSES = ("out_of_memory", "data", "weights", "numeric")
 INVALID_TRANSITION = "invalid_transition"
 UPDATED_AT = "updated_at"
-PHASE_STATES = {CACHING_TEXT: runs.CACHING, CACHING_LATENTS: runs.CACHING, TRAINING: runs.TRAINING}
-STATUS_STATES = {DONE: runs.SELECTING, YIELDED: runs.YIELDED}
+PHASE_STATES = {protocol.CACHING_TEXT: runs.CACHING, protocol.CACHING_LATENTS: runs.CACHING, protocol.TRAINING: runs.TRAINING}
+STATUS_STATES = {protocol.DONE: runs.SELECTING, protocol.YIELDED: runs.YIELDED}
 STOP_ENDINGS = {
     runs.CANCEL: (runs.CANCELLED, {}),
     runs.STOP: (runs.INTERRUPTED, {"interrupted_by": runs.USER}),
@@ -55,10 +43,6 @@ HALTED = threading.Event()
 WATCHER = None
 
 
-def folder(run_id):
-    return paths.run_dir(paths.roots(), run_id).absolute()
-
-
 def subscribe(callback):
     SUBSCRIBERS.append(callback)
 
@@ -77,15 +61,15 @@ def publish(run, event=None):
 
 
 def command(run_id, name, payload=None):
-    Control(folder(run_id)).request(name, payload)
+    protocol.Control(paths.run_folder(run_id)).request(name, payload)
 
 
 def request_stop(run_id):
-    command(run_id, STOP)
+    command(run_id, protocol.STOP)
 
 
 def _clear_control(run_dir):
-    directory = Control(run_dir).directory
+    directory = protocol.Control(run_dir).directory
     if directory.is_dir():
         for entry in directory.iterdir():
             if entry.is_file():
@@ -97,7 +81,7 @@ def launch(run):
     if refusal is not None:
         _settle(run["id"], runs.INTERRUPTED, interrupted_by=runs.GPU, error=refusal)
         return
-    run_dir = folder(run["id"])
+    run_dir = paths.run_folder(run["id"])
     run_dir.mkdir(parents=True, exist_ok=True)
     _clear_control(run_dir)
     run_config.write(runs.find(run["id"]), run_dir)
@@ -115,10 +99,10 @@ def _error(event):
 
 
 def _ending(status, run, error):
-    if status == FAILED:
+    if status == protocol.FAILED:
         stored = (run["error_code"], run["error_message"]) if run["error_code"] is not None else None
         return runs.FAILED, {"error": error or stored or (INTERNAL, ENGINE_FAILED)}
-    if status == STOPPED:
+    if status == protocol.STOPPED:
         return STOP_ENDINGS[run["intent"]]
     return STATUS_STATES[status], {}
 
@@ -132,7 +116,7 @@ def _forget(run_id, waited=0.0):
 
 
 def _broken(run_id, run_dir):
-    size = EventReader(run_dir).path.stat().st_size
+    size = protocol.EventReader(run_dir).path.stat().st_size
     run = runs.absorb(run_id, events_offset=size, moves=((runs.FAILED, {"error": (ENGINE_PROTOCOL, ENGINE_FAILED)}),))
     _forget(run_id)
     publish(run)
@@ -143,28 +127,28 @@ def _batch(events, run, tracked):
     moves, step, error, checkpoints, ended = [], None, None, [], False
     for event in events:
         kind = event["type"]
-        if kind == STARTED and tracked is not None:
+        if kind == protocol.STARTED and tracked is not None:
             tracked.started = True
-        elif kind == PHASE and event["phase"] in PHASE_STATES:
+        elif kind == protocol.PHASE and event["phase"] in PHASE_STATES:
             moves.append((PHASE_STATES[event["phase"]], {}))
-        elif kind == PROGRESS:
+        elif kind == protocol.PROGRESS:
             step = event["step"]
-        elif kind == CHECKPOINT:
+        elif kind == protocol.CHECKPOINT:
             checkpoints.append((event["step"], event["path"]))
-        elif kind == ERROR:
+        elif kind == protocol.ERROR:
             error = _error(event)
-        elif kind == FINISHED:
+        elif kind == protocol.FINISHED:
             moves.append(_ending(event["status"], run, error))
             step, ended = event["step"], True
     return {"moves": moves, "step": step, "error": error, "checkpoints": checkpoints}, ended
 
 
 def _read(run_id):
-    run_dir = folder(run_id)
-    reader = EventReader(run_dir, runs.find(run_id)["events_offset"])
+    run_dir = paths.run_folder(run_id)
+    reader = protocol.EventReader(run_dir, runs.find(run_id)["events_offset"])
     try:
         events = reader.read()
-    except EngineError:
+    except protocol.EngineError:
         LOGGER.exception("The events of run %s cannot be read", run_id)
         return _broken(run_id, run_dir)
     if not events:
@@ -190,7 +174,7 @@ def _read(run_id):
 
 def _beat(run, run_dir):
     try:
-        return datetime.fromisoformat(read_state(run_dir)[UPDATED_AT])
+        return datetime.fromisoformat(protocol.read_state(run_dir)[UPDATED_AT])
     except (OSError, ValueError, TypeError, KeyError):
         return datetime.strptime(run[UPDATED_AT], runs.TIMESTAMP_FORMAT).replace(tzinfo=UTC)
 
@@ -218,7 +202,7 @@ def follow(run, now):
     tracked = ENGINES.get(run_id)
     if tracked is not None and launcher.alive(tracked.engine) and not _overdue(run_id, tracked, now):
         return
-    if tracked is None and now - _beat(runs.find(run_id), folder(run_id)) <= HEARTBEAT_LIMIT:
+    if tracked is None and now - _beat(runs.find(run_id), paths.run_folder(run_id)) <= HEARTBEAT_LIMIT:
         return
     if _read(run_id):
         return
@@ -260,7 +244,7 @@ def release(ask, now=None):
     with TICK_LOCK:
         if ask:
             for run in runs.in_states(runs.RUNNING):
-                Control(folder(run["id"])).request(YIELD)
+                protocol.Control(paths.run_folder(run["id"])).request(protocol.YIELD)
         _follow_all(now or datetime.now(UTC))
         return bool(runs.in_states(runs.RUNNING))
 
@@ -271,7 +255,7 @@ def reconcile(now=None):
         for run in runs.in_states(runs.RUNNING):
             if run["id"] in ENGINES:
                 continue
-            engine = launcher.adopt(folder(run["id"]))
+            engine = launcher.adopt(paths.run_folder(run["id"]))
             if engine is not None:
                 ENGINES[run["id"]] = Tracked(engine, True)
         tick(now)
@@ -280,7 +264,7 @@ def reconcile(now=None):
 def _end(interrupter, grace):
     for run_id, tracked in list(ENGINES.items()):
         try:
-            launcher.stop(tracked.engine, folder(run_id), grace)
+            launcher.stop(tracked.engine, paths.run_folder(run_id), grace)
             _read(run_id)
             if runs.find(run_id)["state"] in runs.RUNNING:
                 _settle(run_id, runs.INTERRUPTED, interrupted_by=interrupter)

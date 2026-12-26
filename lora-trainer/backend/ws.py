@@ -1,15 +1,13 @@
 import asyncio
-import logging
 import threading
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket, WebSocketDisconnect
 from src.plugin_api import hooks, identity
 
-from . import PLUGIN_ID, access, monitor
-from .routes_runs import CONFIG, event_view, run_view
+from . import LOGGER, PLUGIN_ID, access, monitor
+from .views import CONFIG, event_view, run_view
 
-LOGGER = logging.getLogger(f"plugins.{PLUGIN_ID}")
 SOCKET_PATH = f"/ws/plugins/{PLUGIN_ID}"
 REFUSED = 4001
 REFUSED_REASON = "Authentication failed"

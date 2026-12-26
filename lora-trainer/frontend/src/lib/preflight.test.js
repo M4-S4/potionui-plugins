@@ -13,9 +13,9 @@ test('the three base models are asked by their role, each from the models of its
 });
 
 test('the models of a type become choices named by their file', () => {
-	assert.deepEqual(modelChoices({ models: [{ id: 'm1', filename: 'moss.safetensors' }, { id: 'm2' }, { filename: 'no-id.safetensors' }], total: 3 }), [
-		{ id: 'm1', label: 'moss.safetensors' },
-		{ id: 'm2', label: 'm2' }
+	assert.deepEqual(modelChoices({ models: [{ id: 'm1', filename: 'moss.safetensors', file_size: 7 }, { id: 'm2' }, { filename: 'no-id.safetensors' }], total: 3 }), [
+		{ id: 'm1', label: 'moss.safetensors', bytes: 7 },
+		{ id: 'm2', label: 'm2', bytes: null }
 	]);
 	assert.deepEqual(modelChoices(null), []);
 });
@@ -24,6 +24,11 @@ test('a plan names one model for each role, and none until all three are chosen'
 	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: 'v' }), { models: { denoiser: 'd', text_encoder: 't', vae: 'v' } });
 	assert.equal(planOf({ denoiser: 'd', text_encoder: '', vae: 'v' }), null);
 	assert.equal(planOf({ denoiser: 'd', text_encoder: 't' }), null);
+});
+
+test('a plan of a base model in a single file names that file alone', () => {
+	assert.deepEqual(planOf({ denoiser: 'd', text_encoder: 't', vae: '' }, 'sdxl', true), { family: 'sdxl', models: { denoiser: 'd' } });
+	assert.equal(planOf({ denoiser: '', text_encoder: 't', vae: 'v' }, 'sdxl', true), null);
 });
 
 test('a plan names the model family when one is known', () => {
@@ -50,6 +55,7 @@ test('the findings split into global ones and one entry per image, blocking ones
 
 	assert.deepEqual(groupFindings(result, items), {
 		canLaunch: false,
+		captionStyle: 'prose',
 		blocking: ['too_few_images message'],
 		warnings: ['image_embedder_missing message'],
 		images: [
@@ -79,7 +85,7 @@ test('a caption that holds the trigger word offers the caption to fix', () => {
 });
 
 test('a clean result can launch and lists nothing', () => {
-	const empty = { blocking: [], warnings: [], images: [] };
+	const empty = { captionStyle: 'prose', blocking: [], warnings: [], images: [] };
 
 	assert.deepEqual(groupFindings({ can_launch: true, findings: [] }, []), { canLaunch: true, ...empty });
 	assert.equal(groupFindings({ can_launch: 'no', findings: [] }, []).canLaunch, false);
@@ -96,4 +102,8 @@ test('a caption close to another one offers the caption to fix and names the oth
 	assert.deepEqual(grouped.images, [
 		{ itemId: 'b', position: 2, blocking: [], warnings: ['similar_captions message'], partners: [], captionPartners: [{ itemId: 'a', position: 1 }], caption: true }
 	]);
+});
+
+test('the caption style of the family of the run is the one its findings are fixed in', () => {
+	assert.equal(groupFindings({ can_launch: true, caption_style: 'tags', findings: [] }, []).captionStyle, 'tags');
 });

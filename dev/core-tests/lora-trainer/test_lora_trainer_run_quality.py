@@ -52,8 +52,8 @@ def test_the_anchor_keeps_the_lora_delta_smaller_and_each_step_reports_its_norm(
 
 
 def test_the_anchor_adds_its_gradient_once_per_step_whatever_the_accumulation(make_run, monkeypatch):
-    loop = importlib.import_module("engine.loop")
-    monkeypatch.setattr(loop.Run, "micro_step", lambda self, batch: sum(parameter.sum() for parameter in self.injection.parameters()))
+    training = importlib.import_module("engine.training")
+    monkeypatch.setattr(training.Trainer, "micro_step", lambda self, batch: sum(parameter.sum() for parameter in self.injection.parameters()))
     _single_dir, single = trained(make_run, "single", lora__anchor_weight=10.0, training__grad_accumulation=1)
     _triple_dir, triple = trained(make_run, "triple", lora__anchor_weight=10.0, training__grad_accumulation=3)
     _free_dir, free = trained(make_run, "free", training__grad_accumulation=1)
@@ -79,15 +79,15 @@ def test_at_full_noise_a_rank_floor_of_one_trains_only_the_first_rank_of_every_l
 
 def test_the_rank_floor_is_cleared_before_the_samples_are_drawn(make_run, monkeypatch):
     lora = importlib.import_module("engine.lora")
-    loop = importlib.import_module("engine.loop")
-    denoise = loop.denoise
+    drawing = importlib.import_module("engine.drawing")
+    denoise = drawing.denoise
     masks = []
 
     def recording(adapter, module, *args):
         masks.append([wrapper.mask for wrapper in module.modules() if isinstance(wrapper, lora._LoraWrapper)])
         return denoise(adapter, module, *args)
 
-    monkeypatch.setattr(loop, "denoise", recording)
+    monkeypatch.setattr(drawing, "denoise", recording)
     run_dir = make_run("sampled", training__max_steps=2, samples__every_steps=1, samples__at_start=False, lora__rank=4, lora__rank_by_sigma=1)
     assert run(run_dir) == 0
     assert masks
@@ -134,6 +134,23 @@ def test_with_a_loss_mask_of_zero_nothing_outside_the_face_box_changes_the_train
     _spoiled_dir, outside = masked_run(make_run, "outside", training__loss_mask=0.0, dataset__flip=False)
     _plain_dir, plain = masked_run(make_run, "plain", training__loss_mask=1.0, dataset__flip=False)
     assert same(clean, outside)
+    assert not same(clean, plain)
+
+
+def test_with_a_face_loss_of_zero_nothing_inside_the_face_box_changes_the_training(make_run, monkeypatch):
+    _clean_dir, clean = masked_run(make_run, "clean", training__face_loss=0.0, dataset__flip=False)
+    adapter = importlib.import_module("engine.families").get("moss_image")
+    target = type(adapter).target
+
+    def spoiled(self, latents, noise):
+        found = target(self, latents, noise).clone()
+        found[..., :1, :1] += 100.0
+        return found
+
+    monkeypatch.setattr(type(adapter), "target", spoiled)
+    _spoiled_dir, inside = masked_run(make_run, "inside", training__face_loss=0.0, dataset__flip=False)
+    _plain_dir, plain = masked_run(make_run, "plain", training__face_loss=1.0, dataset__flip=False)
+    assert same(clean, inside)
     assert not same(clean, plain)
 
 
@@ -209,19 +226,19 @@ def base_passes_of(make_run, monkeypatch, name, **changes):
     def recording(self, module, x, sigma, cond):
         wrappers = [wrapper for wrapper in module.modules() if isinstance(wrapper, lora._LoraWrapper)]
         if wrappers and not all(wrapper.enabled for wrapper in wrappers):
-            steps.append(run_of["loop"].step)
+            steps.append(followed["trainer"].step)
         return forward(self, module, x, sigma, cond)
 
-    run_of = {}
-    loop = importlib.import_module("engine.loop")
-    preserve = loop.Run.preserve
+    followed = {}
+    trainer = importlib.import_module("engine.training").Trainer
+    preserve = trainer.preserve
 
     def tracking(self, accumulation):
-        run_of["loop"] = self
+        followed["trainer"] = self
         return preserve(self, accumulation)
 
     monkeypatch.setattr(type(adapter), "forward", recording)
-    monkeypatch.setattr(loop.Run, "preserve", tracking)
+    monkeypatch.setattr(trainer, "preserve", tracking)
     run_dir, weights = trained(make_run, name, dataset__caption_dropout=0.0, training__preservation=1.0, **changes)
     return run_dir, weights, steps
 
@@ -276,16 +293,16 @@ def test_a_preservation_area_runs_both_preservation_passes_on_a_smaller_image_wi
 
 def test_a_preservation_area_shows_the_same_image_with_the_same_flip_as_the_training_pass(make_run, monkeypatch):
     adapter = importlib.import_module("engine.families").get("moss_image")
-    loop = importlib.import_module("engine.loop")
-    prepare = loop.Run.prepare
+    trainer = importlib.import_module("engine.training").Trainer
+    attach = trainer.attach
     views = []
 
-    def noting(self):
-        views.append(self.latents)
-        return prepare(self)
+    def noting(self, denoiser, conditions, latents):
+        views.append(latents)
+        return attach(self, denoiser, conditions, latents)
 
     monkeypatch.setattr(type(adapter), "sample_sigmas", lambda self, count, generator, noise: torch.zeros(count))
-    monkeypatch.setattr(loop.Run, "prepare", noting)
+    monkeypatch.setattr(trainer, "attach", noting)
     _run_dir, _weights, passes = preserved(make_run, monkeypatch, "small", training__preservation_area=SMALL_AREA)
     latents = views[0]
 
@@ -347,17 +364,17 @@ def test_a_lora_computed_in_the_model_precision_trains_close_to_the_float32_one_
 
 def test_the_samples_of_a_checkpoint_are_redrawn_with_the_lora_precision_of_the_run(make_run, monkeypatch):
     lora = importlib.import_module("engine.lora")
-    loop = importlib.import_module("engine.loop")
-    denoise = loop.denoise
+    drawing = importlib.import_module("engine.drawing")
+    denoise = drawing.denoise
     seen = []
 
     def recording(adapter, module, *args):
         seen.append({wrapper.compute for wrapper in module.modules() if isinstance(wrapper, lora._LoraWrapper)})
         return denoise(adapter, module, *args)
 
-    monkeypatch.setattr(loop, "denoise", recording)
+    monkeypatch.setattr(drawing, "denoise", recording)
     run_dir, _weights = trained(make_run, "fast", lora__compute="model")
-    assert loop.main(run_dir, f"checkpoints/step-{STEPS:08d}") == 0
+    assert importlib.import_module("engine.loop").main(run_dir, f"checkpoints/step-{STEPS:08d}") == 0
     assert seen and all(found == {"model"} for found in seen)
 
 
@@ -368,7 +385,7 @@ def test_preservation_pulls_the_lora_output_on_class_captions_back_toward_the_ba
 
 
 def test_the_anchor_adds_exactly_its_weight_times_the_gradient_of_the_squared_norm_to_each_step(make_run, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    training = importlib.import_module("engine.training")
     step = torch.optim.AdamW.step
     seen = []
 
@@ -378,7 +395,7 @@ def test_the_anchor_adds_exactly_its_weight_times_the_gradient_of_the_squared_no
         return step(self, *args, **kwargs)
 
     monkeypatch.setattr(torch.optim.AdamW, "step", stepped)
-    monkeypatch.setattr(loop.Run, "micro_step", lambda self, batch: sum(parameter.sum() for parameter in self.injection.parameters()))
+    monkeypatch.setattr(training.Trainer, "micro_step", lambda self, batch: sum(parameter.sum() for parameter in self.injection.parameters()))
     trained(make_run, "anchored", lora__anchor_weight=3.0, training__grad_accumulation=2)
     values, grads = seen[1]
     lora = importlib.import_module("engine.lora")

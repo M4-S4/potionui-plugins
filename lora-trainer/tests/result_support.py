@@ -3,10 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 import torch
-from backend import dataset_items, dataset_versions, datasets, monitor, paths, run_config, runs
+from backend import dataset_items, dataset_versions, datasets, paths, run_config, runs
+from backend import faces as detection
 from engine.checkpoint import CHECKPOINTS_DIR, LORA_FILE, step_name
 from engine.export import save_lora
-from engine.loop import PNG_SUFFIX, SAMPLES_DIR
+from engine.run_files import PNG_SUFFIX, SAMPLES_DIR
 from PIL import Image
 
 from .dataset_support import OWNER, make_user
@@ -108,7 +109,7 @@ def faces(monkeypatch):
     from src.plugin_api import media
 
     fake = FakeFaces()
-    monkeypatch.setattr(media, "detect_faces", fake.detect)
+    monkeypatch.setattr(detection, "find", fake.detect)
     monkeypatch.setattr(media, "embed_faces", fake.embed)
     for name in FACE_MODELS:
         monkeypatch.setattr(media, name, fake.model)
@@ -120,20 +121,18 @@ def finished(trainers, library, catalogue, monkeypatch):
     for role, entry in FOUND.items():
         catalogue.add(entry["model_id"], TYPES[role], entry["sha256"], build=moss_file if role == "denoiser" else None)
 
-    def make(owner=OWNER, steps=STEPS, images=IMAGES, recipe="character"):
+    def make(owner=OWNER, steps=STEPS, images=IMAGES, recipe="character", side=16):
         user = make_user(owner)
         dataset = datasets.create(user, "Portraits", recipe, "zxq", "woman")
-        refs = [library.image(owner, f"{owner}-{number}.png", color=(number * 40, 0, 0)) for number in range(images)]
+        refs = [library.image(owner, f"{owner}-{number}.png", size=(side, side), color=(number * 40, 0, 0)) for number in range(images)]
         for item in dataset_items.add(user, dataset["id"], refs)["added"]:
             dataset_items.set_caption(user, item["id"], "smiling")
         with monkeypatch.context() as patch:
-            from src.plugin_api import media
-
-            patch.setattr(media, "detect_faces", lambda images, min_score=0.5: [[] for _image in images])
+            patch.setattr(detection, "find", lambda images, min_score=0.5: [[] for _image in images])
             version = dataset_versions.freeze(user, dataset["id"])
         version_dir = paths.version_dir(paths.roots(), dataset["id"], version["id"])
         run = runs.insert(owner, version["id"], FOUND["denoiser"]["model_id"], FOUND["denoiser"]["sha256"], compose())
-        folder = monitor.folder(run["id"])
+        folder = paths.run_folder(run["id"])
         folder.mkdir(parents=True)
         run_config.write(run, folder)
         walk(run, runs.TRAINING)

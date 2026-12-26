@@ -1,9 +1,11 @@
-const RUNNING = ['preparing', 'caching', 'training'];
-const RECONFIGURABLE = ['queued', ...RUNNING, 'yielded', 'interrupted'];
+import { INTERRUPTED, LIVE, RUNNING } from './runStates.js';
+import { textOf } from './values.js';
+
+const RECONFIGURABLE = [...LIVE, INTERRUPTED];
 const PERIODS = ['checkpoint_every', 'sample_every'];
 const LEARNING_RATE = 'learning_rate';
 
-function filled(value) {
+function given(value) {
 	return value !== null && value !== undefined && value !== '';
 }
 
@@ -22,14 +24,14 @@ export function settingsForm(run) {
 }
 
 export function periodsBody(form) {
-	return Object.fromEntries(PERIODS.filter((name) => filled(form[name])).map((name) => [name, form[name]]));
+	return Object.fromEntries(PERIODS.filter((name) => given(form[name])).map((name) => [name, form[name]]));
 }
 
 export function resumeBody(form) {
-	return filled(form?.[LEARNING_RATE]) ? { [LEARNING_RATE]: form[LEARNING_RATE] } : undefined;
+	return given(form?.[LEARNING_RATE]) ? { [LEARNING_RATE]: form[LEARNING_RATE] } : undefined;
 }
 
 export function sampleBody(prompt) {
-	const text = typeof prompt === 'string' ? prompt.trim() : '';
+	const text = textOf(prompt).trim();
 	return text ? { prompt: text } : {};
 }

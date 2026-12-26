@@ -5,6 +5,7 @@ import json
 
 import pytest
 import torch
+import torch._dynamo  # noqa: F401
 import yaml
 from PIL import Image
 from safetensors.torch import load_file

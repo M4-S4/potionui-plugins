@@ -233,16 +233,21 @@ def test_an_unknown_item_is_not_found_and_a_malformed_id_is_invalid(item):
     assert (unknown.value.code, malformed.value.code) == ("item_not_found", "invalid_id")
 
 
-def test_the_dataset_list_shows_the_first_active_image_of_each_dataset_as_its_cover(dataset, library):
+def test_the_dataset_list_counts_the_active_images_and_shows_the_first_as_the_cover(dataset, library):
     first, second = add([library.image(OWNER, "a.png"), library.image(OWNER, "b.png")], dataset=dataset)["added"]
     empty = datasets.create(make_user(OWNER), "Empty", "character", "zxq", "woman")
 
-    def covers():
-        return {entry["id"]: entry["cover"] for entry in datasets.list_for(make_user(OWNER))}
+    def listed(field):
+        return {entry["id"]: entry[field] for entry in datasets.list_for(make_user(OWNER))}
 
+    def covers():
+        return listed("cover")
+
+    assert listed("images") == {dataset["id"]: 2, empty["id"]: 0}
     assert covers() == {dataset["id"]: json.loads(first["media_ref"]), empty["id"]: None}
     dataset_items.set_state(make_user(OWNER), first["id"], EXCLUDED)
     assert covers()[dataset["id"]] == json.loads(second["media_ref"])
+    assert listed("images")[dataset["id"]] == 1
     dataset_items.set_state(make_user(OWNER), second["id"], EXCLUDED)
     assert covers()[dataset["id"]] is None
 
@@ -301,3 +306,17 @@ def test_an_unknown_caption_style_is_refused(item):
         dataset_items.set_caption(make_user(OWNER), item["id"], "text", style="haiku")
 
     assert caught.value.code == "invalid_caption_style"
+
+
+def test_a_json_caption_is_stored_on_one_line_may_be_longer_and_must_hold_the_keys_the_model_reads(item):
+    owner = make_user(OWNER)
+    caption = {"high_level_description": "é" * 3000, "compositional_deconstruction": {"elements": []}}
+
+    updated = dataset_items.set_caption(owner, item["id"], json.dumps(caption, indent=2, ensure_ascii=False), style="json")
+
+    assert dataset_items.caption_for(updated, "json") == json.dumps(caption, ensure_ascii=False)
+    for text in ("a smile", '{"high_level_description": "a smile"}', "[]"):
+        with pytest.raises(Invalid) as caught:
+            dataset_items.set_caption(owner, item["id"], text, style="json")
+        assert caught.value.code == "invalid_json_caption"
+    assert dataset_items.caption_for(dataset_items.set_caption(owner, item["id"], " ", style="json"), "json") == ""

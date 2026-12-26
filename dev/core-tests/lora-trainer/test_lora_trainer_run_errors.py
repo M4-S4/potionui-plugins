@@ -117,9 +117,9 @@ def test_a_run_ends_done_when_it_reaches_max_steps(make_run):
 
 def test_a_run_ends_done_when_its_training_time_reaches_max_hours_and_a_rerun_finishes_at_once(make_run, monkeypatch):
     run_dir = make_run(training__max_steps=0, training__max_hours=0.001)
-    loop = importlib.import_module("engine.loop")
+    training = importlib.import_module("engine.training")
     clock = itertools.count()
-    monkeypatch.setattr(loop.time, "monotonic", lambda: next(clock) * SECONDS_OF_A_MILLIHOUR / 2)
+    monkeypatch.setattr(training.time, "monotonic", lambda: next(clock) * SECONDS_OF_A_MILLIHOUR / 2)
     assert run(run_dir) == 0
     assert (finished(run_dir)["status"], finished(run_dir)["step"]) == ("done", 2)
     assert of_type(events(run_dir), "progress")[0]["total"] is None

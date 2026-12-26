@@ -1,5 +1,5 @@
 <script>
-	let { variant = 'secondary', type = 'button', disabled = false, onclick = undefined, children } = $props();
+	let { variant = 'secondary', type = 'button', disabled = false, wide = false, pressed = undefined, onclick = undefined, children } = $props();
 
 	const VARIANTS = {
 		primary: 'bg-accent text-accent-contrast hover:bg-accent-hover',
@@ -12,7 +12,8 @@
 	{type}
 	{disabled}
 	{onclick}
-	class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 {VARIANTS[variant]}"
+	aria-pressed={pressed}
+	class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 {VARIANTS[variant]} {wide ? 'w-full justify-center py-2' : ''} {pressed ? 'ring-1 ring-accent' : ''}"
 >
 	{@render children()}
 </button>

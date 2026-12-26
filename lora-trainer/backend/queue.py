@@ -1,10 +1,8 @@
-import logging
 from datetime import UTC, datetime
 
-from . import gpu_guard, renders, runs
+from . import LOGGER, gpu_guard, renders, runs
 from .errors import TrainerError
 
-LOGGER = logging.getLogger("plugins.lora-trainer")
 SECONDS_PER_MINUTE = 60
 LAUNCH_FAILED = ("launch_failed", "The training engine could not be started")
 

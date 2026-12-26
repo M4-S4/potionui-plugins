@@ -21,15 +21,15 @@ def with_variants(run_dir, variants):
 
 
 def recorded_texts(monkeypatch):
-    loop = importlib.import_module("engine.loop")
-    conditioning = loop.Run.conditioning
+    conditions = importlib.import_module("engine.conditions").Conditions
+    batch = conditions.batch
     seen = []
 
-    def recording(self, texts):
+    def recording(self, texts, dtype):
         seen.extend(texts)
-        return conditioning(self, texts)
+        return batch(self, texts, dtype)
 
-    monkeypatch.setattr(loop.Run, "conditioning", recording)
+    monkeypatch.setattr(conditions, "batch", recording)
     return seen
 
 
@@ -45,8 +45,8 @@ def test_every_caption_of_an_image_with_variants_is_trained_on_and_the_other_ima
 def test_a_dataset_without_variants_draws_no_caption_so_its_run_matches_one_that_always_takes_the_main_caption(make_run, monkeypatch):
     plain = make_run("plain", training__max_steps=4)
     assert run(plain) == 0
-    loop = importlib.import_module("engine.loop")
-    monkeypatch.setattr(loop.Run, "caption_of", lambda self, item: item.caption)
+    training = importlib.import_module("engine.training")
+    monkeypatch.setattr(training.Trainer, "caption_of", lambda self, item: item.caption)
     fixed = make_run("fixed", training__max_steps=4)
     assert run(fixed) == 0
     expected, found = lora_weights(plain, 4), lora_weights(fixed, 4)

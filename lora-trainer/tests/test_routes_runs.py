@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend import PLUGIN_ID, monitor, planning, runs
+from backend import PLUGIN_ID, base_models, estimates, monitor, paths, planning, runs
 from backend.api import router
 from backend.errors import Invalid
 from engine.checkpoint import LORA_FILE
@@ -22,7 +22,7 @@ from .run_support import CONFIG, at, create, walk
 BASE = f"/api/plugins/{PLUGIN_ID}"
 RUNS = f"{BASE}/runs"
 MODELS = {"denoiser": "denoiser-1", "text_encoder": "encoder-1", "vae": "vae-1"}
-PLAN = {"models": MODELS, "options": {"rank": 8}, "family": "moss_image"}
+PLAN = {"models": MODELS, "options": {"rank": 8}, "family": "moss_image", "start_from": None}
 NEW_RUN = {**PLAN, "dataset_id": ULID}
 PREFLIGHT = f"{BASE}/datasets/{ULID}/preflight"
 FIRST_CHECKPOINT, SECOND_CHECKPOINT = (10, "checkpoints/step-10"), (20, "checkpoints/step-20")
@@ -31,7 +31,8 @@ REPORT = {"ok": True, "findings": []}
 VIEW_KEYS = {
     "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
     "error_code", "error_message", "config", "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "queue_position",
+    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes", "finished_step", "queue_position",
+    "dataset_id",
 }
 CHECKPOINT_KEYS = {"id", "step", "path", "samples", "identity_score", "created_at"}
 SECRET = "/srv/models/base.safetensors"
@@ -77,7 +78,7 @@ def plans(monkeypatch):
 
 
 @pytest.fixture
-def site(trainers, published, stops):
+def site(trainers, published, stops, catalogue):
     app = FastAPI()
     app.include_router(router)
 
@@ -103,7 +104,7 @@ def data(response):
 
 
 def write_events(run, events):
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True, exist_ok=True)
     writer = EventWriter(folder)
     return [writer.emit(kind, **fields) for kind, fields in events]
@@ -121,7 +122,13 @@ def test_a_preflight_hands_the_body_to_planning_and_answers_its_report(site, pla
 def test_a_preflight_without_options_or_family_hands_their_defaults_to_planning(site, plans):
     data(site().post(PREFLIGHT, json={"models": MODELS}))
 
-    assert plans.calls[0][3] == {"models": MODELS, "options": {}, "family": None}
+    assert plans.calls[0][3] == {"models": MODELS, "options": {}, "family": None, "start_from": None}
+
+
+def test_a_plan_with_a_base_model_alone_hands_only_that_model_to_planning(site, plans):
+    data(site().post(PREFLIGHT, json={"models": {"denoiser": "whole-1"}}))
+
+    assert plans.calls[0][-1]["models"] == {"denoiser": "whole-1"}
 
 
 def test_a_failed_preflight_comes_through_with_its_findings(site, monkeypatch):
@@ -176,7 +183,7 @@ def test_the_view_leaves_out_the_events_offset_and_the_model_hash(site):
     view = data(site().get(f"{RUNS}/{run['id']}"))
 
     assert "events_offset" not in view and "base_model_sha256" not in view
-    assert {key: view[key] for key in VIEW_KEYS - {"queue_position"}} == {key: run[key] for key in VIEW_KEYS - {"queue_position"}}
+    assert {key: view[key] for key in VIEW_KEYS - {"queue_position", "dataset_id"}} == {key: run[key] for key in VIEW_KEYS - {"queue_position", "dataset_id"}}
 
 
 def test_the_queue_position_is_given_to_queued_runs_only(site):
@@ -201,7 +208,7 @@ def test_a_run_is_read_with_its_checkpoints_by_its_owner_and_an_admin(site):
 
     for user_id in (OWNER, ADMIN):
         view = data(site(user_id).get(f"{RUNS}/{run['id']}"))
-        assert set(view) == VIEW_KEYS | {"checkpoints"}
+        assert set(view) == VIEW_KEYS | {"checkpoints", "base_model"}
         assert [set(checkpoint) for checkpoint in view["checkpoints"]] == [CHECKPOINT_KEYS] * 2
         assert [(checkpoint["step"], checkpoint["path"]) for checkpoint in view["checkpoints"]] == [FIRST_CHECKPOINT, SECOND_CHECKPOINT]
 
@@ -294,7 +301,7 @@ def test_the_events_of_a_run_come_filtered_with_the_offset_to_continue_from(site
         {"type": STARTED, "ts": written[0]["ts"], "resumed_step": 0, "device": "cuda:0"},
         {"type": ERROR, "ts": written[1]["ts"], "class": "data"},
     ]
-    assert page["offset"] == (monitor.folder(run["id"]) / EVENTS_FILE).stat().st_size
+    assert page["offset"] == (paths.run_folder(run["id"]) / EVENTS_FILE).stat().st_size
     assert data(site().get(f"{RUNS}/{run['id']}/events", params={"offset": page["offset"]})) == {
         "events": [], "offset": page["offset"],
     }
@@ -322,7 +329,7 @@ def test_paging_with_a_small_limit_gives_every_event_once(site):
 
 def test_an_unknown_event_type_is_dropped_and_does_not_use_up_the_limit(site):
     run = create()
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True)
     lines = [{"type": "mystery", "ts": "t0"}, {"type": RELEASED, "ts": "t1"}, {"type": RELEASED, "ts": "t2"}]
     (folder / EVENTS_FILE).write_text("".join(json.dumps(line) + "\n" for line in lines), encoding=ENCODING)
@@ -336,7 +343,7 @@ def test_an_unknown_event_type_is_dropped_and_does_not_use_up_the_limit(site):
 
 def test_an_events_file_that_cannot_be_read_is_a_conflict(site):
     run = create()
-    folder = monitor.folder(run["id"])
+    folder = paths.run_folder(run["id"])
     folder.mkdir(parents=True)
     (folder / EVENTS_FILE).write_text("not json\n", encoding=ENCODING)
 
@@ -379,11 +386,11 @@ OFFERED = {"family": "moss_image", "models": [{"model_id": "denoiser-1", "format
 def offers(monkeypatch):
     recorder = Recorder()
 
-    def base_models(user, request):
+    def offered(user, request):
         recorder(user.id, request)
         return OFFERED
 
-    monkeypatch.setattr(planning, "base_models", base_models)
+    monkeypatch.setattr(base_models, "offered", offered)
     return recorder
 
 
@@ -405,7 +412,7 @@ def test_the_base_models_route_hands_the_asked_ids_to_planning_and_answers_its_l
     {"model_ids": "denoiser-1"},
     {"model_ids": [3]},
     {"model_ids": [""]},
-    {"model_ids": ["m"] * 501},
+    {"model_ids": ["m"] * 1001},
     {"model_ids": ["denoiser-1"], "extra": True},
     {"model_ids": [], "text_encoder_ids": "te-1"},
     {"model_ids": [], "vae_ids": [""]},
@@ -416,8 +423,8 @@ def test_the_base_models_route_refuses_a_body_that_is_not_a_bounded_list_of_ids(
     assert offers.calls == []
 
 
-def test_the_base_models_route_takes_five_hundred_ids(site, offers):
-    data(site().post(BASE_MODELS, json={"model_ids": ["m"] * 500}))
+def test_the_base_models_route_takes_a_full_page_of_each_kind_of_base_model(site, offers):
+    data(site().post(BASE_MODELS, json={"model_ids": ["m"] * 1000}))
 
 
 STEERED = {
@@ -543,11 +550,11 @@ def test_a_free_sample_event_keeps_its_prompt(site):
     assert data(site().get(f"{RUNS}/{run['id']}/events"))["events"] == written
 
 
-def stopped_with(paths):
+def stopped_with(saved):
     run = at(runs.TRAINING)
     runs.absorb(run["id"], events_offset=0, step=20, checkpoints=[FIRST_CHECKPOINT, SECOND_CHECKPOINT])
-    for path in paths:
-        folder = monitor.folder(run["id"]) / path
+    for path in saved:
+        folder = paths.run_folder(run["id"]) / path
         folder.mkdir(parents=True)
         (folder / LORA_FILE).write_bytes(b"lora")
     return runs.transition(run["id"], runs.INTERRUPTED, interrupted_by=runs.USER)
@@ -572,3 +579,13 @@ def test_a_stopped_run_without_a_checkpoint_file_cannot_be_finished_and_stays_re
 
     assert runs.find(run["id"]) == run
     assert published.calls == []
+
+
+def test_the_presets_of_a_dataset_are_asked_for_a_family_and_its_memory_preset(site, monkeypatch):
+    recorder = Recorder()
+    monkeypatch.setattr(estimates, "presets_for", lambda user, *asked: recorder(user.id, *asked) or REPORT)
+    url = f"{BASE}/datasets/{ULID}/presets"
+
+    assert data(site().post(url, json={"family": "moss_image", "memory_preset": "moss-int8-12gb"})) == REPORT
+    assert recorder.calls == [(OWNER, ULID, "moss_image", "moss-int8-12gb")]
+    assert site().post(url, json={}).status_code == 422

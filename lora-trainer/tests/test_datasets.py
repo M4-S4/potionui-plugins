@@ -122,6 +122,13 @@ def test_an_update_changes_only_the_given_fields(trainers):
     assert datasets.get(make_user(OWNER), dataset["id"])["name"] == "Faces"
 
 
+def test_the_recipe_of_a_dataset_can_be_changed(trainers):
+    dataset = create()
+
+    assert datasets.update(make_user(OWNER), dataset["id"], recipe="style")["recipe"] == "style"
+    assert {key: datasets.get(make_user(OWNER), dataset["id"])[key] for key in FIELDS} == {**FIELDS, "recipe": "style"}
+
+
 def test_an_update_validates_like_a_creation(trainers):
     dataset = create()
     create(name="Taken")
@@ -130,6 +137,7 @@ def test_an_update_validates_like_a_creation(trainers):
         ({"name": ""}, Invalid, "invalid_name"),
         ({"trigger_word": "a b"}, Invalid, "invalid_trigger_word"),
         ({"class_word": "a\rb"}, Invalid, "invalid_class_word"),
+        ({"recipe": "landscape"}, Invalid, "invalid_recipe"),
         ({"name": "taken"}, Conflict, "name_taken"),
     ]:
         with pytest.raises(error) as refused:
@@ -169,7 +177,7 @@ def test_an_admin_sees_another_users_dataset_and_may_delete_it_but_not_change_it
 def test_the_recipes_a_dataset_accepts_are_the_recipes_the_plugin_knows(trainers):
     from backend import recipes
 
-    assert list(recipes.RECIPES) == ["character", "style", "object"]
+    assert list(recipes.RECIPES) == ["character", "style", "object", "creature", "clothing", "place", "pose"]
     assert all(create(name=name, recipe=name)["recipe"] == name for name in recipes.RECIPES)
 
 

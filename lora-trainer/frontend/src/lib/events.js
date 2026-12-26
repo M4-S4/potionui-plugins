@@ -1,6 +1,7 @@
 import { EVENT_PAGE } from './client.js';
 import { formatBytes, formatDuration } from './format.js';
 import { emptySession, foldSession } from './stages.js';
+import { filled, rounded, textOf } from './values.js';
 
 const CURVE_POINTS = 500;
 const MEGABYTE = 1024 * 1024;
@@ -23,14 +24,6 @@ const ENDED = (step) => `Ended at step ${step}`;
 const NO_WARNING_TEXT = 'The engine sent a warning';
 const NO_ERROR_CLASS = 'unknown';
 
-function filled(value) {
-	return typeof value === 'string' && value.length > 0;
-}
-
-function finite(value) {
-	return typeof value === 'number' && Number.isFinite(value);
-}
-
 function line(event, text, tone = '') {
 	return { ts: event.ts, text, tone };
 }
@@ -48,7 +41,7 @@ export function emptyFeed() {
 }
 
 function withProgress(feed, event) {
-	const drawn = Number.isInteger(event.step) && finite(event.loss);
+	const drawn = Number.isInteger(event.step) && Number.isFinite(event.loss);
 	const points = drawn ? [...feed.points.filter((point) => point.step < event.step), { step: event.step, loss: event.loss }] : feed.points;
 	return { ...feed, progress: event, points };
 }
@@ -60,7 +53,7 @@ export function sampleName(path) {
 function withSample(feed, event) {
 	const name = sampleName(event.path);
 	if (!name || feed.samples.some((known) => known.name === name)) return feed;
-	return { ...feed, samples: [...feed.samples, { step: event.step, name, index: event.prompt_index, prompt: filled(event.prompt) ? event.prompt : '' }] };
+	return { ...feed, samples: [...feed.samples, { step: event.step, name, index: event.prompt_index, prompt: textOf(event.prompt) }] };
 }
 
 function logged(feed, event) {
@@ -106,10 +99,10 @@ export function sampleGroups(samples) {
 }
 
 const FIGURES = [
-	['Loss', 'loss', (value) => (finite(value) ? value.toFixed(4) : '')],
-	['Smoothed loss', 'loss_ema', (value) => (finite(value) ? value.toFixed(4) : '')],
-	['Speed', 'it_s', (value) => (finite(value) ? `${value.toFixed(2)} steps/s` : ''), true],
-	['Peak memory', 'vram_peak_mb', (value) => (finite(value) ? formatBytes(value * MEGABYTE) : '')],
+	['Loss', 'loss', (value) => (Number.isFinite(value) ? value.toFixed(4) : '')],
+	['Smoothed loss', 'loss_ema', (value) => (Number.isFinite(value) ? value.toFixed(4) : '')],
+	['Speed', 'it_s', (value) => (Number.isFinite(value) ? `${value.toFixed(2)} steps/s` : ''), true],
+	['Peak memory', 'vram_peak_mb', (value) => (Number.isFinite(value) ? formatBytes(value * MEGABYTE) : '')],
 	['Time left', 'eta_s', formatDuration, true]
 ];
 
@@ -125,8 +118,6 @@ function spread(points) {
 	const last = points.length - 1;
 	return Array.from({ length: CURVE_POINTS }, (_, index) => points[Math.round((index * last) / (CURVE_POINTS - 1))]);
 }
-
-export const rounded = (value) => Math.round(value * 100) / 100;
 
 export function lossPath(points, width, height) {
 	if (!points.length) return '';

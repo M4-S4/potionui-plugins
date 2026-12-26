@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUN_POLL_MS, hasResult, isLive, resultActions, resultLabel, runActions, runSummary, waitText } from './runs.js';
+import { cancelMessage, RUN_POLL_MS, hasResult, isEngaged, isLive, resultActions, resultLabel, runActions, runSummary, stepShare, waitText } from './runs.js';
 
 const STATES = ['queued', 'preparing', 'caching', 'training', 'yielded', 'interrupted', 'selecting', 'exporting', 'done', 'failed', 'cancelled'];
 
@@ -185,4 +185,22 @@ test('a stopped run can be finished at its last checkpoint, unless it has none o
 	assert.equal(stopped({ checkpoints: [] }), false);
 	assert.equal(stopped({ checkpoints: undefined }), false);
 	assert.equal(stopped({ state: 'training' }), false);
+});
+
+test('cancelling added steps says the run keeps its checkpoints, any other cancel that it is over', () => {
+	assert.match(cancelMessage({ state: 'training', finished_step: 900 }), /checkpoints of this run stay/);
+	assert.match(cancelMessage({ state: 'training', finished_step: null }), /cannot be resumed/);
+	assert.match(cancelMessage({ state: 'selecting', finished_step: 900 }), /cannot be resumed/);
+});
+
+test('a run holds the card only while it prepares, caches or trains', () => {
+	assert.deepEqual(STATES.filter((state) => isEngaged(run({ state }))), ['preparing', 'caching', 'training']);
+	assert.equal(isEngaged(null), false);
+});
+
+test('the share of the steps done stays between nothing and the whole', () => {
+	assert.equal(stepShare(run({ step: 500 })), 0.25);
+	assert.equal(stepShare(run({ step: 2500 })), 1);
+	assert.equal(stepShare(run({ step: null })), 0);
+	assert.equal(stepShare({ step: 5 }), 0);
 });

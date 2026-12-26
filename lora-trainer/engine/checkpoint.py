@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import re
 import shutil
@@ -107,6 +108,16 @@ def load_lora(path):
     return load_file(found, device="cpu")
 
 
+def load_init(init):
+    path = Path(init.path or "")
+    if not path.is_file():
+        raise EngineError("config", "the LoRA this run starts from is missing", {"path": str(path)})
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != init.sha256:
+            raise EngineError("config", "the LoRA this run starts from is not the file chosen at its creation", {"path": str(path)})
+    return load_file(path, device="cpu")
+
+
 def steps_of(path):
     return merged_steps(path) or [_step_of(path)]
 
@@ -148,3 +159,10 @@ def generator_state(generator):
 
 def restore_generator(generator, state):
     generator.set_state(torch.frombuffer(bytearray(base64.b64decode(state)), dtype=torch.uint8))
+
+
+def drop_older_optimizers(path):
+    for older in path.parent.iterdir():
+        match = STEP_PATTERN.fullmatch(older.name)
+        if match and int(match.group(1)) < _step_of(path):
+            (older / OPTIMIZER_FILE).unlink(missing_ok=True)

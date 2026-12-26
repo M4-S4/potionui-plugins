@@ -1,6 +1,7 @@
 import { eventTime, formatDuration, profileName } from './format.js';
 import { slowdown } from './preservation.js';
 import { pixelShare } from './sizes.js';
+import { above, list, positive, whole } from './values.js';
 
 const CAPTIONS = 'caching_text';
 const IMAGES = 'caching_latents';
@@ -25,14 +26,6 @@ const LABELS = {
 function seconds(ts) {
 	const time = eventTime(ts);
 	return time ? time.getTime() / 1000 : null;
-}
-
-function whole(value) {
-	return Number.isInteger(value) && value >= 0;
-}
-
-function finite(value) {
-	return typeof value === 'number' && Number.isFinite(value);
 }
 
 export function emptySession() {
@@ -61,7 +54,7 @@ const FOLDS = {
 	count: counted,
 	progress: (session, event, at) => {
 		if (!whole(event.step)) return session;
-		const progress = { at, step: event.step, eta: finite(event.eta_s) ? event.eta_s : null };
+		const progress = { at, step: event.step, eta: Number.isFinite(event.eta_s) ? event.eta_s : null };
 		return { ...session, step: event.step, progress, firstProgress: session.firstProgress ?? progress };
 	},
 	finished: (session, event, at) => ({ ...session, ended: at, status: event.status })
@@ -74,7 +67,7 @@ export function foldSession(session, event) {
 }
 
 function mean(values) {
-	const usable = Array.isArray(values) ? values.filter((value) => finite(value) && value > 0) : [];
+	const usable = list(values).filter(above);
 	return usable.length ? usable.reduce((sum, value) => sum + value, 0) / usable.length : null;
 }
 
@@ -87,9 +80,9 @@ function measuredSpeed(config) {
 
 function readPlan(config) {
 	const maxSteps = config?.training?.max_steps;
-	if (!whole(maxSteps) || maxSteps === 0) return null;
+	if (!positive(maxSteps)) return null;
 	const every = whole(config.samples?.every_steps) ? config.samples.every_steps : 0;
-	const prompts = Array.isArray(config.samples?.prompts) ? config.samples.prompts.length : 0;
+	const prompts = list(config.samples?.prompts).length;
 	return {
 		maxSteps,
 		every,
@@ -222,10 +215,14 @@ export function runStages(session, config, now, live) {
 	return { stages: shown, left, unknown };
 }
 
-export function timeLeftText(plan) {
+export function shortTimeLeft(plan) {
 	if (plan.left === null) return '';
-	const missing = plan.unknown.length ? `Not counted yet: ${plan.unknown.map((label) => label.toLowerCase()).join(', ')}` : '';
-	if (plan.left < 1) return missing ? `Time left not known yet. ${missing}` : 'Almost done';
-	const left = formatDuration(plan.left);
-	return missing ? `At least ${left} left. ${missing}` : `About ${left} left`;
+	const partial = plan.unknown.length > 0;
+	if (plan.left < 1) return partial ? 'Time left not known yet' : 'Almost done';
+	return `${partial ? 'At least' : 'About'} ${formatDuration(plan.left)} left`;
+}
+
+export function timeLeftText(plan) {
+	const left = shortTimeLeft(plan);
+	return left && plan.unknown.length ? `${left}. Not counted yet: ${plan.unknown.map((label) => label.toLowerCase()).join(', ')}` : left;
 }

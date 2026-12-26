@@ -1,22 +1,25 @@
-export const MODEL_ROLES = [
-	{ role: 'denoiser', type: 'diffusion_model', label: 'Base model', empty: 'None of the base models you can use can be trained here.' },
+import { PROSE } from './items.js';
+import { above, filled, list, textOf } from './values.js';
+
+export const SINGLE_FILE_TYPE = 'checkpoint';
+export const BASE_MODEL = { role: 'denoiser', type: 'diffusion_model', label: 'Base model', empty: 'None of the base models you can use can be trained here.' };
+export const COMPANIONS = [
 	{ role: 'text_encoder', type: 'text_encoder', label: 'Text encoder', empty: 'You can use no text encoder of the model library.' },
 	{ role: 'vae', type: 'vae', label: 'VAE', empty: 'You can use no VAE of the model library.' }
 ];
+export const MODEL_ROLES = [BASE_MODEL, ...COMPANIONS];
 const BLOCKING = 'blocking';
 
-function filled(value) {
-	return typeof value === 'string' && value.length > 0;
-}
-
 export function modelChoices(data) {
-	const models = Array.isArray(data?.models) ? data.models : [];
-	return models.filter((model) => filled(model?.id)).map((model) => ({ id: model.id, label: filled(model.filename) ? model.filename : model.id }));
+	return list(data?.models)
+		.filter((model) => filled(model?.id))
+		.map((model) => ({ id: model.id, label: textOf(model.filename) || model.id, bytes: above(model.file_size) ? model.file_size : null }));
 }
 
-export function planOf(chosen, family = null) {
-	if (!MODEL_ROLES.every(({ role }) => filled(chosen[role]))) return null;
-	const models = Object.fromEntries(MODEL_ROLES.map(({ role }) => [role, chosen[role]]));
+export function planOf(chosen, family = null, singleFile = false) {
+	const roles = singleFile ? [BASE_MODEL] : MODEL_ROLES;
+	if (!roles.every(({ role }) => filled(chosen[role]))) return null;
+	const models = Object.fromEntries(roles.map(({ role }) => [role, chosen[role]]));
 	return filled(family) ? { family, models } : { models };
 }
 
@@ -43,11 +46,10 @@ function order(left, right) {
 }
 
 export function groupFindings(result, items) {
-	const findings = Array.isArray(result?.findings) ? result.findings : [];
 	const blocking = [];
 	const warnings = [];
 	const images = new Map();
-	for (const finding of findings) {
+	for (const finding of list(result?.findings)) {
 		const severe = finding.severity === BLOCKING;
 		if (!finding.item_id) {
 			(severe ? blocking : warnings).push(finding.message);
@@ -59,5 +61,6 @@ export function groupFindings(result, items) {
 		addPartner(image.partners, items, finding.detail?.duplicate_of);
 		addPartner(image.captionPartners, items, finding.detail?.similar_to);
 	}
-	return { canLaunch: result?.can_launch === true, blocking, warnings, images: [...images.values()].sort(order) };
+	const captionStyle = textOf(result?.caption_style) || PROSE;
+	return { canLaunch: result?.can_launch === true, captionStyle, blocking, warnings, images: [...images.values()].sort(order) };
 }

@@ -2,13 +2,15 @@ import importlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import torch
 from torch import Tensor
+from torch.nn.utils.rnn import pad_sequence
 
-from ..config import CAPTION_STYLES
+from ..config import CAPTION_STYLES, LORA_KINDS, is_real, is_whole
+from ..core_versions import FAMILIES
 from ..errors import EngineError
+from . import headers
 
-FAMILIES = ("moss_image",)
-ENGINE_FAMILIES = (*FAMILIES, "flux2_klein")
 REQUIRED_ATTRIBUTES = (
     "family", "label", "adapter_version", "validated_core_versions", "footprint", "noise", "sample_profiles", "bucket_step",
     "resolutions", "precision", "formats", "memory_presets", "load_test", "caption_style",
@@ -25,6 +27,7 @@ MEASURE_KEYS = ("seconds_per_image", "date", "card_gb", "side")
 PROFILE_SPEED_LORA = "speed_lora"
 SPEED_LORA_KEYS = ("file", "sha256", "strength")
 SHA256_HEX = 64
+NO_TOKEN = -1
 _ADAPTERS = {}
 _INSTANCES = {}
 
@@ -33,6 +36,27 @@ _INSTANCES = {}
 class Conditioning:
     context: Tensor
     mask: Tensor
+    tokens: Tensor | None = None
+
+    def rows(self):
+        found = []
+        for index, (context, mask) in enumerate(zip(self.context, self.mask)):
+            row = {"context": context[mask]}
+            if self.tokens is not None:
+                row["tokens"] = self.tokens[index][self.tokens[index] != NO_TOKEN]
+            found.append(row)
+        return found
+
+    def to(self, device, dtype):
+        tokens = None if self.tokens is None else self.tokens.to(device)
+        return Conditioning(self.context.to(device, dtype), self.mask.to(device), tokens)
+
+
+def pack(rows):
+    contexts = [row["context"] for row in rows]
+    mask = pad_sequence([context.new_ones(len(context), dtype=torch.bool) for context in contexts], batch_first=True)
+    tokens = pad_sequence([row["tokens"] for row in rows], batch_first=True, padding_value=NO_TOKEN) if "tokens" in rows[0] else None
+    return Conditioning(pad_sequence(contexts, batch_first=True), mask, tokens)
 
 
 @dataclass(frozen=True)
@@ -57,6 +81,8 @@ class LoadTestRecipe:
     preset_name: str
     mode: str
     form_data: Callable
+    denoiser_sha256: str | None = None
+    denoiser_file: str | None = None
 
 
 class FamilyAdapter:
@@ -74,6 +100,19 @@ class FamilyAdapter:
     memory_presets: tuple
     load_test: LoadTestRecipe
     preset_fields: dict = {}
+    lora_kinds: tuple = LORA_KINDS
+    single_file: bool = False
+    stored_blocks: tuple = ()
+    companion_sha256: dict = {}
+    recipe_settings: dict = {}
+    training_lora: dict | None = None
+    settings_tried: bool = False
+    likeness_tried: bool = False
+    offloaded_speeds: dict = {}
+    working_mib: int = 4000
+    kept_block_mib: int = 1400
+    ram_gb_min: int = 24
+    base_note: str = "Choose the base file of this model, not a Turbo or distilled one."
 
     def accepts(self, path):
         raise NotImplementedError
@@ -81,11 +120,20 @@ class FamilyAdapter:
     def layout(self, path):
         raise NotImplementedError
 
+    def block_bytes(self, path):
+        return headers.block_bytes(path, self.stored_blocks)
+
+    def weight_bytes(self, path):
+        return path.stat().st_size
+
     def load_text_encoder(self, path):
         raise NotImplementedError
 
     def encode_captions(self, encoder, texts):
         raise NotImplementedError
+
+    def text_blocks(self, encoder):
+        return None
 
     def load_vae(self, path):
         raise NotImplementedError
@@ -136,6 +184,11 @@ class FamilyAdapter:
         raise NotImplementedError
 
 
+def running_device(module):
+    places = [parameter.device for parameter in module.parameters()]
+    return next((place for place in places if place.type != "cpu"), places[0])
+
+
 def register(adapter_class):
     for name in REQUIRED_ATTRIBUTES:
         if not hasattr(adapter_class, name):
@@ -155,10 +208,6 @@ def register(adapter_class):
     return adapter_class
 
 
-def _number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def _profile_problem(profile):
     if not isinstance(profile, dict):
         return "is not a mapping"
@@ -166,16 +215,16 @@ def _profile_problem(profile):
     if unknown:
         return f"has the unknown key {unknown[0]}"
     steps, cfg, shift = (profile.get(name) for name in SAMPLE_SETTINGS)
-    if not (isinstance(steps, int) and not isinstance(steps, bool) and steps >= 1):
+    if not (is_whole(steps) and steps >= 1):
         return "needs steps, a whole number from 1"
-    if not (_number(cfg) and cfg >= 1):
+    if not (is_real(cfg) and cfg >= 1):
         return "needs cfg, a number from 1"
-    if not (_number(shift) and shift > 0):
+    if not (is_real(shift) and shift > 0):
         return "needs shift, a number above 0"
     measured = profile.get(PROFILE_MEASURED)
     if measured is not None and not (
         isinstance(measured, dict) and set(measured) == set(MEASURE_KEYS)
-        and _number(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
+        and is_real(measured["seconds_per_image"]) and measured["seconds_per_image"] > 0
     ):
         return f"needs a measure with exactly {', '.join(MEASURE_KEYS)} and seconds_per_image above 0"
     speed = profile.get(PROFILE_SPEED_LORA)
@@ -190,7 +239,7 @@ def _speed_lora(speed):
     digest = speed["sha256"]
     named = isinstance(speed["file"], str) and speed["file"]
     hashed = isinstance(digest, str) and len(digest) == SHA256_HEX and all(char in "0123456789abcdef" for char in digest)
-    return bool(named) and hashed and _number(speed["strength"]) and speed["strength"] > 0
+    return bool(named) and hashed and is_real(speed["strength"]) and speed["strength"] > 0
 
 
 def sample_settings(profile):
@@ -207,16 +256,27 @@ def adapter_for(config):
             f"which reads {', '.join(adapter.formats)}",
             {"key": "weights.denoiser.format"},
         )
+    if config.lora.kind not in adapter.lora_kinds:
+        raise EngineError(
+            "config",
+            f"lora.kind: PotionUI cannot load a {config.lora.kind} of the family {config.family}, "
+            f"which trains {', '.join(adapter.lora_kinds)}",
+            {"key": "lora.kind"},
+        )
+    if adapter.training_lora and config.training.training_lora is None:
+        raise EngineError(
+            "config", f"training.training_lora: the family {config.family} trains only with its training LoRA, {adapter.training_lora['file']}",
+            {"key": "training.training_lora"},
+        )
     return adapter
 
 
 def get(family):
-    known = (*FAMILIES, *(name for name in ENGINE_FAMILIES if name not in FAMILIES))
-    if family not in known:
+    if family not in FAMILIES:
         raise EngineError(
             "config",
-            f"unknown model family {family!r}, known families: {', '.join(known)}",
-            {"family": family, "known": list(known)},
+            f"unknown model family {family!r}, known families: {', '.join(FAMILIES)}",
+            {"family": family, "known": list(FAMILIES)},
         )
     if family not in _INSTANCES:
         importlib.import_module(f"{__name__}.{family}")

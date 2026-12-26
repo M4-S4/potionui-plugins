@@ -1,52 +1,9 @@
 <script>
-	import { onMount } from 'svelte';
-	import ActionButton from './ActionButton.svelte';
-	import LoadFailure from './LoadFailure.svelte';
-	import Notice from './Notice.svelte';
-	import { cacheConfirm, cacheEstimate } from '../lib/cache.js';
+	import CleanupPanel from './CleanupPanel.svelte';
+	import { cacheConfirm, cacheEstimate } from '../lib/cleanup.js';
 	import { clearCache, getCache } from '../lib/client.js';
-	import { confirm, toast } from '../lib/host.js';
-	import { freedNote } from '../lib/result.js';
 
 	let { api } = $props();
-
-	let estimate = $state.raw(null);
-	let loadError = $state('');
-	let freed = $state('');
-	let busy = $state(false);
-
-	const host = () => window.__potionui;
-
-	onMount(load);
-
-	async function load() {
-		const result = await getCache(api);
-		if (result.ok) estimate = cacheEstimate(result.data);
-		loadError = result.ok ? '' : result.error.message;
-	}
-
-	async function clear() {
-		if (!(await confirm(host(), cacheConfirm(estimate.size)))) return;
-		busy = true;
-		const result = await clearCache(api);
-		busy = false;
-		if (!result.ok) return toast(host(), 'error', result.error.message);
-		freed = freedNote(result.data);
-		load();
-	}
 </script>
 
-<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
-	<div class="flex flex-wrap items-center gap-2">
-		<h2 class="mr-auto text-md font-semibold text-fg">Training cache</h2>
-		<ActionButton variant="danger" disabled={busy || !estimate?.ready} onclick={clear}>Clear cache</ActionButton>
-	</div>
-	{#if loadError}
-		<LoadFailure text={loadError} onRetry={load} />
-	{:else if estimate}
-		<p class="text-sm text-fg-muted">{estimate.text}</p>
-	{/if}
-	{#if freed}
-		<Notice tone="success" text={freed} />
-	{/if}
-</section>
+<CleanupPanel title="Training cache" compact action="Clear cache" read={() => getCache(api)} clean={() => clearCache(api)} describe={cacheEstimate} confirmation={cacheConfirm} />

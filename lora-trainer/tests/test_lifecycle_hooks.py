@@ -5,7 +5,7 @@ from concurrent.futures import Future
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from backend import PLUGIN_ID, launcher, monitor, paths, queue, renders, runs, tables
+from backend import PLUGIN_ID, launcher, live_scores, monitor, paths, queue, renders, runs, tables
 from engine.protocol import CHECKPOINT, ENCODING, STARTED, STATE_FILE, read_state
 from hooks import lifecycle_hooks
 from src.plugin_api import HookContext
@@ -18,6 +18,11 @@ from .test_tables import _table_names
 
 OTHER_PLUGIN = "other-plugin"
 LONG_AGO = timedelta(minutes=5)
+
+
+@pytest.fixture(autouse=True)
+def no_subscriber(monkeypatch):
+    monkeypatch.setattr(monitor, "SUBSCRIBERS", [])
 
 
 def _context(subject=PLUGIN_ID, hook="plugin.lifecycle.boot"):
@@ -91,6 +96,7 @@ def test_on_ready_reconciles_the_runs_then_starts_watching(monkeypatch):
 
     assert lifecycle_hooks.on_ready(context) is context
     assert calls.made == ["reconcile", "start_watching"]
+    assert monitor.SUBSCRIBERS == [live_scores.on_event]
 
 
 def test_a_failing_reconcile_is_logged_and_the_watcher_still_starts(monkeypatch, caplog):

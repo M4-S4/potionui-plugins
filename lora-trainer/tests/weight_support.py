@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-DTYPE_BYTES = {"BF16": 2, "F32": 4, "I8": 1, "U8": 1}
+DTYPE_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "I8": 1, "U8": 1, "F8_E4M3": 1}
 DIM, FFN, DEPTH = 8, 12, 2
 PUBLISHED = {"dim": 3072, "ffn_dim": 8192, "depth": 42}
 SIGNATURE = "shared_block_modulation.weight"
@@ -152,3 +152,226 @@ def klein_entries(doubles=KLEIN_DOUBLES, singles=KLEIN_SINGLES, dtype="BF16", pr
 
 def klein_file(path, **options):
     return write_header_file(path, klein_entries(**options))
+
+
+Z_IMAGE_DIM, Z_IMAGE_FFN, Z_IMAGE_REFINERS, Z_IMAGE_DEPTH = 3840, 10240, 2, 3
+
+
+def z_image_entries(dim=Z_IMAGE_DIM, ffn=Z_IMAGE_FFN, depth=Z_IMAGE_DEPTH, dtype="BF16", refiner_dtype="BF16", descriptor=True, prefix=""):
+    projections = {
+        "attention.qkv": [3 * dim, dim], "attention.out": [dim, dim], "feed_forward.w1": [ffn, dim], "feed_forward.w2": [dim, ffn],
+        "feed_forward.w3": [ffn, dim],
+    }
+    entries = {
+        f"{prefix}cap_embedder.1.weight": ("BF16", [dim, 2560]),
+        f"{prefix}x_embedder.weight": ("BF16", [dim, 64]),
+        f"{prefix}cap_pad_token": ("BF16", [1, dim]),
+    }
+    for blocks, count, stored in (
+        ("noise_refiner", Z_IMAGE_REFINERS, refiner_dtype), ("context_refiner", Z_IMAGE_REFINERS, refiner_dtype), ("layers", depth, dtype),
+    ):
+        for index in range(count):
+            for name, shape in projections.items():
+                key = f"{prefix}{blocks}.{index}.{name}"
+                entries[f"{key}.weight"] = (stored, shape)
+                if stored == "I8" and descriptor:
+                    entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def z_image_file(path, **options):
+    return write_header_file(path, z_image_entries(**options))
+
+
+FLUX3_HIDDEN, FLUX3_MLP, FLUX3_DEPTH, FLUX3_SINGLES = 8, 12, 2, 3
+
+
+def flux3_entries(dtype="BF16", split=False, distilled=False, descriptor=True, prefix=""):
+    hidden, mlp = FLUX3_HIDDEN, FLUX3_MLP
+    attention = {name: [hidden, hidden] for name in ("q_proj", "k_proj", "v_proj")} if split else {"qkv": [3 * hidden, hidden]}
+    projections = {**attention, "mlp_in": [2 * mlp, hidden], "attn_out": [hidden, hidden], "mlp_out": [hidden, mlp]}
+    entries = {f"{prefix}emb_in.image.weight": ("BF16", [hidden, 128]), f"{prefix}txt_in.weight": ("BF16", [hidden, 20480])}
+    if distilled:
+        entries[f"{prefix}ref_time_in.in_layer.weight"] = ("BF16", [hidden, 256])
+    for blocks, count in (
+        ("content_mode_blocks.image", FLUX3_DEPTH), ("content_mode_blocks.image_cond", FLUX3_DEPTH), ("txt_mode_blocks", FLUX3_DEPTH),
+        ("single_blocks", FLUX3_SINGLES),
+    ):
+        for index in range(count):
+            for name, shape in projections.items():
+                key = f"{prefix}{blocks}.{index}.{name}"
+                entries[f"{key}.weight"] = (dtype, shape)
+                if dtype == "I8" and descriptor:
+                    entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def flux3_file(path, **options):
+    return write_header_file(path, flux3_entries(**options))
+
+
+ANIMA_DIM, ANIMA_FFN, ANIMA_TEXT, ANIMA_DEPTH = 8, 32, 4, 3
+
+
+def anima_entries(dtype="BF16", descriptor=True, prefix="", depth=ANIMA_DEPTH):
+    dim, ffn, text = ANIMA_DIM, ANIMA_FFN, ANIMA_TEXT
+    projections = {
+        **{f"self_attn.{name}": [dim, dim] for name in ("q_proj", "k_proj", "v_proj", "output_proj")},
+        "cross_attn.q_proj": [dim, dim], "cross_attn.k_proj": [dim, text], "cross_attn.v_proj": [dim, text], "cross_attn.output_proj": [dim, dim],
+        "mlp.layer1": [ffn, dim], "mlp.layer2": [dim, ffn],
+    }
+    entries = {
+        f"{prefix}llm_adapter.embed.weight": ("BF16", [32128, text]),
+        f"{prefix}llm_adapter.blocks.0.cross_attn.q_proj.weight": ("BF16", [text, text]),
+        f"{prefix}x_embedder.proj.1.weight": ("BF16", [dim, 68]),
+    }
+    for index in range(depth):
+        for name, shape in projections.items():
+            key = f"{prefix}blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def anima_file(path, **options):
+    return write_header_file(path, anima_entries(**options))
+
+
+QWEN21_DIM, QWEN21_TEXT, QWEN21_DEPTH = 8, 4, 3
+
+
+def qwen_image21_entries(dtype="BF16", descriptor=True, prefix="", split=False):
+    dim, ffn = QWEN21_DIM, 3 * QWEN21_DIM
+    gate = {"img_mlp.gate_layer": [ffn, dim], "img_mlp.proj": [ffn, dim]} if split else {"img_mlp.gate_up": [2 * ffn, dim]}
+    projections = {**{f"attn.{name}": [dim, dim] for name in ("to_q", "to_k", "to_v", "to_out.0")}, **gate, "img_mlp.out": [dim, ffn]}
+    entries = {
+        f"{prefix}img_in.weight": ("BF16", [dim, 64]),
+        f"{prefix}modulation.1.weight": ("BF16", [4 * dim, dim]),
+        f"{prefix}txt_in.text_norm.weight": ("BF16", [QWEN21_TEXT]),
+    }
+    for index in range(QWEN21_DEPTH):
+        for name, shape in projections.items():
+            key = f"{prefix}transformer_blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def qwen_image21_file(path, **options):
+    return write_header_file(path, qwen_image21_entries(**options))
+
+
+KREA2_DIM, KREA2_KV, KREA2_FFN, KREA2_DEPTH = 8, 2, 12, 3
+
+
+def krea2_entries(dtype="BF16", descriptor=True, prefix=""):
+    dim, kv, ffn = KREA2_DIM, KREA2_KV, KREA2_FFN
+    projections = {
+        "attn.wq": [dim, dim], "attn.wk": [kv, dim], "attn.wv": [kv, dim], "attn.gate": [dim, dim], "attn.wo": [dim, dim],
+        "mlp.gate": [ffn, dim], "mlp.up": [ffn, dim], "mlp.down": [dim, ffn],
+    }
+    entries = {
+        f"{prefix}first.weight": ("F32", [dim, 64]),
+        f"{prefix}txtmlp.1.weight": ("F32", [dim, 4]),
+        f"{prefix}txtfusion.projector.weight": ("BF16", [1, 12]),
+        f"{prefix}txtfusion.refiner_blocks.0.attn.wq.weight": ("BF16", [4, 4]),
+    }
+    for index in range(KREA2_DEPTH):
+        for name, shape in projections.items():
+            key = f"{prefix}blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def krea2_file(path, **options):
+    return write_header_file(path, krea2_entries(**options))
+
+
+H3_DIM, H3_INNER, H3_FFN, H3_DEPTH, H3_PATCH = 8, 12, 10, 3, 96
+
+
+def minimax_h3_image_entries(dtype="I8", descriptor=True, prefix="", heads=6, video=False):
+    entries = {
+        f"{prefix}video_patch_proj.weight": ("F32", [H3_DIM, H3_PATCH]),
+        f"{prefix}condition_proj.weight": ("BF16", [H3_DIM, 4]),
+        f"{prefix}final_layer.video_out.weight": ("F32", [heads * H3_PATCH, H3_DIM]),
+        f"{prefix}token_refiner.blocks.0.attn.qkv_proj.weight": ("BF16", [3 * H3_INNER, H3_DIM]),
+    }
+    if video:
+        entries[f"{prefix}audio_patch_proj.weight"] = ("F32", [H3_DIM, 4])
+    projections = {
+        "attn.qkv_proj": [3 * H3_INNER, H3_DIM], "attn.out_proj": [H3_DIM, H3_INNER], "mlp.fc1": [2 * H3_FFN, H3_DIM], "mlp.fc2": [H3_DIM, H3_FFN],
+    }
+    for index in range(H3_DEPTH):
+        for name, shape in projections.items():
+            key = f"{prefix}blocks.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def minimax_h3_image_file(path, **options):
+    return write_header_file(path, minimax_h3_image_entries(**options))
+
+
+IDEOGRAM_DIM, IDEOGRAM_FFN, IDEOGRAM_DEPTH = 8, 12, 3
+
+
+def ideogram_entries(dtype="BF16", descriptor=True, prefix="", older=False, split=False):
+    dim, ffn = IDEOGRAM_DIM, IDEOGRAM_FFN
+    attention = {f"attention.{name}": [dim, dim] for name in ("to_q", "to_k", "to_v")} if split else {"attention.qkv": [3 * dim, dim]}
+    projections = {
+        **attention, "attention.o": [dim, dim], "feed_forward.w1": [ffn, dim], "feed_forward.w2": [dim, ffn], "feed_forward.w3": [ffn, dim],
+    }
+    entries = {
+        f"{prefix}embed_image_indicator.weight": ("BF16", [2, dim]),
+        f"{prefix}llm_cond_proj.weight": ("BF16", [dim, 52]),
+        **({} if older else {f"{prefix}ref_latent_proj.weight": ("BF16", [dim, 512])}),
+    }
+    for index in range(IDEOGRAM_DEPTH):
+        entries[f"{prefix}layers.{index}.adaln_modulation.weight"] = ("BF16", [4 * dim, 4])
+        for name, shape in projections.items():
+            key = f"{prefix}layers.{index}.{name}"
+            entries[f"{key}.weight"] = (dtype, shape)
+            if dtype == "I8" and descriptor:
+                entries[f"{key}.{DESCRIPTOR}"] = ("U8", [DESCRIPTOR_SIZE])
+    return entries
+
+
+def ideogram_file(path, **options):
+    return write_header_file(path, ideogram_entries(**options))
+
+
+SDXL_DIM, SDXL_CONTEXT, SDXL_FFN = 8, 2048, 16
+SDXL_DEPTHS = {
+    "input_blocks.4.1": 2, "input_blocks.5.1": 2, "input_blocks.7.1": 10, "input_blocks.8.1": 10, "middle_block.1": 10,
+    "output_blocks.0.1": 10, "output_blocks.1.1": 10, "output_blocks.2.1": 10,
+    "output_blocks.3.1": 2, "output_blocks.4.1": 2, "output_blocks.5.1": 2,
+}
+SDXL_BLOCK = {
+    **{f"attn1.{name}": [SDXL_DIM, SDXL_DIM] for name in ("to_q", "to_k", "to_v", "to_out.0")},
+    "attn2.to_q": [SDXL_DIM, SDXL_DIM], "attn2.to_k": [SDXL_DIM, SDXL_CONTEXT], "attn2.to_v": [SDXL_DIM, SDXL_CONTEXT],
+    "attn2.to_out.0": [SDXL_DIM, SDXL_DIM], "ff.net.0.proj": [2 * SDXL_FFN, SDXL_DIM], "ff.net.2": [SDXL_DIM, SDXL_FFN],
+}
+
+
+def sdxl_entries(dtype="F16", channels=4, sizes=2816):
+    unet = {"input_blocks.0.0.weight": [320, channels, 3, 3], "label_emb.0.0.weight": [1280, sizes]}
+    for stage, depth in SDXL_DEPTHS.items():
+        unet |= {f"{stage}.{end}.weight": [SDXL_DIM, SDXL_DIM] for end in ("proj_in", "proj_out")}
+        unet |= {f"{stage}.transformer_blocks.{index}.{name}.weight": shape for index in range(depth) for name, shape in SDXL_BLOCK.items()}
+    others = {
+        "first_stage_model.decoder.conv_in.weight": [8, 4, 3, 3],
+        "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight": [16, 768],
+        "conditioner.embedders.1.model.token_embedding.weight": [16, 1280],
+    }
+    return {key: (dtype, shape) for key, shape in {**{f"model.diffusion_model.{key}": shape for key, shape in unet.items()}, **others}.items()}
+
+
+def sdxl_file(path, **options):
+    return write_header_file(path, sdxl_entries(**options))

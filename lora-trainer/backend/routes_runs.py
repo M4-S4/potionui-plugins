@@ -6,49 +6,18 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from src.plugin_api import User, get_current_active_user
 from src.plugin_api.identity import ApiScope, key_scope
 
-from . import dataset_versions, datasets, merge, monitor, planning, queue, run_config, runs
+from . import base_models, checkpoints, estimates, monitor, paths, planning, run_options, runs, source, views
+from .engine_modules import protocol
 from .errors import Conflict
 from .routes_common import answer
-
-if __name__.count(".") >= 2:
-    from ..engine.protocol import (
-        CHECKPOINT, COUNT, ERROR, FINISHED, MEMORY, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
-        EventReader,
-    )
-else:
-    from engine.protocol import (
-        CHECKPOINT, COUNT, ERROR, FINISHED, MEMORY, PERIODS, PHASE, PROGRESS, RELEASED, SAMPLE, STARTED, WARNING, EngineError,
-        EventReader,
-    )
+from .views import run_view
 
 router = APIRouter()
 GENERATE = [key_scope(ApiScope.GENERATE)]
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 2000
 CANDIDATES_LIMIT = 500
-CONFIG = "config"
 MAX_IDLE_MINUTES = 1440
-RUN_FIELDS = (
-    "id", "owner_user_id", "dataset_version_id", "base_model_id", "state", "step", "intent", "interrupted_by",
-    "error_code", "error_message", CONFIG, "created_at", "updated_at", "queued_at", "started_at", "finished_at",
-    "chosen_checkpoint_id", "output_model_id", "start_after", "idle_minutes",
-)
-DATASET_FIELDS = ("id", "name", "recipe", "trigger_word", "class_word", "cover")
-CHECKPOINT_FIELDS = ("id", "step", "path", "samples", "identity_score", "created_at")
-EVENT_FIELDS = {
-    STARTED: ("resumed_step", "device"),
-    PHASE: ("phase",),
-    COUNT: ("phase", "done", "total"),
-    PROGRESS: ("step", "total", "loss", "loss_ema", "lr", "it_s", "vram_peak_mb", "vram_reserved_mb", "eta_s"),
-    SAMPLE: ("step", "path", "prompt_index", "prompt", "seed"),
-    CHECKPOINT: ("step", "path"),
-    RELEASED: (),
-    WARNING: ("message",),
-    ERROR: ("class",),
-    FINISHED: ("status", "step"),
-    MEMORY: ("phase", "step", "allocated_mb", "reserved_mb", "peak_allocated_mb", "peak_reserved_mb", "free_mb", "total_mb"),
-}
-ALWAYS = ("type", "ts")
 NO_CHECKPOINT = ("no_checkpoint", "This run has no checkpoint to choose from. Resume it to train further.")
 EVENTS_UNREADABLE = ("events_unreadable", "The events of this run cannot be read")
 
@@ -59,14 +28,20 @@ class Strict(BaseModel):
 
 class Models(Strict):
     denoiser: str
-    text_encoder: str
-    vae: str
+    text_encoder: Optional[str] = None
+    vae: Optional[str] = None
+
+
+class StartFrom(Strict):
+    run_id: str
+    checkpoint_id: str
 
 
 class Plan(Strict):
     models: Models
     options: Dict[str, Any] = {}
     family: Optional[str] = None
+    start_from: Optional[StartFrom] = None
 
 
 class Start(Strict):
@@ -93,37 +68,19 @@ class Resume(Strict):
 
 
 class Candidates(Strict):
-    model_ids: List[Annotated[str, Field(min_length=1)]] = Field(max_length=CANDIDATES_LIMIT)
+    model_ids: List[Annotated[str, Field(min_length=1)]] = Field(max_length=2 * CANDIDATES_LIMIT)
     family: Optional[str] = None
     text_encoder_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
     vae_ids: List[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=CANDIDATES_LIMIT)
 
 
-def run_view(run):
-    position = queue.position(run["id"]) if run["state"] == runs.QUEUED else None
-    return {**{name: run[name] for name in RUN_FIELDS}, "queue_position": position}
-
-
-def dataset_of(owned, run):
-    version = dataset_versions.find(run["dataset_version_id"])
-    dataset = owned.get(version["dataset_id"]) if version else None
-    return {name: dataset[name] for name in DATASET_FIELDS} if dataset else None
-
-
-def listed(user):
-    owned = {dataset["id"]: dataset for dataset in datasets.list_for(user)}
-    return [{**run_view(run), "dataset": dataset_of(owned, run)} for run in runs.list_for(user)]
-
-
-def event_view(event):
-    fields = EVENT_FIELDS.get(event.get("type")) if isinstance(event, dict) else None
-    if fields is None:
-        return None
-    return {name: event[name] for name in (*ALWAYS, *fields) if name in event}
+class Presets(Strict):
+    family: str
+    memory_preset: Optional[str] = None
 
 
 def plan_of(body):
-    return body.model_dump(include=set(Plan.model_fields))
+    return {**body.model_dump(include=set(Plan.model_fields)), "models": body.models.model_dump(exclude_none=True)}
 
 
 def start_of(body):
@@ -138,12 +95,6 @@ def created(user, app, body):
     return run_view(run)
 
 
-def detailed(user, run_id):
-    run = runs.get(user, run_id)
-    checkpoints = [{name: row[name] for name in CHECKPOINT_FIELDS} for row in runs.checkpoints_of(run_id)]
-    return {**run_view(run), "checkpoints": checkpoints}
-
-
 def acted(run_id, outcome):
     run, signal = outcome
     if signal:
@@ -154,7 +105,7 @@ def acted(run_id, outcome):
 
 def resumed(user, run_id, body):
     rate = None if body is None else body.learning_rate
-    edit = None if rate is None else (lambda config: run_config.with_learning_rate(config, rate))
+    edit = None if rate is None else (lambda config: run_options.with_learning_rate(config, rate))
     run = runs.resume(user, run_id, edit)
     monitor.publish(run)
     return run_view(run)
@@ -162,8 +113,7 @@ def resumed(user, run_id, body):
 
 def ended_early(user, run_id):
     state = runs.get(user, run_id)["state"]
-    folder = monitor.folder(run_id)
-    if state == runs.INTERRUPTED and not any(merge.exportable(folder, row) for row in runs.checkpoints_of(run_id)):
+    if state == runs.INTERRUPTED and not any(checkpoints.has_file(run_id, row) for row in runs.checkpoints_of(run_id)):
         raise Conflict(*NO_CHECKPOINT)
     run = runs.finish(user, run_id)
     monitor.publish(run)
@@ -177,15 +127,15 @@ def steered(user, run_id, name, payload=None):
 
 
 def sampled(user, run_id, body):
-    prompt = None if body.prompt is None else run_config.sample_prompt(body.prompt)
-    return steered(user, run_id, SAMPLE, {} if prompt is None else {"prompt": prompt})
+    prompt = None if body.prompt is None else run_options.sample_prompt(body.prompt)
+    return steered(user, run_id, protocol.SAMPLE, {} if prompt is None else {"prompt": prompt})
 
 
 def reperiod(user, run_id, body):
     raw = body.model_dump(exclude_none=True)
-    run, running = runs.reconfigure(user, run_id, lambda config: run_config.with_periods(config, raw))
+    run, running = runs.reconfigure(user, run_id, lambda config: run_options.with_periods(config, raw))
     if running:
-        monitor.command(run_id, PERIODS, run_config.periods_of(run["config"]))
+        monitor.command(run_id, protocol.PERIODS, run_options.periods_of(run["config"]))
     monitor.publish(run)
     return run_view(run)
 
@@ -203,14 +153,14 @@ def line_ends(path, offset, count):
 
 def events_page(user, run_id, offset, limit):
     runs.get(user, run_id)
-    reader = EventReader(monitor.folder(run_id), offset)
+    reader = protocol.EventReader(paths.run_folder(run_id), offset)
     try:
         events = reader.read()
-    except EngineError:
+    except protocol.EngineError:
         raise Conflict(*EVENTS_UNREADABLE) from None
     shown = []
     for index, event in enumerate(events):
-        view = event_view(event)
+        view = views.event_view(event)
         if view is None:
             continue
         shown.append(view)
@@ -224,9 +174,19 @@ def preflight(dataset_id: str, body: Plan, request: Request, user: User = Depend
     return answer(lambda: planning.preflight(user, request.app, dataset_id, plan_of(body)))
 
 
+@router.post("/datasets/{dataset_id}/presets")
+def presets(dataset_id: str, body: Presets, user: User = Depends(get_current_active_user)):
+    return answer(lambda: estimates.presets_for(user, dataset_id, body.family, body.memory_preset))
+
+
 @router.post("/base-models")
-def base_models(body: Candidates, user: User = Depends(get_current_active_user)):
-    return answer(lambda: planning.base_models(user, body.model_dump()))
+def list_base_models(body: Candidates, user: User = Depends(get_current_active_user)):
+    return answer(lambda: base_models.offered(user, body.model_dump()))
+
+
+@router.get("/sources")
+def list_sources(user: User = Depends(get_current_active_user)):
+    return answer(lambda: source.offered(user))
 
 
 @router.post("/runs", dependencies=GENERATE)
@@ -236,12 +196,12 @@ def create_run(body: NewRun, request: Request, user: User = Depends(get_current_
 
 @router.get("/runs")
 def list_runs(user: User = Depends(get_current_active_user)):
-    return answer(lambda: listed(user))
+    return answer(lambda: views.listed(user))
 
 
 @router.get("/runs/{run_id}")
 def read_run(run_id: str, user: User = Depends(get_current_active_user)):
-    return answer(lambda: detailed(user, run_id))
+    return answer(lambda: views.detailed(user, run_id))
 
 
 @router.post("/runs/{run_id}/stop", dependencies=GENERATE)
@@ -266,7 +226,7 @@ def finish_run(run_id: str, user: User = Depends(get_current_active_user)):
 
 @router.post("/runs/{run_id}/checkpoint", dependencies=GENERATE)
 def checkpoint_run(run_id: str, user: User = Depends(get_current_active_user)):
-    return answer(lambda: steered(user, run_id, CHECKPOINT))
+    return answer(lambda: steered(user, run_id, protocol.CHECKPOINT))
 
 
 @router.post("/runs/{run_id}/sample", dependencies=GENERATE)

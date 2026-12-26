@@ -4,15 +4,16 @@ import os
 import shutil
 import tempfile
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
 from src.plugin_api import generate_ulid
 
-from . import dataset_items, datasets, paths
+from . import database, dataset_items, datasets, faces, paths
 from .errors import Invalid
-from .recipes import FACE as FACE_LIKENESS, RECIPES
+from .recipes import RECIPES
 
 SCHEMA = 1
 CAPTIONS_FILE = "captions.json"
@@ -74,27 +75,28 @@ def _box(face, path):
     return box if box[0] < box[2] and box[1] < box[3] else None
 
 
-def _largest(found):
+def largest_face(found):
     return max(found, key=lambda face: face["width"] * face["height"], default=None)
 
 
-def _add_faces(entries, staging, recipe):
-    from src.plugin_api import media
-
-    images = [staging / entry["file"] for entry in entries]
-    try:
-        found = media.detect_faces(images, min_score=recipe.face_min_score)
-    except FileNotFoundError:
-        return
-    for entry, path, faces in zip(entries, images, found):
-        largest = _largest(faces)
+def add_faces(entries, folder, detect):
+    images = [folder / entry["file"] for entry in entries]
+    for entry, path, found in zip(entries, images, detect(images)):
+        largest = largest_face(found)
         box = None if largest is None else _box(largest, path)
         if box is not None:
             entry[FACE] = box
 
 
-def _variants(entry):
-    variants = dataset_items.variants_of(entry["item"])
+def _find_faces(entries, staging, recipe):
+    try:
+        add_faces(entries, staging, partial(faces.find, min_score=recipe.face_min_score))
+    except FileNotFoundError:
+        return
+
+
+def _variants(entry, style):
+    variants = dataset_items.variants_for(entry["item"], style)
     return [variants] if variants else []
 
 
@@ -102,8 +104,8 @@ def _face(entry):
     return [{FACE: entry[FACE]}] if FACE in entry else []
 
 
-def _caption_entry(entry):
-    variants = dataset_items.variants_of(entry["item"])
+def _caption_entry(entry, style):
+    variants = dataset_items.variants_for(entry["item"], style)
     return {
         "file": entry["file"], "caption": entry["caption"],
         **({"variants": variants} if variants else {}), **({FACE: entry[FACE]} if FACE in entry else {}),
@@ -119,18 +121,14 @@ def _fingerprint(dataset, entries, style):
         "recipe": dataset["recipe"],
         "trigger_word": dataset["trigger_word"],
         "class_word": dataset["class_word"],
-        "items": [[entry["sha256"], entry["caption"], *_variants(entry), *_face(entry)] for entry in entries],
+        "items": [[entry["sha256"], entry["caption"], *_variants(entry, style), *_face(entry)] for entry in entries],
         **_style(style),
     }
     return hashlib.sha256(dataset_items.canonical_json(document).encode("utf-8")).hexdigest()
 
 
-def _existing(dataset_id, fingerprint):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT * FROM {TABLE} WHERE dataset_id = ? AND fingerprint = ? ORDER BY id", (dataset_id, fingerprint))
-        rows = [dict(row) for row in cursor.fetchall()]
+def _same(dataset_id, fingerprint):
+    rows = database.rows(f"SELECT * FROM {TABLE} WHERE dataset_id = ? AND fingerprint = ? ORDER BY id", (dataset_id, fingerprint))
     return next((row for row in rows if paths.version_dir(paths.roots(), dataset_id, row["id"]).is_dir()), None)
 
 
@@ -141,7 +139,7 @@ def _write_json(path, document):
 def _write_files(staging, dataset, version, entries, style):
     _write_json(staging / CAPTIONS_FILE, {
         "schema": SCHEMA,
-        "items": [_caption_entry(entry) for entry in entries],
+        "items": [_caption_entry(entry, style) for entry in entries],
     })
     _write_json(staging / MANIFEST_FILE, {
         "schema": SCHEMA,
@@ -160,17 +158,6 @@ def _write_files(staging, dataset, version, entries, style):
     })
 
 
-def _insert(version):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(
-            f"INSERT INTO {TABLE} (id, dataset_id, fingerprint, created_at) VALUES (?, ?, ?, ?)",
-            (version["id"], version["dataset_id"], version["fingerprint"], version["created_at"]),
-        )
-        return datasets.fetch(cursor, TABLE, version["id"])
-
-
 def freeze(user, dataset_id, style=dataset_items.PROSE):
     dataset = datasets.own(user, dataset_id)
     items = [item for item in dataset_items.list_for(user, dataset_id) if item["state"] == dataset_items.ACTIVE]
@@ -185,12 +172,12 @@ def freeze(user, dataset_id, style=dataset_items.PROSE):
     staging = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=target.parent))
     try:
         entries = [{**entry, "caption": dataset_items.caption_for(entry["item"], style)} for entry in _copy(user, items, staging)]
-        if RECIPES[dataset["recipe"]].likeness == FACE_LIKENESS:
-            _add_faces(entries, staging, RECIPES[dataset["recipe"]])
+        if RECIPES[dataset["recipe"]].needs_faces:
+            _find_faces(entries, staging, RECIPES[dataset["recipe"]])
         fingerprint = _fingerprint(dataset, entries, style)
-        existing = _existing(dataset_id, fingerprint)
-        if existing is not None:
-            return existing
+        same = _same(dataset_id, fingerprint)
+        if same is not None:
+            return same
         created_at = datetime.now(UTC).strftime(TIMESTAMP_FORMAT)
         version = {"id": version_id, "dataset_id": dataset_id, "fingerprint": fingerprint, "created_at": created_at}
         _write_files(staging, dataset, version, entries, style)
@@ -198,17 +185,34 @@ def freeze(user, dataset_id, style=dataset_items.PROSE):
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     try:
-        return _insert(version)
+        with database.cursor() as cursor:
+            return database.insert(cursor, TABLE, version)
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
         raise
 
 
 def find(version_id):
-    from src.plugin_api import db
+    return database.find(TABLE, version_id)
 
-    with db.get_cursor() as cursor:
-        return datasets.fetch(cursor, TABLE, version_id)
+
+def existing(version_id):
+    version = find(version_id)
+    if version is None:
+        raise Invalid("dataset_version_not_available", "The dataset version of this run no longer exists.")
+    return version
+
+
+def folder(version_id):
+    return paths.version_dir(paths.roots(), existing(version_id)["dataset_id"], version_id)
+
+
+def manifest(version_id):
+    return json.loads((folder(version_id) / MANIFEST_FILE).read_text(encoding="utf-8"))
+
+
+def images(version_id):
+    return [folder(version_id) / item["file"] for item in manifest(version_id)["items"]]
 
 
 def get(user, version_id):
@@ -216,9 +220,5 @@ def get(user, version_id):
 
 
 def list_for(user, dataset_id):
-    from src.plugin_api import db
-
     datasets.get(user, dataset_id)
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT * FROM {TABLE} WHERE dataset_id = ? ORDER BY id", (dataset_id,))
-        return [dict(row) for row in cursor.fetchall()]
+    return database.rows(f"SELECT * FROM {TABLE} WHERE dataset_id = ? ORDER BY id", (dataset_id,))

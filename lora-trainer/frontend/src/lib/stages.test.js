@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptySession, foldSession, runStages, timeLeftText } from './stages.js';
+import { emptySession, foldSession, runStages, shortTimeLeft, timeLeftText } from './stages.js';
 
 const BASE = Date.UTC(2026, 11, 18, 10, 0, 0) / 1000;
 const at = (seconds) => new Date((BASE + seconds) * 1000).toISOString();
@@ -201,4 +201,11 @@ test('the time left is told plainly, as a floor while some stages cannot be esti
 	assert.equal(timeLeftText({ left: 0, unknown: ['Encoding the captions'] }), 'Time left not known yet. Not counted yet: encoding the captions');
 	assert.equal(timeLeftText({ left: 0, unknown: [] }), 'Almost done');
 	assert.equal(timeLeftText({ left: null, unknown: [] }), '');
+});
+
+test('the short time left says about, at least or almost done, without naming what is not counted', () => {
+	assert.equal(shortTimeLeft({ left: 7200, unknown: [] }), 'About 2 h 0 min left');
+	assert.equal(shortTimeLeft({ left: 7200, unknown: ['Training'] }), 'At least 2 h 0 min left');
+	assert.equal(shortTimeLeft({ left: 0, unknown: ['Training'] }), 'Time left not known yet');
+	assert.equal(shortTimeLeft({ left: 0, unknown: [] }), 'Almost done');
 });

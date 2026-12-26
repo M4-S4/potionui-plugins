@@ -1,46 +1,34 @@
 <script>
 	import { onDestroy, onMount } from 'svelte';
 	import ActionButton from './ActionButton.svelte';
+	import CheckpointRow from './CheckpointRow.svelte';
+	import ExtendPanel from './ExtendPanel.svelte';
 	import LoadFailure from './LoadFailure.svelte';
 	import Notice from './Notice.svelte';
+	import Bar from './Bar.svelte';
+	import BarFact from './BarFact.svelte';
+	import FilmPanel from './FilmPanel.svelte';
+	import Icon from './Icon.svelte';
+	import Panel from './Panel.svelte';
 	import PurgePanel from './PurgePanel.svelte';
 	import ScoreBars from './ScoreBars.svelte';
 	import SlowImages from './SlowImages.svelte';
-	import SampleImage from './SampleImage.svelte';
+	import Stage from './Stage.svelte';
 	import TestPreview from './TestPreview.svelte';
-	import { FIELD, FIELD_ERROR, LABEL } from './field.js';
+	import { FIELD } from './field.js';
+	import { fail, pollEvery, sampleImages } from '../lib/browser.js';
+	import { NO_SCORE, checkpointRows, peopleNote, pickedCheckpoint, scoreMeaning, scoreNote } from '../lib/checkpoints.js';
 	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
-	import { toast } from '../lib/host.js';
+	import { EXPORT, exportNotes, exportReady, exportTitle, nameHint } from '../lib/export.js';
+	import { addedStepsFailed } from '../lib/extend.js';
+	import { coverSample, stepsText, trainedOn } from '../lib/finished.js';
 	import { sampleProfileNote } from '../lib/format.js';
-	import { createSampleImages } from '../lib/media.js';
-	import { createPoller } from '../lib/poller.js';
-	import {
-		LOAD_TEST_POLL_MS,
-		NO_SCORE,
-		checkpointRows,
-		exportNotes,
-		exportReady,
-		EXPORT,
-		exportTitle,
-		loadTestState,
-		mergeLabel,
-		mergeReady,
-		mergeShown,
-		nameHint,
-		pickedCheckpoint,
-		renderFinished,
-		renderState,
-		scoreNote,
-		testAction
-	} from '../lib/result.js';
-	import { resultActions, runSummary } from '../lib/runs.js';
+	import { LOAD_TEST_POLL_MS, loadTestState, testAction } from '../lib/loadTest.js';
+	import { mergeLabel, mergeReady, mergeShown, toggleTicked } from '../lib/merge.js';
+	import { renderFinished, renderState } from '../lib/renders.js';
+	import { resultActions } from '../lib/runs.js';
 
-	let { api, runId, onBack, onRun, onOpenDataset } = $props();
-
-	const TONES = { success: 'text-success', accent: 'text-accent', muted: 'text-fg-muted', subtle: 'text-fg-subtle' };
-	const SMALL_BUTTON =
-		'rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-xs text-fg transition-colors hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-50';
-	const KEEP_PICK = 'input, label';
+	let { api, runId, onRun, onOpenDataset, onChanged } = $props();
 
 	let data = $state.raw(null);
 	let loadError = $state('');
@@ -51,21 +39,21 @@
 	let refusal = $state('');
 	let busy = $state(false);
 	let scoring = $state(false);
-	let ticked = $state([]);
+	let ticked = $state.raw([]);
+	let opened = $state('');
 
-	const samples = createSampleImages((sample) => getSample(api, runId, sample), {
-		create: (blob) => URL.createObjectURL(blob),
-		revoke: (url) => URL.revokeObjectURL(url)
-	});
-	const poller = createPoller(step, { set: (callback, delay) => setTimeout(callback, delay), clear: (id) => clearTimeout(id) }, LOAD_TEST_POLL_MS);
-	const host = () => window.__potionui;
-	const fail = (error) => toast(host(), 'error', error.message);
-	const summary = $derived(data ? runSummary(data) : null);
-	const actions = $derived(data ? resultActions(data) : null);
+	const samples = sampleImages((sample) => getSample(api, runId, sample));
+	const poller = pollEvery(LOAD_TEST_POLL_MS, step);
+	const actions = $derived(data && resultActions(data));
 	const rows = $derived(data ? checkpointRows(data) : []);
-	const picked = $derived(data ? pickedCheckpoint(data, chosen) : null);
-	const trial = $derived(data ? testAction(data, picked, name) : null);
+	const picked = $derived(data && pickedCheckpoint(data, chosen));
+	const failure = $derived(addedStepsFailed(data));
+	const model = $derived(data && trainedOn(data));
+	const row = $derived(rows.find(({ id }) => id === picked) ?? null);
+	const trial = $derived(data && testAction(data, picked, name));
 	const hint = $derived(nameHint(name));
+	const locked = $derived(busy || scoring);
+	const toggle = (panel) => (opened = opened === panel ? '' : panel);
 
 	onMount(() => {
 		poller.poll();
@@ -76,16 +64,6 @@
 		poller.close();
 		samples.release();
 	});
-
-	function pickOn(id) {
-		return (node) => {
-			const pick = (event) => {
-				if (!event.target.closest(KEEP_PICK)) chosen = id;
-			};
-			node.addEventListener('click', pick);
-			return () => node.removeEventListener('click', pick);
-		};
-	}
 
 	async function step() {
 		const found = await getResult(api, runId);
@@ -116,6 +94,7 @@
 			return false;
 		}
 		data = { ...data, ...result.data, load_test: null };
+		onChanged();
 		return true;
 	}
 
@@ -126,9 +105,9 @@
 		if (exported) poller.poll();
 	}
 
-	async function tryLoRA() {
+	async function tryLoRA(exportFirst) {
 		busy = true;
-		if (trial.exportFirst && !(await exportPicked())) {
+		if (exportFirst && !(await exportPicked())) {
 			busy = false;
 			return;
 		}
@@ -139,194 +118,93 @@
 		poller.poll();
 	}
 
-	async function merge() {
+	async function update(call, argument, done) {
 		busy = true;
-		const result = await mergeCheckpoints(api, runId, ticked);
+		const result = await call(api, runId, argument);
 		busy = false;
 		if (!result.ok) return fail(result.error);
 		data = result.data;
-		ticked = [];
+		done();
 	}
 
-	async function render(send, checkpointId) {
-		busy = true;
-		const result = await send(api, runId, checkpointId);
-		busy = false;
-		if (!result.ok) return fail(result.error);
-		data = result.data;
-		poller.poll();
-	}
+	const merge = () => update(mergeCheckpoints, ticked, () => (ticked = []));
+	const render = (call, checkpointId) => update(call, checkpointId, poller.poll);
 </script>
 
-<section class="flex flex-col gap-4">
-	<div class="flex flex-wrap items-center gap-3">
-		<ActionButton onclick={onBack}>All datasets and runs</ActionButton>
-		<ActionButton onclick={onRun}>Back to the run</ActionButton>
-		{#if summary}
-			<div class="flex min-w-0 flex-1 flex-col">
-				<h1 class="truncate text-lg font-semibold text-fg">Result · {summary.state}</h1>
-				<p class="text-xs text-fg-muted">{summary.step}</p>
-			</div>
-		{/if}
-	</div>
+{#snippet stageActions()}
+	<ActionButton onclick={onRun}>Training journal</ActionButton>
+	{#if rows.length}<ActionButton pressed={opened === 'film'} onclick={() => toggle('film')}><Icon name="play" size="h-3 w-3" />Film</ActionButton>{/if}
+	{#if actions.export && data.extension}<ActionButton pressed={opened === 'steps'} onclick={() => toggle('steps')}><Icon name="plus" size="h-3.5 w-3.5" />Add steps</ActionButton>{/if}
+{/snippet}
 
+<Stage title={data ? [model.family, stepsText(data)].filter(Boolean).join(' · ') : 'Result'} text={data ? ['Trained on', model.file, model.size && `(${model.size})`].filter(Boolean).join(' ') : ''} actions={data ? stageActions : undefined}>
 	{#if loadError}
 		<LoadFailure text={loadError} onRetry={poller.poll} />
 	{:else if data}
-		{#if pollError}
-			<LoadFailure text={pollError} onRetry={poller.poll} />
+		{#if pollError}<LoadFailure text={pollError} onRetry={poller.poll} />{/if}
+		{#if failure}<Notice tone="danger" text={failure} />{/if}
+		{#if refusal}<Notice tone="danger" text={refusal} />{/if}
+		{#if opened === 'film'}<FilmPanel {api} run={data} onClose={() => (opened = '')} />{/if}
+		{#if opened === 'steps'}<ExtendPanel {api} run={data} onQueued={onRun} />{/if}
+		{#if data.load_test}
+			<div class="rounded-lg border border-line bg-surface-1 p-3"><TestPreview {api} run={data} /></div>
 		{/if}
-
 		{#if rows.length}
-			<div class="lt-sticky flex flex-col gap-2 rounded-lg border border-line-strong bg-surface-1 p-3">
-				<div class="flex flex-wrap items-start gap-3">
-					<div class="flex min-w-0 flex-1 flex-col gap-2">
-						<h2 class="truncate text-sm font-medium text-fg">{exportTitle(data, picked)}</h2>
-						{#if actions.export}
-							<div class="flex flex-wrap items-end gap-3">
-								<label class="{LABEL} lt-name">
-									Name
-									<input class={FIELD} bind:value={name} autocomplete="off" spellcheck="false" />
-								</label>
-								<span class="lt-button"><ActionButton variant="primary" disabled={busy || scoring || !exportReady(data, picked, name)} onclick={exportChoice}>{EXPORT}</ActionButton></span>
-								<span class="lt-button"><ActionButton disabled={busy || scoring || !trial.ready} onclick={tryLoRA}>{trial.label}</ActionButton></span>
-							</div>
-						{/if}
-					</div>
-					<div class="lt-test">
-						<TestPreview {api} run={data} />
-					</div>
-				</div>
-				{#if actions.export || actions.purge}
-					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-						<span class="mr-auto {hint.error ? FIELD_ERROR : 'text-xs text-fg-subtle'}">{actions.export ? hint.text : ''}</span>
-						{#if actions.export && mergeShown(data, ticked)}
-							<span class="text-xs text-fg-muted">Average the ticked steps with equal weights. The merge appears in the list without samples: draw them to see and score it.</span>
-							<ActionButton disabled={busy || !mergeReady(data, ticked)} onclick={merge}>{mergeLabel(data, ticked)}</ActionButton>
-						{/if}
-						{#if actions.purge}
-							<PurgePanel {api} run={data} compact />
-						{/if}
-					</div>
-				{/if}
-				{#if refusal}
-					<Notice tone="danger" text={refusal} />
-				{/if}
-			</div>
-			<div class="rounded-lg border border-line bg-surface-1 p-3">
+			<div class="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-lg border border-line bg-surface-1 p-3">
 				<ScoreBars {data} {picked} onpick={(id) => (chosen = id)} />
+				<p class="min-w-60 flex-1 text-xs text-fg-muted">
+					{#if scoring}Scoring the checkpoints… {/if}{scoreMeaning(data)} The light band is its margin of error: two rows whose bands overlap cannot be told
+					apart. Refine the score to narrow it. {peopleNote(data)} {sampleProfileNote(data.config?.samples)}
+				</p>
 			</div>
 		{/if}
-
-		<section class="flex flex-col gap-3">
-			<div class="flex flex-wrap items-center gap-2">
-				{#if rows.length}
-					<p class="mr-auto text-xs text-fg-muted">Every checkpoint with all its images. Click a row to pick it for Export and Test. Drawing uses the graphics card, one at a time. {sampleProfileNote(data?.config?.samples)}</p>
-				{/if}
-				{#if scoring}<span class="text-xs text-fg-muted">Scoring the checkpoints…</span>{/if}
+		{#if note}<Notice tone="warning" text={note} />{/if}
+		{#if actions.export && mergeShown(data, ticked)}
+			<div class="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
+				<span class="mr-auto text-sm text-fg-muted">Average the ticked steps with equal weights. The merge appears in the list without samples: draw them to see and score it.</span>
+				<ActionButton disabled={busy || !mergeReady(data, ticked)} onclick={merge}>{mergeLabel(data, ticked)}</ActionButton>
 			</div>
-			{#if note}
-				<Notice tone="warning" text={note} />
-			{/if}
-			{#if rows.length}
-				<ol class="flex flex-col gap-2">
-					{#each rows as row (row.id)}
-						<li
-							{@attach pickOn(row.id)}
-							class="flex cursor-pointer flex-col gap-3 rounded-lg border p-3 sm:flex-row {picked === row.id ? 'border-fg bg-surface-2' : 'border-line bg-surface-1 hover:border-line-hover'}"
-						>
-							<div class="lt-row-head flex min-w-0 flex-col gap-2">
-								<button type="button" class="flex flex-col gap-1 text-left" aria-pressed={picked === row.id}>
-									<span class="font-medium text-fg">{row.label}</span>
-									<span class="flex flex-wrap gap-x-1.5 text-xs">
-										{#each row.detail as badge, index (index)}
-											{#if index}<span class="text-fg-subtle" aria-hidden="true">·</span>{/if}
-											<span class={TONES[badge.tone]}>{badge.text}</span>
-										{/each}
-									</span>
-									<span class="flex items-center gap-2">
-										<span class="relative h-1.5 w-24 rounded bg-surface-3" aria-hidden="true">
-											{#if row.bar}
-												<span class="absolute inset-y-0 left-0 rounded {row.best ? 'bg-success' : 'bg-fg-subtle'}" style="width: {row.bar.fill}%"></span>
-												{#if row.bar.band}
-													<span class="absolute -top-1 h-3.5 rounded-sm bg-fg/20" style="left: {row.bar.band.left}%; width: {row.bar.band.width}%"></span>
-												{/if}
-											{/if}
-										</span>
-										<span class="font-mono text-sm {row.score ? (row.best ? 'text-success' : 'text-fg') : 'text-fg-subtle'}">{row.score || NO_SCORE}</span>
-										<span class="font-mono text-xs text-fg-muted">{row.margin}</span>
-									</span>
-								</button>
-								{#if row.draw || row.refine || (actions.export && row.mergeable)}
-									<span class="flex flex-wrap items-center gap-2">
-										{#if row.draw}
-											<ActionButton disabled={busy || scoring || !row.ready} onclick={() => render(drawSamples, row.id)}>Draw samples</ActionButton>
-										{/if}
-										{#if row.refine}
-											<button type="button" class={SMALL_BUTTON} disabled={busy || scoring || !row.ready} onclick={() => render(refineScore, row.id)}>Refine +8</button>
-										{/if}
-										{#if actions.export && row.mergeable}
-											<label class="flex cursor-pointer items-center gap-1.5 text-xs text-fg-muted">
-												<input type="checkbox" value={row.id} bind:group={ticked} />
-												merge
-											</label>
-										{/if}
-									</span>
-								{/if}
-								{#if row.render.live}
-									<div class="flex flex-col gap-1.5">
-										<span class="text-sm text-fg">{row.render.text}</span>
-										{#if row.render.progress !== null}
-											<span
-												class="h-1.5 overflow-hidden rounded bg-surface-3"
-												role="progressbar"
-												aria-label={row.render.text}
-												aria-valuemin="0"
-												aria-valuemax="100"
-												aria-valuenow={row.render.progress}
-											>
-												<span class="block h-full bg-fg" style="width: {row.render.progress}%"></span>
-											</span>
-										{/if}
-										<span class="text-xs text-fg-muted">A generation started on the graphics card stops the drawing.</span>
-									</div>
-								{:else if row.render.failed}
-									<p class="text-sm text-danger">{row.render.text}</p>
-								{/if}
-							</div>
-							<div class="flex min-w-0 flex-1 flex-col">
-								{#if row.samples.length}
-									<ul class="lt-samples flex flex-wrap gap-1.5">
-										{#each row.samples as cell, index (index)}
-											<SampleImage name={cell.name} {samples} caption={cell.caption} />
-										{/each}
-									</ul>
-								{:else}
-									<p class="rounded-md border border-dashed border-line-strong p-4 text-sm text-fg-muted">{row.empty}</p>
-								{/if}
-							</div>
-						</li>
-					{/each}
-				</ol>
-				<p class="text-xs text-fg-muted">
-					Score = likeness of the samples to the faces of the dataset. The light band is its margin of error: two rows whose bands overlap cannot be told apart. Refine the
-					score to narrow it.
-				</p>
-			{:else}
-				<p class="text-sm text-fg-muted">This run saved no checkpoint, so there is nothing to export.</p>
-			{/if}
-		</section>
-
+		{/if}
+		{#if rows.length}
+			<ol class="flex flex-col gap-2">
+				{#each rows as row (row.id)}
+					<CheckpointRow
+						{row}
+						picked={picked === row.id}
+						ticked={ticked.includes(row.id)}
+						mergeable={actions.export && row.mergeable}
+						{locked}
+						{samples}
+						onPick={() => (chosen = row.id)}
+						onTick={() => (ticked = toggleTicked(rows, ticked, row.id))}
+						onDraw={() => render(drawSamples, row.id)}
+						onRefine={() => render(refineScore, row.id)}
+					/>
+				{/each}
+			</ol>
+		{:else}
+			<p class="text-sm text-fg-muted">This run saved no checkpoint, so there is nothing to export.</p>
+		{/if}
 		{#if actions.exported}
-			<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4">
-				<h2 class="text-md font-semibold text-fg">Exported</h2>
+			<Panel title="Exported" gap="gap-2">
 				{#each exportNotes(data) as line (line)}
 					<p class="text-sm text-fg">{line}</p>
 				{/each}
-			</section>
+			</Panel>
 		{/if}
-
 		<SlowImages {api} {runId} step={data.step} {onOpenDataset} />
-
 	{/if}
-</section>
+</Stage>
+<Bar images={samples} source={row?.samples[0]?.name ?? (data && coverSample(data))} over={model?.family ?? 'Result'} title={data ? exportTitle(data, picked) : 'Loading…'} text={actions?.export ? hint.text : ''} tone={hint.error ? 'danger' : 'muted'}>
+	{#snippet center()}
+		{#if actions?.export && rows.length}
+			<input class="{FIELD} max-w-56" aria-label="Name of the file" placeholder="Name of the file" bind:value={name} autocomplete="off" spellcheck="false" />
+			<ActionButton disabled={locked || !trial.ready} onclick={() => tryLoRA(trial.exportFirst)}>{trial.label}</ActionButton>
+			<ActionButton variant="primary" disabled={locked || !exportReady(data, picked, name)} onclick={exportChoice}>{EXPORT}</ActionButton>
+		{/if}
+	{/snippet}
+	{#snippet side()}
+		{#if row}<BarFact label="Likeness" value={[row.score || NO_SCORE, row.margin].filter(Boolean).join(' ')} />{/if}
+		{#if actions?.purge}<PurgePanel {api} run={data} compact />{/if}
+	{/snippet}
+</Bar>

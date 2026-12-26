@@ -4,10 +4,11 @@ import os
 import re
 import stat
 import threading
-from types import SimpleNamespace
 
-from . import PLUGIN_VERSION, dataset_items, merge, monitor, run_config, runs
-from .errors import Conflict, Invalid, NotFound
+from . import LOGGER, PLUGIN_VERSION, checkpoints, dataset_items, dataset_versions, paths, run_config, runs
+from .engine_modules import config, families
+from .engine_modules import export as lora_export
+from .errors import Conflict, Invalid
 
 LORA_TYPE = "lora"
 SUFFIX = ".safetensors"
@@ -26,14 +27,6 @@ NOT_SELECTING = ("run_not_selecting", "Only a run that finished training and is 
 NOT_INDEXED = ("model_not_indexed", "The server could not add the exported file to its models. Nothing was exported.")
 
 
-def _engine():
-    if __name__.count(".") >= 2:
-        from ..engine import checkpoint, config, export, families
-    else:
-        from engine import checkpoint, config, export, families
-    return SimpleNamespace(checkpoint=checkpoint, config=config, export=export, families=families)
-
-
 def clean_name(name):
     cleaned = UNSAFE.sub(SEPARATOR, name.strip()).strip(SEPARATOR)
     if not 1 <= len(cleaned) <= NAME_LIMIT:
@@ -41,35 +34,24 @@ def clean_name(name):
     return cleaned
 
 
-def _checkpoint(run_id, checkpoint_id):
-    row = next((row for row in runs.checkpoints_of(run_id) if row["id"] == checkpoint_id), None)
-    if row is None:
-        raise NotFound("checkpoint_not_found", "This checkpoint does not belong to this run.")
-    source = monitor.folder(run_id) / row["path"] / _engine().checkpoint.LORA_FILE
-    if not source.is_file():
-        raise Conflict("checkpoint_file_missing", "The file of this checkpoint is no longer there.")
-    return row, source
-
-
 def _config(run_id):
-    config = _engine().config
     try:
-        return config.load_config(monitor.folder(run_id) / run_config.CONFIG_FILE)
+        return config.load_config(paths.run_folder(run_id) / run_config.CONFIG_FILE)
     except config.EngineError:
         raise Conflict("run_config_unreadable", "The settings this run was trained with can no longer be read.") from None
 
 
 def _metadata(run, row):
-    adapter = _engine().families.get(run["config"]["family"])
+    adapter = families.get(run["config"]["family"])
     config_json = dataset_items.canonical_json(run["config"]).encode("utf-8")
     return {
         **adapter.export_metadata(_config(run["id"])),
         "dataset.version_id": run["dataset_version_id"],
-        "dataset.fingerprint": run_config.version_of(run["dataset_version_id"])["fingerprint"],
+        "dataset.fingerprint": dataset_versions.existing(run["dataset_version_id"])["fingerprint"],
         "lora_trainer.version": PLUGIN_VERSION,
         "lora_trainer.config_sha256": hashlib.sha256(config_json).hexdigest(),
         "lora_trainer.step": str(row["step"]),
-        **({MERGED_KEY: ",".join(map(str, merge.steps_of(run["id"], row)))} if merge.is_merged(row) else {}),
+        **({MERGED_KEY: ",".join(map(str, checkpoints.merged_steps(run["id"], row)))} if checkpoints.is_merged(row) else {}),
     }
 
 
@@ -91,9 +73,9 @@ def _target(folder, name, family):
 
 def _read(source):
     try:
-        return _engine().export.read_lora(source)[0]
+        return lora_export.read_lora(source)[0]
     except Exception:
-        monitor.LOGGER.exception("The checkpoint file %s could not be read", source.parent.name)
+        LOGGER.exception("The checkpoint file %s could not be read", source.parent.name)
         raise Conflict("checkpoint_unreadable", "The file of this checkpoint cannot be read.") from None
 
 
@@ -109,7 +91,7 @@ def _folder():
 
 
 def _save(state, target, metadata):
-    _engine().export.save_lora(target, state, metadata)
+    lora_export.save_lora(target, state, metadata)
     if os.name == POSIX:
         os.chmod(target, stat.S_IMODE(target.parent.stat().st_mode) & ~EXECUTE_BITS)
 
@@ -120,7 +102,7 @@ def _index(target, owner_user_id, trigger):
     try:
         outcome = models.index_model_file(target, user_id=owner_user_id)
     except Exception:
-        monitor.LOGGER.exception("The exported file %s could not be indexed", target.name)
+        LOGGER.exception("The exported file %s could not be indexed", target.name)
         raise Conflict(*NOT_INDEXED) from None
     model_id = outcome.get("model_id") or (outcome.get("duplicate_of") or {}).get("id")
     if not model_id:
@@ -128,7 +110,7 @@ def _index(target, owner_user_id, trigger):
     try:
         models.update_model_metadata(model_id, {models.WellKnownModelMetadataField.TRIGGERS: [trigger]})
     except Exception:
-        monitor.LOGGER.exception("The trigger word of the exported file %s could not be stored", target.name)
+        LOGGER.exception("The trigger word of the exported file %s could not be stored", target.name)
     return model_id
 
 
@@ -155,8 +137,10 @@ def export(user, run_id, checkpoint_id, name):
     run = runs.get(user, run_id)
     previous = _claim(run_id)
     try:
-        row, source = _checkpoint(run_id, checkpoint_id)
-        done, file_name = _publish(run, row, _read(source), name, _metadata(run, row))
+        row = checkpoints.find(run_id, checkpoint_id)
+        checkpoints.check_file(run_id, row)
+        state = _read(checkpoints.lora_file(run_id, row))
+        done, file_name = _publish(run, row, state, name, _metadata(run, row))
     except BaseException:
         runs.transition(run_id, previous)
         raise

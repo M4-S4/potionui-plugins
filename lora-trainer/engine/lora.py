@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from .config import AUTO_FACTOR, LORA_COMPUTES, LORA_KINDS
+from .config import AUTO_FACTOR, COMPUTE_FLOAT32, COMPUTE_MODEL, LORA_KINDS
 from .errors import EngineError
 
 LORA_DTYPE = torch.float32
@@ -22,10 +22,20 @@ W2_A_SUFFIX = "lokr_w2_a"
 W2_B_SUFFIX = "lokr_w2_b"
 WEIGHTS_ERROR = "weights"
 KIND_LORA, KIND_LOKR = LORA_KINDS
-COMPUTE_FLOAT32, COMPUTE_MODEL = LORA_COMPUTES
 
 
-class LoraPair(nn.Module):
+class _DownUp:
+    def tensors(self):
+        return {DOWN_SUFFIX: self.down.weight, UP_SUFFIX: self.up.weight}
+
+    def product_norm(self):
+        return _squared_product_norm(self.up.weight, self.down.weight)
+
+    def movable(self):
+        return (self.down, self.up)
+
+
+class LoraPair(_DownUp, nn.Module):
     def __init__(self, in_features, out_features, rank):
         super().__init__()
         self.down = nn.Linear(in_features, rank, bias=False, dtype=LORA_DTYPE)
@@ -35,15 +45,6 @@ class LoraPair(nn.Module):
 
     def forward(self, x):
         return self.up(self.down(x))
-
-    def tensors(self):
-        return {DOWN_SUFFIX: self.down.weight, UP_SUFFIX: self.up.weight}
-
-    def product_norm(self):
-        return _squared_product_norm(self.up.weight, self.down.weight)
-
-    def movable(self):
-        return (self.down, self.up)
 
 
 def factorization(dimension, factor=AUTO_FACTOR):
@@ -136,7 +137,7 @@ class _LoraWrapper(nn.Module):
         return sum(pair.product_norm() for pair in self.pairs()) * self.scale**2
 
 
-class LoraLinear(_LoraWrapper):
+class LoraLinear(_DownUp, _LoraWrapper):
     def __init__(self, base, in_features, out_features, rank, alpha):
         super().__init__(base, rank, alpha)
         pair = LoraPair(in_features, out_features, rank)
@@ -145,15 +146,6 @@ class LoraLinear(_LoraWrapper):
 
     def pairs(self):
         return [self]
-
-    def tensors(self):
-        return {DOWN_SUFFIX: self.down.weight, UP_SUFFIX: self.up.weight}
-
-    def product_norm(self):
-        return _squared_product_norm(self.up.weight, self.down.weight)
-
-    def movable(self):
-        return (self.down, self.up)
 
     def delta(self, x):
         return self.up(self.masked(self.down(x)))

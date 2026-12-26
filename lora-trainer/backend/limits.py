@@ -1,10 +1,8 @@
-import logging
 from datetime import UTC, datetime
 
-from . import datasets, disk, paths, runs
+from . import LOGGER, datasets, disk, paths, runs
 from .preflight import BLOCKING, GIGABYTE, Finding
 
-LOGGER = logging.getLogger("plugins.lora-trainer")
 DISK = "lora-trainer.disk"
 HOURS = "lora-trainer.training_hours"
 SECONDS_PER_HOUR = 3600

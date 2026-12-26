@@ -73,25 +73,25 @@ def free_on_card(monkeypatch, mebibytes):
 
 
 def test_the_text_encoder_goes_to_the_processor_only_when_the_memory_preset_asks_for_it(engine, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    hardware = importlib.import_module("engine.hardware")
     asked = free_on_card(monkeypatch, 12000)
-    assert loop.text_encoder_device(preset(True), GRAPHICS_CARD) == PROCESSOR
-    assert loop.text_encoder_device(preset(False), GRAPHICS_CARD) == GRAPHICS_CARD
-    assert loop.text_encoder_device(preset(False), PROCESSOR) == PROCESSOR
+    assert hardware.text_encoder_device(preset(True), GRAPHICS_CARD) == PROCESSOR
+    assert hardware.text_encoder_device(preset(False), GRAPHICS_CARD) == GRAPHICS_CARD
+    assert hardware.text_encoder_device(preset(False), PROCESSOR) == PROCESSOR
     assert asked == []
 
 
 def test_the_text_encoder_goes_to_the_card_when_the_preset_names_a_free_memory_the_card_has_and_to_the_processor_otherwise(engine, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    hardware = importlib.import_module("engine.hardware")
     asked = free_on_card(monkeypatch, 9500)
-    assert loop.text_encoder_device(preset(True, 9500), GRAPHICS_CARD) == GRAPHICS_CARD
-    assert loop.text_encoder_device(preset(True, 9501), GRAPHICS_CARD) == PROCESSOR
-    assert loop.text_encoder_device(preset(True, 1), PROCESSOR) == PROCESSOR
+    assert hardware.text_encoder_device(preset(True, 9500), GRAPHICS_CARD) == GRAPHICS_CARD
+    assert hardware.text_encoder_device(preset(True, 9501), GRAPHICS_CARD) == PROCESSOR
+    assert hardware.text_encoder_device(preset(True, 1), PROCESSOR) == PROCESSOR
     assert asked == [GRAPHICS_CARD, GRAPHICS_CARD]
 
 
 def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_and_the_rest_on_the_run_device(make_run, caption_encoder, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    hardware = importlib.import_module("engine.hardware")
     io = importlib.import_module("engine.families.moss_image_io")
     asked, placed, move = [], [], io.move
 
@@ -103,7 +103,7 @@ def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_a
         placed.append((component is caption_encoder, torch.device(device)))
         return move(component, PROCESSOR)
 
-    monkeypatch.setattr(loop, "text_encoder_device", choose)
+    monkeypatch.setattr(hardware, "text_encoder_device", choose)
     monkeypatch.setattr(io, "move", spy)
     run_dir = make_run(training__max_steps=1, memory_preset__text_encoder_on_cpu=True)
     assert run(run_dir) == 0
@@ -114,13 +114,13 @@ def test_the_text_caching_phase_places_the_encoder_on_the_device_chosen_for_it_a
 
 
 def test_the_text_encoder_placed_on_the_card_is_let_go_and_the_card_cache_emptied_before_the_denoiser_loads(make_run, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    hardware = importlib.import_module("engine.hardware")
     io = importlib.import_module("engine.families.moss_image_io")
     order = []
-    released, move = loop.release, io.move
+    released, move = hardware.release, io.move
     monkeypatch.setattr(io, "move", lambda component, device: move(component, PROCESSOR))
-    monkeypatch.setattr(loop, "text_encoder_device", lambda config, device: GRAPHICS_CARD)
-    monkeypatch.setattr(loop, "release", lambda device: (order.append("release"), released(device))[1])
+    monkeypatch.setattr(hardware, "text_encoder_device", lambda config, device: GRAPHICS_CARD)
+    monkeypatch.setattr(hardware, "release", lambda device: (order.append("release"), released(device))[1])
     for name in ("load_text_encoder", "encode_captions", "load_vae", "load_denoiser"):
         on_call(monkeypatch, name, lambda count, name=name: order.append(name))
     run_dir = make_run(training__max_steps=1)
@@ -131,27 +131,28 @@ def test_the_text_encoder_placed_on_the_card_is_let_go_and_the_card_cache_emptie
 
 
 def test_the_memory_peaks_are_the_allocated_and_reserved_ones_of_the_graphics_card_and_absent_on_the_processor(engine, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    hardware = importlib.import_module("engine.hardware")
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda: 2 * MEBIBYTE)
     monkeypatch.setattr(torch.cuda, "max_memory_reserved", lambda: 3 * MEBIBYTE)
-    assert loop.memory_peaks(GRAPHICS_CARD) == (2.0, 3.0)
-    assert loop.memory_peaks(PROCESSOR) == (None, None)
+    assert hardware.memory_peaks(GRAPHICS_CARD) == (2.0, 3.0)
+    assert hardware.memory_peaks(PROCESSOR) == (None, None)
 
 
 def test_a_progress_event_carries_the_allocated_peak_and_the_reserved_peak_under_their_own_names(make_run, monkeypatch):
-    loop = importlib.import_module("engine.loop")
-    monkeypatch.setattr(loop, "memory_peaks", lambda device: (2.0, 3.0))
+    hardware = importlib.import_module("engine.hardware")
+    monkeypatch.setattr(hardware, "memory_peaks", lambda device: (2.0, 3.0))
     run_dir = make_run(training__max_steps=1)
     assert run(run_dir) == 0
     assert [(event["vram_peak_mb"], event["vram_reserved_mb"]) for event in of_type(events(run_dir), "progress")] == [(2.0, 3.0)]
 
 
 def test_a_sampling_phase_frees_the_cache_before_denoising_and_brings_the_autoencoder_in_only_to_decode(make_run, monkeypatch):
-    loop = importlib.import_module("engine.loop")
+    hardware = importlib.import_module("engine.hardware")
+    journal = importlib.import_module("engine.journal")
     io = importlib.import_module("engine.families.moss_image_io")
     adapter = importlib.import_module("engine.families").get("moss_image")
     trace, decoders = [], set()
-    enter, empty_cache, move, decode, sample = loop.Run.enter, loop.empty_cache, io.move, io.decode, type(adapter).sample
+    enter, empty_cache, move, decode, sample = journal.Journal.enter, hardware.empty_cache, io.move, io.decode, type(adapter).sample
 
     def entering(self, phase):
         trace.append(("phase", phase))
@@ -174,8 +175,8 @@ def test_a_sampling_phase_frees_the_cache_before_denoising_and_brings_the_autoen
         trace.append(("sample", None))
         return sample(self, *arguments)
 
-    monkeypatch.setattr(loop.Run, "enter", entering)
-    monkeypatch.setattr(loop, "empty_cache", emptying)
+    monkeypatch.setattr(journal.Journal, "enter", entering)
+    monkeypatch.setattr(hardware, "empty_cache", emptying)
     monkeypatch.setattr(io, "move", moving)
     monkeypatch.setattr(io, "decode", decoding)
     monkeypatch.setattr(type(adapter), "sample", sampling)

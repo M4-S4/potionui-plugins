@@ -3,7 +3,7 @@ import math
 import pytest
 from backend import identity, merge, runs
 from engine.checkpoint import CHECKPOINTS_DIR, merged_name
-from engine.loop import PNG_SUFFIX, SAMPLES_DIR
+from engine.run_files import PNG_SUFFIX, SAMPLES_DIR
 
 from .result_support import FakeFaces, faces, finished, sample_name, sample_path  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
@@ -42,7 +42,7 @@ def test_each_checkpoint_scores_the_mean_similarity_of_the_largest_face_of_its_s
 
 
 def test_the_samples_of_a_checkpoint_are_its_files_with_their_prompt_index_and_seed_in_label_order(finished, faces):
-    from engine import loop
+    from engine import run_files
 
     world = finished()
     (world.folder / sample_path(1000, 0)).write_bytes(b"other step")
@@ -56,12 +56,12 @@ def test_the_samples_of_a_checkpoint_are_its_files_with_their_prompt_index_and_s
 
     assert stored_samples(world) == {
         step: [
-            {"path": sample_path(step, label), "prompt_index": label % world.prompts, "seed": loop.sample_seed(seeds, label), "score": None}
+            {"path": sample_path(step, label), "prompt_index": label % world.prompts, "seed": run_files.sample_seed(seeds, label), "score": None}
             for label in labels[step]
         ]
         for step in (100, 200)
     }
-    assert loop.sample_seed(seeds, world.prompts + 1) not in seeds
+    assert run_files.sample_seed(seeds, world.prompts + 1) not in seeds
 
 
 def test_a_checkpoint_without_sample_files_has_no_samples_and_no_score(finished, faces):

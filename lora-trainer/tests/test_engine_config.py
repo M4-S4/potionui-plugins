@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from engine import CONFIG_SCHEMA
-from engine.config import RunConfig, SpeedLora, load_config
+from engine.config import RunConfig, LoraFile, load_config
 from engine.errors import EngineError
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -120,9 +120,10 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.lora.anchor_weight == 0.0
     assert config.lora.rank_by_sigma is None
     assert (config.lora.kind, config.lora.factor) == ("lora", -1)
-    assert config.training.loss_mask == 1.0
+    assert (config.training.loss_mask, config.training.face_loss) == (1.0, 1.0)
     assert config.buckets.extra_areas == ()
     assert config.training.preservation == 0.0
+    assert config.training.training_lora is None
     assert config.training.preservation_every == 1
     assert config.training.preservation_area is None
     assert config.lora.compute == "float32"
@@ -134,18 +135,20 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
-        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("training.face_loss", 0.2), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
         ("training.preservation_area", 262144), ("lora.kind", "lokr"), ("lora.factor", 16),
+        ("training.training_lora", {"model_id": "m8", "sha256": "b" * 64, "strength": 1.0, "path": "/models/adapter.safetensors"}),
     )
+    assert config.training.training_lora == LoraFile(model_id="m8", sha256="b" * 64, strength=1.0, path="/models/adapter.safetensors")
     assert config.training.preservation_area == 262144
     assert (config.lora.kind, config.lora.factor) == ("lokr", 16)
     assert config.training.preservation == 1.0
     assert config.training.preservation_every == 6
     assert config.buckets.extra_areas == (589824,)
-    assert config.training.loss_mask == 0.0
+    assert (config.training.loss_mask, config.training.face_loss) == (0.0, 0.2)
     assert config.lora.rank_by_sigma == 4
     assert config.lora.anchor_weight == 2.0
-    assert config.samples.speed_lora == SpeedLora(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
+    assert config.samples.speed_lora == LoraFile(model_id="m9", sha256="a" * 64, strength=0.5, path="/models/turbo.safetensors")
     assert (config.samples.profile, config.samples.at_start, config.samples.side) == ("fast", False, 768)
     assert config.cache_dir == "/data/cache"
     assert config.memory_preset.decode_on_cpu is True
@@ -211,6 +214,7 @@ REFUSALS = [
     pytest.param((("samples.side", 0),), "samples.side", id="zero_side"),
     pytest.param((("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0}),), "samples.speed_lora.strength", id="zero_speed_strength"),
     pytest.param((("samples.speed_lora", {"model_id": "m9", "sha256": "short", "strength": 1.0}),), "samples.speed_lora.sha256", id="bad_speed_sha"),
+    pytest.param((("training.training_lora", {"model_id": "m8", "sha256": "b" * 64, "strength": 0}),), "training.training_lora.strength", id="zero_training_strength"),
     pytest.param((("samples.side", "768"),), "samples.side", id="string_side"),
     pytest.param((("memory_preset.text_encoder_gpu_min_free_mib", 0),), "memory_preset.text_encoder_gpu_min_free_mib", id="zero_free_mib"),
     pytest.param((("memory_preset.text_encoder_gpu_min_free_mib", 9.5),), "memory_preset.text_encoder_gpu_min_free_mib", id="real_free_mib"),
@@ -253,6 +257,7 @@ REFUSALS = [
     pytest.param((("lora.anchor_weight", True),), "lora.anchor_weight", id="bool_anchor_weight"),
     pytest.param((("lora.rank_by_sigma", 0),), "lora.rank_by_sigma", id="zero_rank_floor"),
     pytest.param((("training.loss_mask", 1.5),), "training.loss_mask", id="loss_mask_above_one"),
+    pytest.param((("training.face_loss", 1.5),), "training.face_loss", id="face_loss_above_one"),
     pytest.param((("buckets.extra_areas", [0]),), "buckets.extra_areas", id="zero_extra_area"),
     pytest.param((("training.preservation", -1),), "training.preservation", id="negative_preservation"),
     pytest.param((("training.preservation_every", 0),), "training.preservation_every", id="zero_preservation_interval"),

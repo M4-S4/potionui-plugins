@@ -49,11 +49,13 @@ def test_an_admin_may_use_a_model_assigned_to_nobody(catalogue):
     None,
     "denoiser-model",
     {"denoiser": "a", "text_encoder": "b"},
+    {"vae": "a"},
+    {"denoiser": ""},
     {**CHOSEN, "lora": "d"},
     {**CHOSEN, "vae": ""},
     {**CHOSEN, "vae": 3},
 ])
-def test_the_models_must_name_exactly_the_three_roles_with_non_empty_ids(stocked, models):
+def test_the_models_must_name_the_three_roles_or_the_denoiser_alone_with_non_empty_ids(stocked, models):
     assert refused(Invalid, models=models).code == "invalid_models"
 
 
@@ -116,6 +118,28 @@ def test_a_model_of_another_type_than_its_role_is_refused(stocked):
     assert error.items == ("vae",)
 
 
+def test_a_checkpoint_chosen_alone_fills_the_three_roles(stocked):
+    catalogue, _ = stocked
+    path = catalogue.add("whole", "checkpoint", "e" * 64, visible_to=(OWNER,))
+
+    found = resolve(models={"denoiser": "whole"})
+
+    assert found == {role: {"model_id": "whole", "sha256": "e" * 64, "path": path} for role in TYPES}
+
+
+@pytest.mark.parametrize("models, message", [
+    ({**CHOSEN, "denoiser": "whole"}, "This base model file already holds its text encoder and its VAE. Choose it alone."),
+    ({"denoiser": CHOSEN["denoiser"]}, "This base model file needs a text encoder and a VAE. Choose one of each."),
+    ({"denoiser": CHOSEN["vae"]}, "The model chosen as diffusion model is not a diffusion model."),
+])
+def test_a_base_model_chosen_with_too_many_or_too_few_files_says_what_to_choose(stocked, models, message):
+    stocked[0].add("whole", "checkpoint", visible_to=(OWNER,))
+
+    error = refused(Invalid, models=models)
+
+    assert (error.code, error.message, error.items) == ("wrong_model_type", message, ("denoiser",))
+
+
 def test_a_model_whose_hash_is_not_known_yet_is_a_conflict_to_retry(stocked):
     catalogue, _ = stocked
     catalogue.add("fresh", "diffusion_model", sha256=None, visible_to=(OWNER,))
@@ -166,24 +190,25 @@ def denoisers(catalogue, asked, user_id=OWNER):
     return weights.denoisers(make_user(user_id, admin=user_id == ADMIN), asked)
 
 
-def test_the_denoisers_are_the_asked_diffusion_models_the_user_may_use_with_their_files(catalogue):
+def test_the_denoisers_are_the_asked_base_models_the_user_may_use_with_their_files_and_whether_one_file_holds_all(catalogue):
     first = catalogue.add("first", "diffusion_model", visible_to=(OWNER,))
     second = catalogue.add("second", "diffusion_model", visible_to=(OWNER,))
+    whole = catalogue.add("whole", "checkpoint", visible_to=(OWNER,))
     catalogue.add("unasked", "diffusion_model", visible_to=(OWNER,))
     catalogue.add("encoder", "text_encoder", visible_to=(OWNER,))
     catalogue.add("hidden", "diffusion_model", visible_to=(OTHER,))
     catalogue.add("offline", "diffusion_model", present=False, visible_to=(OWNER,))
     catalogue.add("vanished", "diffusion_model", visible_to=(OWNER,)).unlink()
 
-    asked = ["second", "no-such-model", "encoder", "hidden", "offline", "vanished", "first"]
+    asked = ["second", "no-such-model", "encoder", "hidden", "offline", "vanished", "first", "whole"]
 
-    assert denoisers(catalogue, asked) == [("second", second), ("first", first)]
+    assert denoisers(catalogue, asked) == [("second", second, False), ("first", first, False), ("whole", whole, True)]
 
 
 def test_an_admin_is_offered_a_denoiser_assigned_to_nobody(catalogue):
     path = catalogue.add("loose", "diffusion_model")
 
-    assert denoisers(catalogue, ["loose"], ADMIN) == [("loose", path)]
+    assert denoisers(catalogue, ["loose"], ADMIN) == [("loose", path, False)]
     assert denoisers(catalogue, ["loose"]) == []
 
 

@@ -1,4 +1,5 @@
 import torch
+import yaml
 
 from test_lora_trainer_moss_io import caption_encoder, vae_file  # noqa: F401
 from test_lora_trainer_support import engine  # noqa: F401
@@ -34,6 +35,25 @@ def test_a_run_stopped_at_step_ten_and_resumed_ends_with_the_lora_of_an_uninterr
     assert [event["step"] for event in of_type(resumed, "sample")] == [TOTAL, TOTAL]
     expected, found = lora_weights(whole, TOTAL), lora_weights(cut, TOTAL)
     assert found.keys() == expected.keys()
+    assert all(torch.equal(found[name], expected[name]) for name in expected)
+
+
+def test_a_finished_run_given_more_steps_ends_with_the_lora_of_a_run_of_that_length(make_run):
+    settings = {**SETTINGS, "optimizer__scheduler": "constant", "samples__every_steps": 0, "checkpoints__keep_optimizer": False}
+    whole = make_run("whole", **settings)
+    assert run(whole) == 0
+    grown = make_run("grown", **{**settings, "training__max_steps": CUT})
+    assert run(grown) == 0
+    assert (finished(grown)["status"], finished(grown)["step"]) == ("done", CUT)
+
+    config = grown / "config.yaml"
+    content = yaml.safe_load(config.read_text(encoding="utf-8"))
+    content["training"]["max_steps"] = TOTAL
+    config.write_text(yaml.safe_dump(content), encoding="utf-8")
+    assert run(grown) == 0
+
+    assert (finished(grown)["status"], finished(grown)["step"]) == ("done", TOTAL)
+    expected, found = lora_weights(whole, TOTAL), lora_weights(grown, TOTAL)
     assert all(torch.equal(found[name], expected[name]) for name in expected)
 
 

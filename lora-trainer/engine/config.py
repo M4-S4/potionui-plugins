@@ -22,7 +22,7 @@ DEFAULT_TARGETS = "default"
 LORA_KINDS = ("lora", "lokr")
 CAPTION_STYLES = ("prose", "tags", "json")
 AUTO_FACTOR = -1
-LORA_COMPUTES = ("float32", "model")
+COMPUTE_FLOAT32, COMPUTE_MODEL = LORA_COMPUTES = ("float32", "model")
 OPTIMIZER_NAMES = (ADAMW, "adafactor")
 SCHEDULERS = (CONSTANT, "constant_with_warmup", "cosine")
 CHECKPOINTING_MODES = (ALL_BLOCKS, "none")
@@ -73,6 +73,14 @@ class Buckets:
 
 
 @dataclass(frozen=True)
+class Init:
+    run_id: str
+    step: int
+    sha256: str
+    path: str | None = None
+
+
+@dataclass(frozen=True)
 class Lora:
     rank: int
     alpha: float
@@ -82,6 +90,7 @@ class Lora:
     kind: str = LORA_KINDS[0]
     factor: int = AUTO_FACTOR
     compute: str = LORA_COMPUTES[0]
+    init: Init | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +115,14 @@ class OptimizerConfig:
 
 
 @dataclass(frozen=True)
+class LoraFile:
+    model_id: str
+    sha256: str
+    strength: float
+    path: str | None = None
+
+
+@dataclass(frozen=True)
 class Training:
     batch_size: int
     grad_accumulation: int
@@ -113,9 +130,11 @@ class Training:
     max_hours: float
     precision: str
     loss_mask: float = 1.0
+    face_loss: float = 1.0
     preservation: float = 0.0
     preservation_every: int = 1
     preservation_area: int | None = None
+    training_lora: LoraFile | None = None
 
 
 @dataclass(frozen=True)
@@ -140,14 +159,6 @@ class Checkpoints:
 
 
 @dataclass(frozen=True)
-class SpeedLora:
-    model_id: str
-    sha256: str
-    strength: float
-    path: str | None = None
-
-
-@dataclass(frozen=True)
 class Samples:
     every_steps: int
     steps: int
@@ -158,7 +169,7 @@ class Samples:
     profile: str | None = None
     at_start: bool = True
     side: int | None = None
-    speed_lora: SpeedLora | None = None
+    speed_lora: LoraFile | None = None
 
 
 @dataclass(frozen=True)
@@ -188,11 +199,11 @@ def _join(prefix, name):
     return f"{prefix}.{name}" if prefix else name
 
 
-def _is_real(value):
+def is_real(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _is_whole(value):
+def is_whole(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -206,7 +217,7 @@ def _with(expectation):
 
 def _real(accepts=_accepts_all, expectation=""):
     def read(value, key):
-        if not _is_real(value) or not accepts(value):
+        if not is_real(value) or not accepts(value):
             _fail(key, f"must be a number{_with(expectation)}")
         return float(value)
 
@@ -215,7 +226,7 @@ def _real(accepts=_accepts_all, expectation=""):
 
 def _whole(accepts=_accepts_all, expectation=""):
     def read(value, key):
-        if not _is_whole(value) or not accepts(value):
+        if not is_whole(value) or not accepts(value):
             _fail(key, f"must be an integer{_with(expectation)}")
         return value
 
@@ -345,6 +356,7 @@ _DENOISER = _section(
     DenoiserWeights,
     {"model_id": _text, "sha256": _sha256, "format": _text, "path": _absolute_path},
 )
+_LORA_FILE = _section(LoraFile, {"model_id": _text, "sha256": _sha256, "strength": _POSITIVE_REAL, "path": _absolute_path})
 _COMPONENT = _section(ComponentWeights, {"model_id": _text, "sha256": _sha256, "path": _absolute_path})
 
 SECTIONS = {
@@ -380,6 +392,7 @@ SECTIONS = {
             "kind": _choice(LORA_KINDS),
             "factor": _whole(lambda number: number == AUTO_FACTOR or number >= 2, f"{AUTO_FACTOR} or >= 2"),
             "compute": _choice(LORA_COMPUTES),
+            "init": _section(Init, {"run_id": _text, "step": _POSITIVE_WHOLE, "sha256": _sha256, "path": _absolute_path}),
         },
         _check_lora,
     ),
@@ -416,9 +429,11 @@ SECTIONS = {
             "max_hours": _NON_NEGATIVE_REAL,
             "precision": _exactly(BF16),
             "loss_mask": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
+            "face_loss": _real(lambda number: 0 <= number <= 1, "in [0, 1]"),
             "preservation": _NON_NEGATIVE_REAL,
             "preservation_every": _POSITIVE_WHOLE,
             "preservation_area": _POSITIVE_WHOLE,
+            "training_lora": _LORA_FILE,
         },
         _check_limits,
     ),
@@ -451,9 +466,7 @@ SECTIONS = {
             "profile": _text,
             "at_start": _flag,
             "side": _POSITIVE_WHOLE,
-            "speed_lora": _section(
-                SpeedLora, {"model_id": _text, "sha256": _sha256, "strength": _POSITIVE_REAL, "path": _absolute_path},
-            ),
+            "speed_lora": _LORA_FILE,
         },
         _check_sample_pairs,
     ),

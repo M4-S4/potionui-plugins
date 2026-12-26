@@ -2,23 +2,22 @@ import json
 
 from src.plugin_api import generate_ulid
 
-from . import datasets
+from . import caption_types, database, datasets
+from .engine_modules import captions as caption_text
+from .engine_modules import config
 from .errors import Invalid
-
-if __name__.count(".") >= 2:
-    from ..engine.config import CAPTION_STYLES
-else:
-    from engine.config import CAPTION_STYLES
 
 MAX_ITEMS = 200
 MAX_CAPTION = 2000
+MAX_JSON_CAPTION = 10_000
 MAX_VARIANTS = 3
 ACTIVE = datasets.ACTIVE_ITEM
 STATES = (ACTIVE, "excluded")
 IMAGE = "image"
 TABLE = datasets.ITEMS_TABLE
-PROSE = CAPTION_STYLES[0]
-STYLED = "styled_captions"
+CAPTION_STYLES = config.CAPTION_STYLES
+PROSE, TAGS, JSON = CAPTION_STYLES
+STYLED = caption_types.STYLED
 
 
 def canonical_json(value):
@@ -37,16 +36,10 @@ def _check_images(user, refs):
             raise Invalid("not_an_image", "Only images can be added to a dataset")
 
 
-def _row(cursor, item_id):
-    return datasets.fetch(cursor, TABLE, item_id)
-
-
 def add(user, dataset_id, refs):
-    from src.plugin_api import db
-
     datasets.own(user, dataset_id)
     _check_images(user, refs)
-    with db.get_cursor() as cursor:
+    with database.cursor() as cursor:
         cursor.execute(f"SELECT media_ref FROM {TABLE} WHERE dataset_id = ?", (dataset_id,))
         present = {row["media_ref"] for row in cursor.fetchall()}
         count = len(present)
@@ -60,24 +53,22 @@ def add(user, dataset_id, refs):
                 fresh.append(text)
         if count + len(fresh) > MAX_ITEMS:
             raise Invalid("too_many_items", f"A dataset holds at most {MAX_ITEMS} items")
-        added = []
-        for text in fresh:
-            item_id = generate_ulid()
-            cursor.execute(
-                f"INSERT INTO {TABLE} (id, dataset_id, media_ref, caption, state) VALUES (?, ?, ?, '', ?)",
-                (item_id, dataset_id, text, ACTIVE),
-            )
-            added.append(_row(cursor, item_id))
+        added = [
+            database.insert(cursor, TABLE, {
+                "id": generate_ulid(), "dataset_id": dataset_id, "media_ref": text, "caption": "", "state": ACTIVE,
+            })
+            for text in fresh
+        ]
     return {"added": added, "skipped": skipped}
 
 
 def list_for(user, dataset_id):
-    from src.plugin_api import db
-
     datasets.get(user, dataset_id)
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT * FROM {TABLE} WHERE dataset_id = ? ORDER BY id", (dataset_id,))
-        return [dict(row) for row in cursor.fetchall()]
+    return database.rows(f"SELECT * FROM {TABLE} WHERE dataset_id = ? ORDER BY id", (dataset_id,))
+
+
+def active(user, dataset_id):
+    return [item for item in list_for(user, dataset_id) if item["state"] == ACTIVE]
 
 
 def owned(user, item_id):
@@ -86,13 +77,14 @@ def owned(user, item_id):
     return item
 
 
-def _set(user, item_id, column, value):
-    from src.plugin_api import db
-
+def _change(user, item_id, changes):
     owned(user, item_id)
-    with db.get_cursor() as cursor:
-        cursor.execute(f"UPDATE {TABLE} SET {column} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (value, item_id))
-        return _row(cursor, item_id)
+    with database.cursor() as cursor:
+        return database.update(cursor, TABLE, item_id, changes(database.fetch(cursor, TABLE, item_id)), database.TOUCH)
+
+
+def _set(user, item_id, column, value):
+    return _change(user, item_id, lambda _item: {column: value})
 
 
 def styled_of(item):
@@ -103,19 +95,43 @@ def caption_for(item, style):
     return item["caption"] if style == PROSE else styled_of(item).get(style, "")
 
 
+def check_style(style, known=CAPTION_STYLES):
+    if style not in known:
+        raise Invalid("invalid_caption_style", f"The caption style must be one of {', '.join(known)}")
+
+
+def _one_json_line(text):
+    caption = caption_text.structured(text)
+    if caption is None:
+        raise Invalid(
+            "invalid_json_caption",
+            f"A JSON caption is one JSON object with a text under {caption_text.HEADLINE} and an object under {caption_text.COMPOSITION}",
+        )
+    return caption_text.one_line(caption)
+
+
 def set_caption(user, item_id, caption, style=PROSE):
-    if style not in CAPTION_STYLES:
-        raise Invalid("invalid_caption_style", f"The caption style must be one of {', '.join(CAPTION_STYLES)}")
+    check_style(style)
     text = caption.strip() if isinstance(caption, str) else None
-    if text is None or len(text) > MAX_CAPTION:
-        raise Invalid("invalid_caption", f"A caption is a text of at most {MAX_CAPTION} characters")
-    if style == PROSE:
-        return _set(user, item_id, "caption", text)
-    return _set(user, item_id, STYLED, canonical_json({**styled_of(owned(user, item_id)), style: text}))
+    limit = MAX_JSON_CAPTION if style == JSON else MAX_CAPTION
+    if text is None or len(text) > limit:
+        raise Invalid("invalid_caption", f"A caption is a text of at most {limit} characters")
+    if style == JSON and text:
+        text = _one_json_line(text)
+
+    def written(item):
+        stored = {"caption": text} if style == PROSE else {STYLED: canonical_json({**styled_of(item), style: text})}
+        return {**stored, caption_types.COLUMN: caption_types.without(item, style)}
+
+    return _change(user, item_id, written)
 
 
 def variants_of(item):
     return json.loads(item["variants"]) if item.get("variants") else []
+
+
+def variants_for(item, style):
+    return variants_of(item) if style == PROSE else []
 
 
 def set_variants(user, item_id, variants):
@@ -136,8 +152,6 @@ def set_state(user, item_id, state):
 
 
 def remove(user, item_id):
-    from src.plugin_api import db
-
     owned(user, item_id)
-    with db.get_cursor() as cursor:
+    with database.cursor() as cursor:
         cursor.execute(f"DELETE FROM {TABLE} WHERE id = ?", (item_id,))

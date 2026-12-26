@@ -1,11 +1,9 @@
-import logging
 import threading
 from contextlib import contextmanager
 from datetime import timedelta
 
-from . import preflight, settings
+from . import LOGGER, engine_modules, preflight, settings
 
-LOGGER = logging.getLogger("plugins.lora-trainer")
 THIS_HOST = "this_host_gpu"
 MIB_PER_GB = 1024
 HEADROOM_MIB = 879
@@ -76,17 +74,9 @@ def clear(now) -> bool:
     return LAST_BUSY is None or now - LAST_BUSY >= timedelta(seconds=settings.resume_delay_s())
 
 
-def _families():
-    if __name__.count(".") >= 2:
-        from ..engine import families
-    else:
-        from engine import families
-    return families
-
-
 def current_preset(config):
     stored = config["memory_preset"]
-    families = _families()
+    families = engine_modules.families
     try:
         presets = families.get(config.get("family")).memory_presets
     except families.EngineError:
@@ -115,9 +105,17 @@ def needed_mib(run, peak=RUN_PEAK) -> int:
     return preset_need_mib(current_preset(run["config"]), peak)
 
 
-def free_mib():
-    readings = [entry["vram_free_gb"] for entry in _local_backends() if entry["vram_free_gb"] is not None]
+def _smallest_mib(reading):
+    readings = [entry[reading] for entry in _local_backends() if entry.get(reading) is not None]
     return int(min(readings) * MIB_PER_GB) if readings else None
+
+
+def free_mib():
+    return _smallest_mib("vram_free_gb")
+
+
+def total_mib():
+    return _smallest_mib("vram_total_gb")
 
 
 def has_card() -> bool:

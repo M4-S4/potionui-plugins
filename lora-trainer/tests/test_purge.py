@@ -4,7 +4,7 @@ import pytest
 from backend import disk, paths, purge, runs
 from backend.errors import Conflict, NotFound
 from engine.checkpoint import CHECKPOINTS_DIR, LORA_FILE, OPTIMIZER_FILE, TEMPORARY_PREFIX, TRAINER_FILE
-from engine.loop import LATENT_CACHE, SAMPLES_DIR, TEXT_CACHE
+from engine.run_files import LATENT_CACHE, SAMPLES_DIR, TEXT_CACHE
 
 from .dataset_support import ADMIN, OTHER, OWNER, make_user
 from .result_support import STEPS, checkpoint_path, finished  # noqa: F401

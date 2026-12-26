@@ -1,10 +1,10 @@
 import shutil
 import threading
 from dataclasses import dataclass
-from types import SimpleNamespace
 
-from . import access, datasets, identity, launcher, merge, runs
-from .errors import Conflict, Forbidden, NotFound
+from . import LOGGER, access, checkpoints, gpu_guard, identity, launcher, paths, runs
+from .engine_modules import protocol, run_files
+from .errors import Conflict
 
 RENDER_OPTION = "--render"
 EXTRA_OPTION = "--extra"
@@ -20,9 +20,7 @@ BUSY = ("render_busy", "Samples are already being drawn for a checkpoint. Wait u
 TRAINING = ("training_running", "A training run holds the graphics card. Draw samples once it has ended.")
 CARD_BUSY = ("card_busy", "A generation is using the graphics card. Try again once it has finished.")
 NOT_FINISHED = ("run_not_selecting", "Only a run that finished training and is not being exported can draw samples.")
-NOT_OF_RUN = ("checkpoint_not_found", "This checkpoint does not belong to this run.")
 NO_SAMPLES = ("no_samples_yet", "This checkpoint has no samples yet. Draw its samples before refining its score.")
-FILE_MISSING = ("checkpoint_file_missing", "The file of this checkpoint is no longer there.")
 LAUNCH_FAILED = ("render_not_started", "The engine could not be started to draw the samples.")
 ENDED = "The engine stopped before the samples were drawn."
 YIELDED = "A generation needed the graphics card, so the drawing stopped. Draw the samples again."
@@ -38,22 +36,8 @@ class Job:
     message: str = ""
 
 
-def _engine():
-    if __name__.count(".") >= 2:
-        from ..engine import loop, protocol
-    else:
-        from engine import loop, protocol
-    return SimpleNamespace(loop=loop, protocol=protocol)
-
-
-def _monitor():
-    from . import monitor
-
-    return monitor
-
-
 def render_dir(run_id, folder):
-    return _monitor().folder(run_id) / _engine().loop.RENDERS_DIR / folder
+    return paths.run_folder(run_id) / run_files.RENDERS_DIR / folder
 
 
 def busy():
@@ -61,18 +45,7 @@ def busy():
         return any(job.status == RUNNING for job in JOBS.values())
 
 
-def _row(run_id, checkpoint_id):
-    row = next((row for row in runs.checkpoints_of(run_id) if row["id"] == checkpoint_id), None)
-    if row is None:
-        raise NotFound(*NOT_OF_RUN)
-    if not merge.exportable(_monitor().folder(run_id), row):
-        raise Conflict(*FILE_MISSING)
-    return row
-
-
 def _admit(run, now):
-    from . import gpu_guard
-
     if runs.in_states(runs.ACTIVE + (runs.QUEUED,)):
         raise Conflict(*TRAINING)
     if not gpu_guard.clear(now):
@@ -84,33 +57,33 @@ def _admit(run, now):
 
 def start(user, run_id, checkpoint_id, now, refine=False):
     run = runs.get(user, run_id)
-    if not access.can_train(user):
-        raise Forbidden(*datasets.TRAINING_NOT_ALLOWED)
+    access.check_training(user)
     with LOCK:
         if run["state"] not in runs.EXPORTABLE:
             raise Conflict(*NOT_FINISHED)
-        row = _row(run_id, checkpoint_id)
+        row = checkpoints.find(run_id, checkpoint_id)
+        checkpoints.check_file(run_id, row)
         if refine and not identity.samples(run, row):
             raise Conflict(*NO_SAMPLES)
         if any(job.status == RUNNING for job in JOBS.values()):
             raise Conflict(*BUSY)
         _admit(run, now)
-        folder = row["path"].rsplit("/", 1)[-1]
+        folder = checkpoints.name(row)
         directory = render_dir(run_id, folder)
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir(parents=True)
         try:
             extra = (EXTRA_OPTION, str(REFINE_IMAGES)) if refine else ()
-            engine = launcher.start(_monitor().folder(run_id), options=(RENDER_OPTION, row["path"], *extra), output_dir=directory)
+            engine = launcher.start(paths.run_folder(run_id), options=(RENDER_OPTION, row["path"], *extra), output_dir=directory)
         except Exception:
-            _monitor().LOGGER.exception("The engine could not be started to draw the samples of run %s", run_id)
+            LOGGER.exception("The engine could not be started to draw the samples of run %s", run_id)
             raise Conflict(*LAUNCH_FAILED) from None
         JOBS[run_id] = Job(engine, row["id"], folder, refine)
     return state(run_id)
 
 
 def _progress(run_id, job):
-    events = _engine().protocol.EventReader(render_dir(run_id, job.folder)).read()
+    events = protocol.EventReader(render_dir(run_id, job.folder)).read()
     counts = [event for event in events if event["type"] == "count"]
     ended = [event for event in events if event["type"] == "finished"]
     errors = [event for event in events if event["type"] == "error"]

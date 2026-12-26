@@ -1,215 +1,34 @@
 import os
-import random
 import tempfile
 from copy import deepcopy
-from functools import partial
 from pathlib import Path
 
 import yaml
 
-from . import dataset_versions, paths, weights
+from . import dataset_versions, extra_loras, paths, weights
+from . import run_options as names
+from .engine_modules import config as engine_config
+from .engine_modules import families
 from .errors import Invalid
 
-if __name__.count(".") >= 2:
-    from ..engine import CONFIG_SCHEMA
-    from ..engine.config import DEFAULT_TARGETS, LORA_KINDS, SCHEDULERS, load_config
-    from ..engine.families import sample_settings
-else:
-    from engine import CONFIG_SCHEMA
-    from engine.config import DEFAULT_TARGETS, LORA_KINDS, SCHEDULERS, load_config
-    from engine.families import sample_settings
-
 CONFIG_FILE = "config.yaml"
-MAX_STEPS = "max_steps"
-RANK_LIMIT = 128
-ALPHA_LIMIT = 128
-LEARNING_RATE_BOUNDS = (1e-6, 1e-2)
-MAX_STEPS_LIMIT = 20000
-SEED_LIMIT = 2**31 - 1
-PROMPTS_LIMIT = 4
-PROMPT_LIMIT = 500
-UPSCALE = "upscale"
+INIT_FILE = "init.safetensors"
 FORMAT = "format"
-RESOLUTION = "resolution"
-SCHEDULER = "scheduler"
-CHECKPOINT_EVERY = "checkpoint_every"
-SAMPLE_EVERY = "sample_every"
-SAMPLE_QUALITY = "sample_quality"
-SAMPLES_AT_START = "samples_at_start"
-SAMPLE_SIDE = "sample_side"
-SPEED_LORA = "speed_lora"
-SPEED_LORA_GONE = ("speed_lora_not_available", "The speed LoRA file of this sample quality is no longer on the server.")
-LEARNING_RATE = "learning_rate"
-ANCHOR_WEIGHT = "anchor_weight"
-RANK_FLOOR = "rank_floor"
-FACE_WEIGHT = "face_weight"
-PRESERVATION = "preservation"
-PRESERVATION_EVERY = "preservation_every"
-PRESERVATION_EVERY_LIMIT = 100
-EXTRA_RESOLUTIONS = "extra_resolutions"
-CAPTION_DROPOUT = "caption_dropout"
-LORA_KIND = "lora_kind"
+INIT = "init"
 LORA_COMPUTE = "lora_compute"
-WEIGHT_LIMIT = 1000
-PROMPT = "prompt"
+SPEED_LORA_GONE = ("speed_lora_not_available", "The speed LoRA file of this sample quality is no longer on the server.")
 NO_PRESET = (
     "no_memory_preset",
     "No measured memory preset exists for this base model format yet. Use the int8 base model.",
 )
 
 
-def _invalid(name, expected):
-    return Invalid("invalid_option", f"{name}: {expected}", items=[name])
-
-
-def _is_whole(value):
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _whole(name, value, low, high):
-    if not _is_whole(value) or not low <= value <= high:
-        raise _invalid(name, f"a whole number from {low} to {high}")
-    return value
-
-
-def _real(name, value, accepts, expected):
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not accepts(value):
-        raise _invalid(name, expected)
-    return float(value)
-
-
-def _choice(name, value, options):
-    if not any(value == option and type(value) is type(option) for option in options):
-        raise _invalid(name, f"one of {', '.join(str(option) for option in options)}")
-    return value
-
-
-def _one_line(text):
-    return isinstance(text, str) and text.strip() and len(text) <= PROMPT_LIMIT and text.splitlines() == [text]
-
-
-def _prompts(name, value):
-    if not isinstance(value, list) or not 1 <= len(value) <= PROMPTS_LIMIT or not all(map(_one_line, value)):
-        raise _invalid(name, f"a list of 1 to {PROMPTS_LIMIT} prompts, each a single line of 1 to {PROMPT_LIMIT} characters")
-    return list(value)
-
-
-def _kept(name, value):
-    return value
-
-
-def _flag(name, value):
-    if not isinstance(value, bool):
-        raise _invalid(name, "true or false")
-    return value
-
-
-def _weight(name, value):
-    return _real(name, value, accepts=lambda weight: 0 <= weight <= WEIGHT_LIMIT, expected=f"a number from 0 to {WEIGHT_LIMIT}")
-
-
-def _fraction(name, value):
-    return _real(name, value, accepts=lambda weight: 0 <= weight <= 1, expected="a number from 0 to 1")
-
-
-def _subset(name, value, options):
-    if not isinstance(value, list) or len(set(value)) != len(value) or not all(_is_whole(item) and item in options for item in value):
-        raise _invalid(name, f"a list without repeats taken from {', '.join(str(option) for option in options)}")
-    return sorted(value, reverse=True)
-
-
-def _speed_lora(profile):
-    speed = profile.get(SPEED_LORA)
-    return None if speed is None else weights.speed_lora(speed["sha256"])
-
-
-def profiles(adapter) -> dict:
-    return {name: profile for name, profile in adapter.sample_profiles.items() if SPEED_LORA not in profile or _speed_lora(profile)}
-
-
-def choices(adapter) -> dict:
-    return {
-        RESOLUTION: list(adapter.resolutions), SCHEDULER: list(SCHEDULERS), SAMPLE_QUALITY: list(profiles(adapter)),
-        SAMPLE_SIDE: list(adapter.resolutions), LORA_KIND: list(LORA_KINDS),
-    }
-
-
-def settle(recipe, adapter, dataset, raw) -> dict:
-    raw = {} if raw is None else raw
-    if not isinstance(raw, dict):
-        raise _invalid("options", "a mapping of option names to values")
-    max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
-    rank = _whole("rank", raw.get("rank", recipe.rank), 1, RANK_LIMIT)
-    offered = choices(adapter)
-    resolution = _choice(RESOLUTION, raw.get(RESOLUTION, max(offered[RESOLUTION])), offered[RESOLUTION])
-    extras = [side for side in recipe.extra_sides if side in offered[RESOLUTION] and side < resolution]
-    rules = {
-        "rank": (rank, _kept),
-        "alpha": (recipe.alpha, partial(
-            _real, accepts=lambda value: 0 < value <= ALPHA_LIMIT, expected=f"a number above 0 and at most {ALPHA_LIMIT}",
-        )),
-        LEARNING_RATE: (recipe.learning_rate, _learning_rate),
-        MAX_STEPS: (max_steps, _kept),
-        RESOLUTION: (resolution, _kept),
-        SCHEDULER: (recipe.scheduler, partial(_choice, options=offered[SCHEDULER])),
-        "warmup_steps": (recipe.warmup_steps, partial(_whole, low=0, high=max_steps)),
-        "seed": (random.randint(0, SEED_LIMIT), partial(_whole, low=0, high=SEED_LIMIT)),
-        CHECKPOINT_EVERY: (min(recipe.checkpoint_every, max_steps), partial(_whole, low=1, high=max_steps)),
-        SAMPLE_EVERY: (min(recipe.sample_every, max_steps), partial(_whole, low=0, high=max_steps)),
-        UPSCALE: (False, _flag),
-        SAMPLE_QUALITY: (offered[SAMPLE_QUALITY][0], partial(_choice, options=offered[SAMPLE_QUALITY])),
-        SAMPLES_AT_START: (True, _flag),
-        SAMPLE_SIDE: (max(offered[SAMPLE_SIDE]), partial(_choice, options=offered[SAMPLE_SIDE])),
-        "sample_prompts": (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
-        ANCHOR_WEIGHT: (0.0, _weight),
-        RANK_FLOOR: (0, partial(_whole, low=0, high=rank)),
-        FACE_WEIGHT: (1.0, _fraction),
-        PRESERVATION: (0.0, _weight),
-        PRESERVATION_EVERY: (1, partial(_whole, low=1, high=PRESERVATION_EVERY_LIMIT)),
-        EXTRA_RESOLUTIONS: (extras, partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
-        CAPTION_DROPOUT: (recipe.caption_dropout, partial(
-            _real, accepts=lambda share: 0 <= share < 1, expected="a number from 0 to less than 1",
-        )),
-        LORA_KIND: (LORA_KINDS[0], partial(_choice, options=offered[LORA_KIND])),
-    }
-    unknown = sorted(set(raw) - set(rules))
-    if unknown:
-        raise _invalid(unknown[0], "not a known option")
-    return {name: check(name, raw.get(name, default)) for name, (default, check) in rules.items()}
-
-
-def _learning_rate(name, value):
-    low, high = LEARNING_RATE_BOUNDS
-    return _real(name, value, accepts=lambda rate: low <= rate <= high, expected=f"a number from {low} to {high}")
-
-
-def sample_prompt(value) -> str:
-    if not _one_line(value):
-        raise _invalid(PROMPT, f"a single line of 1 to {PROMPT_LIMIT} characters")
-    return value
-
-
-def with_periods(config, raw) -> dict:
-    max_steps = config["training"][MAX_STEPS]
-    changed = deepcopy(config)
-    for name, section, low in ((CHECKPOINT_EVERY, "checkpoints", 1), (SAMPLE_EVERY, "samples", 0)):
-        changed[section]["every_steps"] = _whole(name, raw.get(name, config[section]["every_steps"]), low, max_steps)
-    return changed
-
-
-def with_learning_rate(config, value) -> dict:
-    changed = deepcopy(config)
-    changed["optimizer"]["lr"] = _learning_rate(LEARNING_RATE, value)
-    return changed
-
-
-def periods_of(config) -> dict:
-    return {CHECKPOINT_EVERY: config["checkpoints"]["every_steps"], SAMPLE_EVERY: config["samples"]["every_steps"]}
-
-
 def buckets(adapter, options) -> dict:
-    extra = [side**2 for side in options.get(EXTRA_RESOLUTIONS, [])]
-    return {"area": options[RESOLUTION] ** 2, "step": adapter.bucket_step, UPSCALE: options[UPSCALE], **({"extra_areas": extra} if extra else {})}
+    extra = [side**2 for side in options.get(names.EXTRA_RESOLUTIONS, [])]
+    return {
+        "area": options[names.RESOLUTION] ** 2, "step": adapter.bucket_step, names.UPSCALE: options[names.UPSCALE],
+        **({"extra_areas": extra} if extra else {}),
+    }
 
 
 def _preset(adapter, denoiser_format):
@@ -219,78 +38,112 @@ def _preset(adapter, denoiser_format):
     raise Invalid(*NO_PRESET)
 
 
-def compose(adapter, recipe, dataset, options, found, max_hours) -> dict:
-    denoiser_format = found[weights.DENOISER][FORMAT]
+def _weights(found):
     chosen = {role: {"model_id": found[role]["model_id"], "sha256": found[role]["sha256"]} for role in weights.ROLES}
-    chosen[weights.DENOISER][FORMAT] = denoiser_format
-    preset = _preset(adapter, denoiser_format)
-    compute = preset.get(LORA_COMPUTE)
-    prompts = list(options["sample_prompts"])
-    profile = adapter.sample_profiles[options[SAMPLE_QUALITY]]
-    speed = {}
-    if SPEED_LORA in profile:
-        found_speed = _speed_lora(profile)
-        if found_speed is None:
-            raise Invalid(*SPEED_LORA_GONE, items=[SAMPLE_QUALITY])
-        speed = {SPEED_LORA: {**found_speed, "strength": profile[SPEED_LORA]["strength"]}}
+    chosen[weights.DENOISER][FORMAT] = found[weights.DENOISER][FORMAT]
+    return chosen
+
+
+def _lora(options, compute, init):
+    section = {"rank": options[names.RANK], "alpha": options[names.ALPHA], "targets": engine_config.DEFAULT_TARGETS}
+    if options[names.ANCHOR_WEIGHT]:
+        section[names.ANCHOR_WEIGHT] = options[names.ANCHOR_WEIGHT]
+    if options[names.RANK_FLOOR]:
+        section["rank_by_sigma"] = options[names.RANK_FLOOR]
+    if options[names.LORA_KIND] != engine_config.LORA_KINDS[0]:
+        section["kind"] = options[names.LORA_KIND]
+    elif compute:
+        section["compute"] = compute
+    if init:
+        section[INIT] = init
+    return section
+
+
+def _training(adapter, recipe, options, max_hours):
+    section = {
+        "batch_size": recipe.batch_size,
+        "grad_accumulation": recipe.grad_accumulation,
+        names.MAX_STEPS: options[names.MAX_STEPS],
+        "max_hours": max_hours,
+        "precision": adapter.precision,
+    }
+    if options[names.FACE_WEIGHT] != 1:
+        section["loss_mask"] = options[names.FACE_WEIGHT]
+    if options[names.WEIGHT_ON_FACE] != 1:
+        section["face_loss"] = options[names.WEIGHT_ON_FACE]
+    if options[names.PRESERVATION]:
+        section[names.PRESERVATION] = options[names.PRESERVATION]
+        if options[names.PRESERVATION_EVERY] != 1:
+            section[names.PRESERVATION_EVERY] = options[names.PRESERVATION_EVERY]
+    training_lora = extra_loras.training(adapter)
+    if training_lora is not None:
+        section[extra_loras.TRAINING_LORA] = training_lora
+    return section
+
+
+def _samples(adapter, options):
+    quality, prompts = options[names.SAMPLE_QUALITY], options[names.SAMPLE_PROMPTS] * options[names.IMAGES_PER_PROMPT]
+    profile = adapter.sample_profiles[quality]
+    speed = extra_loras.speed(profile)
+    if speed is None and extra_loras.SPEED_LORA in profile:
+        raise Invalid(*SPEED_LORA_GONE, items=[names.SAMPLE_QUALITY])
     return {
-        "schema": CONFIG_SCHEMA,
-        "seed": options["seed"],
-        "family": adapter.family,
-        "weights": chosen,
-        "dataset": {
-            "trigger": dataset["trigger_word"],
-            "class_word": dataset["class_word"],
-            CAPTION_DROPOUT: options[CAPTION_DROPOUT],
-            "flip": recipe.flip,
-        },
-        "buckets": buckets(adapter, options),
-        "lora": {
-            "rank": options["rank"], "alpha": options["alpha"], "targets": DEFAULT_TARGETS,
-            **({ANCHOR_WEIGHT: options[ANCHOR_WEIGHT]} if options[ANCHOR_WEIGHT] else {}),
-            **({"rank_by_sigma": options[RANK_FLOOR]} if options[RANK_FLOOR] else {}),
-            **({"kind": options[LORA_KIND]} if options[LORA_KIND] != LORA_KINDS[0] else {"compute": compute} if compute else {}),
-        },
-        "noise": deepcopy(adapter.noise),
-        "optimizer": {
-            "name": recipe.optimizer,
-            "lr": options[LEARNING_RATE],
-            "weight_decay": recipe.weight_decay,
-            SCHEDULER: options[SCHEDULER],
-            "warmup_steps": options["warmup_steps"],
-        },
-        "training": {
-            "batch_size": recipe.batch_size,
-            "grad_accumulation": recipe.grad_accumulation,
-            "max_steps": options[MAX_STEPS],
-            "max_hours": max_hours,
-            "precision": adapter.precision,
-            **({"loss_mask": options[FACE_WEIGHT]} if options[FACE_WEIGHT] != 1 else {}),
-            **({PRESERVATION: options[PRESERVATION]} if options[PRESERVATION] else {}),
-            **({PRESERVATION_EVERY: options[PRESERVATION_EVERY]} if options[PRESERVATION] and options[PRESERVATION_EVERY] != 1 else {}),
-        },
-        "memory_preset": {key: value for key, value in preset.items() if key not in (FORMAT, LORA_COMPUTE)},
-        "checkpoints": {"every_steps": options[CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
-        "samples": {
-            "every_steps": options[SAMPLE_EVERY],
-            **sample_settings(profile),
-            "profile": options[SAMPLE_QUALITY],
-            "at_start": options[SAMPLES_AT_START],
-            "side": options[SAMPLE_SIDE],
-            "prompts": prompts,
-            "seeds": list(range(1, len(prompts) + 1)),
-            **speed,
-        },
+        "every_steps": options[names.SAMPLE_EVERY],
+        **families.sample_settings(profile),
+        "profile": quality,
+        "at_start": options[names.SAMPLES_AT_START],
+        "side": options[names.SAMPLE_SIDE],
+        "prompts": prompts,
+        "seeds": list(range(1, len(prompts) + 1)),
+        **({extra_loras.SPEED_LORA: speed} if speed else {}),
     }
 
 
-def document(run, weight_paths, version_dir, speed_path=None) -> dict:
+def compose(adapter, recipe, dataset, options, found, max_hours, init=None, preset=None) -> dict:
+    preset = preset or _preset(adapter, found[weights.DENOISER][FORMAT])
+    samples = _samples(adapter, options)
+    return {
+        "schema": engine_config.CONFIG_SCHEMA,
+        "seed": options[names.SEED],
+        "family": adapter.family,
+        "weights": _weights(found),
+        "dataset": {
+            "trigger": dataset["trigger_word"],
+            "class_word": dataset["class_word"],
+            names.CAPTION_DROPOUT: options[names.CAPTION_DROPOUT],
+            "flip": recipe.flip,
+        },
+        "buckets": buckets(adapter, options),
+        "lora": _lora(options, preset.get(LORA_COMPUTE), init),
+        "noise": deepcopy(adapter.noise),
+        "optimizer": {
+            "name": recipe.optimizer,
+            "lr": options[names.LEARNING_RATE],
+            "weight_decay": recipe.weight_decay,
+            names.SCHEDULER: options[names.SCHEDULER],
+            names.WARMUP_STEPS: options[names.WARMUP_STEPS],
+        },
+        "training": _training(adapter, recipe, options, max_hours),
+        "memory_preset": {key: value for key, value in preset.items() if key not in (FORMAT, LORA_COMPUTE)},
+        "checkpoints": {"every_steps": options[names.CHECKPOINT_EVERY], "keep_optimizer": recipe.keep_optimizer},
+        "samples": samples,
+    }
+
+
+def _point(entry, path):
+    entry["path"] = str(Path(path).absolute())
+
+
+def document(run, weight_paths, version_dir, speed_path=None, init_path=None, training_path=None) -> dict:
     full = deepcopy(run["config"])
-    if speed_path is not None:
-        full["samples"][SPEED_LORA]["path"] = str(Path(speed_path).absolute())
-    full["run_id"] = run["id"]
     for role, path in weight_paths.items():
-        full["weights"][role]["path"] = str(Path(path).absolute())
+        _point(full["weights"][role], path)
+    for section, name, path in (
+        ("lora", INIT, init_path), ("samples", extra_loras.SPEED_LORA, speed_path), ("training", extra_loras.TRAINING_LORA, training_path),
+    ):
+        if path is not None:
+            _point(full[section][name], path)
+    full["run_id"] = run["id"]
     full["dataset"]["version_dir"] = str(Path(version_dir).absolute())
     return full
 
@@ -309,25 +162,23 @@ def _store(content, path):
 def parse(content, folder):
     path = Path(folder) / CONFIG_FILE
     _store(content, path)
-    return load_config(path)
+    return engine_config.load_config(path)
 
 
-def version_of(version_id):
-    version = dataset_versions.find(version_id)
-    if version is None:
-        raise Invalid("dataset_version_not_available", "The dataset version of this run no longer exists.")
-    return version
+def _located(chosen):
+    return None if chosen is None else weights.locate(chosen["model_id"], chosen["sha256"])
 
 
-def version_folder(version_id):
-    return paths.version_dir(paths.roots(), version_of(version_id)["dataset_id"], version_id)
+def located(run) -> dict:
+    config = run["config"]
+    weight_paths = {role: _located(config["weights"][role]) for role in weights.ROLES}
+    speed_path = _located(config["samples"].get(extra_loras.SPEED_LORA))
+    training_path = _located(config["training"].get(extra_loras.TRAINING_LORA))
+    init_path = paths.run_folder(run["id"]) / INIT_FILE if INIT in config["lora"] else None
+    return document(run, weight_paths, dataset_versions.folder(run["dataset_version_id"]), speed_path, init_path, training_path)
 
 
 def write(run, run_dir) -> None:
-    chosen = run["config"]["weights"]
-    weight_paths = {role: weights.locate(chosen[role]["model_id"], chosen[role]["sha256"]) for role in weights.ROLES}
-    speed = run["config"]["samples"].get(SPEED_LORA)
-    speed_path = None if speed is None else weights.locate(speed["model_id"], speed["sha256"])
-    full = document(run, weight_paths, version_folder(run["dataset_version_id"]), speed_path)
+    full = located(run)
     full["cache_dir"] = str(paths.roots().cache.absolute())
     parse(full, run_dir)

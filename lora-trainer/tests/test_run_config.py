@@ -1,14 +1,15 @@
 import os
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from backend import dataset_items, dataset_versions, datasets, paths, run_config, runs
+from backend import dataset_items, dataset_versions, datasets, extra_loras, paths, run_config, run_options, runs, tuning
 from backend.errors import Invalid
-from backend.recipes import CHARACTER, OBJECT, STYLE
+from backend.recipes import CHARACTER, CREATURE, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
-from engine.config import ABSOLUTE_PATH_PATTERN, ROOT_RULES, load_config
+from engine.config import ABSOLUTE_PATH_PATTERN, LORA_KINDS, ROOT_RULES, load_config
 from engine.errors import EngineError
 from engine.families import get
 
@@ -34,7 +35,14 @@ def no_speed_lora(catalogue):  # noqa: F811
 
 
 def settle(raw, recipe=CHARACTER):
-    return run_config.settle(recipe, get("moss_image"), DATASET, raw)
+    return run_options.settle(recipe, get("moss_image"), DATASET, raw)
+
+
+def test_a_run_takes_the_preservation_of_its_type_unless_asked_otherwise():
+    animal = tuning.tuned(CREATURE, get("moss_image"), 17)
+
+    assert [settle(raw, animal)["preservation"] for raw in (None, {"preservation": 0})] == [1.0, 0]
+    assert settle(None)["preservation"] == 0
 
 
 def refusal(raw):
@@ -83,9 +91,11 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
             "zxq woman, head-and-shoulders portrait facing the camera, in an office with large windows and cool daylight",
             "zxq woman, full-body shot, walking in a park on a sunny day",
         ],
+        "images_per_prompt": 1,
         "anchor_weight": 0.0,
         "rank_floor": 0,
         "face_weight": 1.0,
+        "weight_on_face": 1.0,
         "preservation": 0.0,
         "preservation_every": 1,
         "extra_resolutions": [768],
@@ -96,12 +106,37 @@ def test_no_option_gives_the_recipe_defaults_and_a_random_seed(raw):
     assert len({settle(raw)["seed"] for _ in range(5)}) > 1
 
 
-@pytest.mark.parametrize("recipe", [STYLE, OBJECT])
-def test_the_recipes_that_were_not_measured_keep_the_longer_and_weaker_training(recipe):
-    options = settle({}, recipe)
+def test_the_default_alpha_follows_the_rank_asked_for():
+    assert [settle(raw)["alpha"] for raw in ({}, {"rank": 32}, {"rank": 32, "alpha": 8})] == [16.0, 32.0, 8.0]
 
-    assert (options["rank"], options["alpha"], options["learning_rate"], options["max_steps"]) == (16, 1.0, 1e-4, 1800)
-    assert (options["extra_resolutions"], options["caption_dropout"]) == ([], 0.0)
+
+def tuned(family, recipe, images):
+    return tuning.tuned(recipe, get(family), images)
+
+
+@pytest.mark.parametrize("family, recipe, images, steps", [
+    ("moss_image", CHARACTER, 17, 900), ("moss_image", CHARACTER, 10, 600), ("moss_image", CHARACTER, 30, 1200), ("moss_image", CHARACTER, 200, 1800),
+    ("flux2_klein", CHARACTER, 17, 1200), ("moss_image", STYLE, 20, 1500), ("moss_image", STYLE, 50, 2400),
+    ("moss_image", OBJECT, 15, 1200), ("sdxl", STYLE, 27, 900), ("anima", STYLE, 20, 2100),
+])
+def test_the_steps_grow_slower_than_the_images_from_the_number_each_model_and_recipe_starts_at(family, recipe, images, steps):
+    assert tuned(family, recipe, images).max_steps == steps
+
+
+@pytest.mark.parametrize("recipe", [CHARACTER, STYLE, OBJECT])
+def test_every_step_count_ends_on_a_checkpoint_never_falls_with_more_images_and_stays_within_twice_the_start(recipe):
+    steps = [tuned("moss_image", recipe, images).max_steps for images in range(201)]
+
+    assert steps == sorted(steps) and steps[0] == steps[recipe.min_images] and steps[-1] == 2 * recipe.max_steps
+    assert not [count for count in steps if count % recipe.checkpoint_every]
+
+
+def test_only_the_steps_change_with_the_images():
+    assert replace(tuned("moss_image", STYLE, 80), max_steps=STYLE.max_steps) == STYLE
+
+
+def test_anima_learns_a_style_or_an_object_at_the_rate_its_makers_advise_and_a_person_at_the_rate_that_was_tried():
+    assert [tuned("anima", recipe, 20).learning_rate for recipe in (CHARACTER, STYLE, OBJECT)] == [1e-4, 2e-5, 2e-5]
 
 
 @pytest.mark.parametrize("resolution, extras", [(1024, [768]), (768, []), (512, [])])
@@ -110,9 +145,9 @@ def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chos
 
 
 def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
-    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles)
+    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, lora_kinds=LORA_KINDS)
 
-    assert run_config.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
+    assert run_options.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 
 
 def test_the_default_intervals_are_capped_to_a_short_run():
@@ -133,10 +168,11 @@ def test_the_default_intervals_are_capped_to_a_short_run():
     ("checkpoint_every", 1), ("checkpoint_every", MAX_STEPS),
     ("sample_every", 0), ("sample_every", MAX_STEPS),
     ("sample_prompts", [PROMPT]), ("sample_prompts", [PROMPT] * 4), ("sample_prompts", ["x" * 500]),
+    ("images_per_prompt", 1), ("images_per_prompt", 4),
     ("upscale", True), ("upscale", False),
     ("sample_quality", "faithful"), ("sample_quality", "fast"),
     ("anchor_weight", 0.0), ("anchor_weight", 1000.0), ("rank_floor", 0), ("rank_floor", 16),
-    ("face_weight", 0.0), ("face_weight", 1.0), ("preservation", 0.0), ("preservation", 1000.0),
+    ("face_weight", 0.0), ("face_weight", 1.0), ("weight_on_face", 0.0), ("weight_on_face", 1.0), ("preservation", 0.0), ("preservation", 1000.0),
     ("preservation_every", 1), ("preservation_every", 100),
     ("extra_resolutions", []), ("extra_resolutions", [768, 512]), ("caption_dropout", 0.0), ("caption_dropout", 0.5), ("lora_kind", "lora"), ("lora_kind", "lokr"),
 ])
@@ -160,12 +196,13 @@ def test_a_value_inside_the_bounds_is_kept(name, value):
     ("sample_prompts", []), ("sample_prompts", [PROMPT] * 5), ("sample_prompts", ["two\nlines"]),
     ("sample_prompts", [""]), ("sample_prompts", ["   "]), ("sample_prompts", ["x" * 501]), ("sample_prompts", PROMPT),
     ("sample_prompts", [3]),
+    ("images_per_prompt", 0), ("images_per_prompt", 5), ("images_per_prompt", True), ("images_per_prompt", 2.0),
     ("upscale", 1), ("upscale", "yes"), ("upscale", None),
     ("sample_quality", "turbo"), ("sample_quality", "Fast"), ("sample_quality", 25), ("sample_quality", None),
     ("sample_quality", ["fast"]),
     ("learning_rates", 1e-4),
     ("anchor_weight", -0.1), ("anchor_weight", 1000.5), ("anchor_weight", True), ("rank_floor", -1), ("rank_floor", 17),
-    ("rank_floor", 1.0), ("face_weight", 1.1), ("face_weight", -0.1), ("preservation", -1), ("preservation", "1"),
+    ("rank_floor", 1.0), ("face_weight", 1.1), ("face_weight", -0.1), ("weight_on_face", 1.1), ("weight_on_face", -0.1), ("preservation", -1), ("preservation", "1"),
     ("preservation_every", 0), ("preservation_every", 101), ("preservation_every", 2.0), ("preservation_every", True),
     ("extra_resolutions", [1024]), ("extra_resolutions", [640]), ("extra_resolutions", [768, 768]), ("extra_resolutions", 768),
     ("extra_resolutions", [768.0]), ("caption_dropout", -0.1), ("caption_dropout", 1), ("caption_dropout", True), ("caption_dropout", "0.05"), ("lora_kind", "LoKr"), ("lora_kind", "loha"), ("lora_kind", None),
@@ -225,6 +262,13 @@ def test_the_composed_samples_are_drawn_with_the_steps_of_the_chosen_profile_the
         "every_steps": 300, "steps": steps, "cfg": 3.0, "shift": 5.0, "prompts": [PROMPT], "seeds": [1],
         "profile": options.get("sample_quality", "faithful"), "at_start": True, "side": 1024,
     }
+
+
+def test_several_images_per_prompt_draw_every_prompt_again_with_another_seed():
+    samples = compose({"sample_prompts": [PROMPT, "zxq woman, asleep"], "images_per_prompt": 2})["samples"]
+
+    assert samples["prompts"] == [PROMPT, "zxq woman, asleep"] * 2
+    assert samples["seeds"] == [1, 2, 3, 4]
 
 
 @pytest.mark.parametrize("at_start", [True, False])
@@ -424,16 +468,17 @@ def test_quality_options_left_at_their_defaults_write_nothing_into_the_config():
     config = compose({"extra_resolutions": []})
     assert set(config["lora"]) == {"rank", "alpha", "targets", "compute"}
     assert "extra_areas" not in config["buckets"]
-    assert {"loss_mask", "preservation", "preservation_every"}.isdisjoint(config["training"])
+    assert {"loss_mask", "face_loss", "preservation", "preservation_every"}.isdisjoint(config["training"])
 
 
 def test_quality_options_go_into_the_engine_sections_and_the_engine_reads_them(tmp_path):
-    config = compose({"anchor_weight": 0.5, "rank_floor": 2, "face_weight": 0.25, "preservation": 1.5, "preservation_every": 6, "extra_resolutions": [512, 768], "lora_kind": "lokr"})
+    config = compose({"anchor_weight": 0.5, "rank_floor": 2, "face_weight": 0.25, "weight_on_face": 0.1, "preservation": 1.5, "preservation_every": 6, "extra_resolutions": [512, 768], "lora_kind": "lokr"})
     run = {"id": "01M4NGDDGASNZ1SFY7236C95QW", "config": config}
     document = run_config.document(run, {role: tmp_path / f"{role}.safetensors" for role in FOUND}, tmp_path / "version")
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
     loaded = load_config(tmp_path / "config.yaml")
     assert (loaded.lora.anchor_weight, loaded.lora.rank_by_sigma, loaded.lora.kind) == (0.5, 2, "lokr")
+    assert loaded.training.face_loss == 0.1
     assert (loaded.training.loss_mask, loaded.training.preservation, loaded.training.preservation_every) == (0.25, 1.5, 6)
     assert loaded.buckets.extra_areas == (768 * 768, 512 * 512)
 
@@ -457,7 +502,7 @@ def test_the_composed_config_enlarges_small_images_only_when_the_option_asks_for
 def test_new_periods_replace_the_stored_ones_and_leave_the_rest_of_the_config_alone():
     config = compose({"max_steps": 600})
 
-    changed = run_config.with_periods(config, {"checkpoint_every": 100, "sample_every": 0})
+    changed = run_options.with_periods(config, {"checkpoint_every": 100, "sample_every": 0})
 
     assert (changed["checkpoints"]["every_steps"], changed["samples"]["every_steps"]) == (100, 0)
     assert {key: value for key, value in changed.items() if key not in ("checkpoints", "samples")} == {
@@ -471,7 +516,7 @@ def test_new_periods_replace_the_stored_ones_and_leave_the_rest_of_the_config_al
 def test_a_period_left_out_keeps_its_stored_value():
     config = compose({"max_steps": 600, "checkpoint_every": 200, "sample_every": 150})
 
-    changed = run_config.with_periods(config, {"sample_every": 50})
+    changed = run_options.with_periods(config, {"sample_every": 50})
 
     assert (changed["checkpoints"]["every_steps"], changed["samples"]["every_steps"]) == (200, 50)
 
@@ -480,7 +525,7 @@ def test_a_period_left_out_keeps_its_stored_value():
     ("checkpoint_every", 600), ("checkpoint_every", 1), ("sample_every", 0), ("sample_every", 600),
 ])
 def test_a_period_inside_the_bounds_of_the_run_is_kept(name, value):
-    assert run_config.with_periods(compose({"max_steps": 600}), {name: value})[
+    assert run_options.with_periods(compose({"max_steps": 600}), {name: value})[
         "checkpoints" if name == "checkpoint_every" else "samples"
     ]["every_steps"] == value
 
@@ -491,7 +536,7 @@ def test_a_period_inside_the_bounds_of_the_run_is_kept(name, value):
 ])
 def test_a_period_outside_the_bounds_of_the_run_or_not_a_whole_number_is_refused_and_named(name, value):
     with pytest.raises(Invalid) as caught:
-        run_config.with_periods(compose({"max_steps": 600}), {name: value})
+        run_options.with_periods(compose({"max_steps": 600}), {name: value})
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", (name,))
 
@@ -500,7 +545,7 @@ def test_a_period_outside_the_bounds_of_the_run_or_not_a_whole_number_is_refused
 def test_a_learning_rate_inside_the_bounds_replaces_the_stored_one(value):
     config = compose()
 
-    changed = run_config.with_learning_rate(config, value)
+    changed = run_options.with_learning_rate(config, value)
 
     assert changed["optimizer"] == {**config["optimizer"], "lr": float(value)}
     assert {key: item for key, item in changed.items() if key != "optimizer"} == {
@@ -511,19 +556,19 @@ def test_a_learning_rate_inside_the_bounds_replaces_the_stored_one(value):
 @pytest.mark.parametrize("value", [0, 1e-7, 0.011, True, "0.001", None])
 def test_a_learning_rate_outside_the_bounds_or_not_a_number_is_refused(value):
     with pytest.raises(Invalid) as caught:
-        run_config.with_learning_rate(compose(), value)
+        run_options.with_learning_rate(compose(), value)
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", ("learning_rate",))
 
 
 def test_a_sample_prompt_of_one_line_is_kept():
-    assert run_config.sample_prompt(PROMPT) == PROMPT
+    assert run_options.sample_prompt(PROMPT) == PROMPT
 
 
 @pytest.mark.parametrize("value", ["", "   ", "two\nlines", "x" * 501, 3, None, [PROMPT]])
 def test_a_sample_prompt_that_is_blank_too_long_on_several_lines_or_not_text_is_refused(value):
     with pytest.raises(Invalid) as caught:
-        run_config.sample_prompt(value)
+        run_options.sample_prompt(value)
 
     assert (caught.value.code, caught.value.items) == ("invalid_option", ("prompt",))
 
@@ -533,13 +578,13 @@ TURBO = get("moss_image").sample_profiles["turbo"]["speed_lora"]["sha256"]
 
 def test_a_speed_lora_profile_is_offered_only_while_its_file_is_on_the_server_as_a_lora(catalogue):  # noqa: F811
     adapter = get("moss_image")
-    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    assert run_options.choices(adapter)["sample_quality"] == ["faithful", "fast"]
     catalogue.add("not-a-lora", "diffusion_model", TURBO)
-    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast"]
+    assert run_options.choices(adapter)["sample_quality"] == ["faithful", "fast"]
     catalogue.models["not-a-lora"]["path"] = None
     catalogue.add("turbo", "lora", TURBO)
-    assert run_config.choices(adapter)["sample_quality"] == ["faithful", "fast", "turbo"]
-    assert list(run_config.profiles(adapter)) == ["faithful", "fast", "turbo"]
+    assert run_options.choices(adapter)["sample_quality"] == ["faithful", "fast", "turbo"]
+    assert list(extra_loras.profiles(adapter)) == ["faithful", "fast", "turbo"]
 
 
 def test_a_speed_lora_profile_composes_samples_with_its_steps_and_the_file_it_found(catalogue):  # noqa: F811
@@ -573,3 +618,16 @@ def test_write_gives_the_engine_the_present_path_of_the_speed_lora(stored_run, c
 
     assert load_config(run_dir / run_config.CONFIG_FILE).samples.speed_lora.path == str(path)
     assert "path" not in stored["config"]["samples"]["speed_lora"]
+
+
+def test_write_gives_the_engine_the_present_path_of_the_training_lora(stored_run, catalogue):  # noqa: F811
+    run, run_dir, _ = stored_run
+    wanted = get("minimax_h3_image").training_lora["sha256"]
+    path = catalogue.add("adapter", "lora", wanted)
+    adapter = {"model_id": "adapter", "sha256": wanted, "strength": 1.0}
+    stored = {**run, "config": {**run["config"], "training": {**run["config"]["training"], "training_lora": adapter}}}
+
+    run_config.write(stored, run_dir)
+
+    assert load_config(run_dir / run_config.CONFIG_FILE).training.training_lora.path == str(path)
+    assert "path" not in stored["config"]["training"]["training_lora"]

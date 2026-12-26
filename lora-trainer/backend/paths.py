@@ -10,6 +10,7 @@ from . import PLUGIN_ID
 ULID_RE = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 VERSIONS_DIR = "versions"
 CACHE_DIR = "cache"
+TMP_DIR = "tmp"
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,10 @@ class Roots:
     @property
     def cache(self) -> Path:
         return self.runs.parent / CACHE_DIR
+
+    @property
+    def tmp(self) -> Path:
+        return self.datasets.parent / TMP_DIR
 
     def ensure(self) -> None:
         for path in (self.datasets, self.runs):
@@ -61,3 +66,7 @@ def version_dir(roots: Roots, dataset_id: str, version_id: str) -> Path:
 
 def run_dir(roots: Roots, run_id: str) -> Path:
     return roots.runs / check_ulid(run_id, "run")
+
+
+def run_folder(run_id: str) -> Path:
+    return run_dir(roots(), run_id).absolute()

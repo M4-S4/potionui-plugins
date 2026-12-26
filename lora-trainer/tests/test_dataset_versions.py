@@ -392,14 +392,18 @@ def test_a_version_for_another_style_carries_the_captions_of_that_style_and_its_
     assert caught.value.code == "empty_caption"
     for index, item in enumerate(items):
         dataset_items.set_caption(owner, item["id"], f"tag{index}, smile", style="tags")
+    dataset_items.set_variants(owner, items[0]["id"], ["the prose told in other words"])
 
     tagged = dataset_versions.freeze(owner, dataset["id"], style="tags")
 
     assert tagged["id"] != prose["id"] and tagged["fingerprint"] != prose["fingerprint"]
     assert [entry["caption"] for entry in read_json(tagged, "captions.json")["items"]] == ["tag0, smile", "tag1, smile", "tag2, smile"]
     assert read_json(tagged, "manifest.json")["caption_style"] == "tags"
+    assert all("variants" not in entry for entry in read_json(tagged, "captions.json")["items"])
     assert "caption_style" not in read_json(prose, "manifest.json")
+    dataset_items.set_variants(owner, items[0]["id"], [])
     assert freeze(dataset)["id"] == prose["id"]
+    assert dataset_versions.freeze(owner, dataset["id"], style="tags")["id"] == tagged["id"]
 
 
 @pytest.mark.parametrize("recipe", ["style", "object"])
@@ -413,3 +417,14 @@ def test_a_dataset_whose_recipe_is_not_about_a_face_is_frozen_without_looking_fo
     assert calls == []
     assert all("face" not in entry for entry in read_json(version, "captions.json")["items"])
     assert read_json(version, "manifest.json")["recipe"] == recipe
+
+
+@pytest.mark.parametrize("recipe", ["clothing", "pose"])
+def test_the_faces_of_a_type_that_shows_people_are_frozen_for_the_weight_on_the_face(trainers, library, monkeypatch, recipe):
+    worn = datasets.create(make_user(OWNER), f"Set {recipe}", recipe, "zxq", "jacket")
+    fill(worn, library, ("a.png", "PNG", (255, 0, 0)), ("b.png", "PNG", GREEN))
+    detector(monkeypatch, {0: [face(1, 1, 2, 2)]})
+
+    entries = read_json(freeze(worn), "captions.json")["items"]
+
+    assert ["face" in entry for entry in entries] == [True, False]

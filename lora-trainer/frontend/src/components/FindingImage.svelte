@@ -2,14 +2,16 @@
 	import CaptionVariants from './CaptionVariants.svelte';
 	import Thumbnail from './Thumbnail.svelte';
 	import { FIELD } from './field.js';
-	import { ACTIVE, captionChanged, imageLabel } from '../lib/items.js';
+	import { stylePlaceholder } from '../lib/captions.js';
+	import { ACTIVE, PROSE, captionChanged, captionOf, imageLabel } from '../lib/items.js';
 
-	let { entry, items, thumbnails, onCaption, onVariants, onSwitch, onRemove } = $props();
+	let { entry, items, thumbnails, style, onCaption, onVariants, onSwitch, onRemove } = $props();
 
 	let draft = $state('');
 
 	const item = $derived(items.find((candidate) => candidate.id === entry.itemId) ?? null);
 	const label = $derived(imageLabel(entry.position));
+	const stored = $derived(item ? captionOf(item, style) : '');
 	const likenesses = $derived(
 		[
 			{ title: 'Looks like', partners: entry.partners },
@@ -23,11 +25,11 @@
 	);
 
 	$effect(() => {
-		draft = item?.caption ?? '';
+		draft = stored;
 	});
 
 	function save() {
-		if (item && captionChanged(item, draft)) onCaption(item, draft);
+		if (item && captionChanged(item, draft, style)) onCaption(item, draft);
 	}
 </script>
 
@@ -70,8 +72,10 @@
 		{/each}
 		{#if item}
 			{#if entry.caption}
-				<textarea class="{FIELD} min-h-16 resize-y" aria-label="Caption of {label}" placeholder="Describe the pose, framing, clothing, setting and light" bind:value={draft} onblur={save}></textarea>
-				<CaptionVariants {item} {label} {onVariants} />
+				<textarea class="{FIELD} min-h-16 resize-y" aria-label="Caption of {label}" placeholder={stylePlaceholder(style)} bind:value={draft} onblur={save}></textarea>
+				{#if style === PROSE}
+					<CaptionVariants {item} {label} {onVariants} />
+				{/if}
 			{/if}
 			<div class="flex gap-3 text-xs">
 				<button type="button" class="text-fg-muted hover:text-fg" onclick={() => onSwitch(item)}>{item.state === ACTIVE ? 'Exclude' : 'Include'}</button>

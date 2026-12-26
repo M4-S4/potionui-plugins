@@ -1,10 +1,11 @@
 import asyncio
+import json
 import os
 from pathlib import Path
 
 import pytest
 from backend import PLUGIN_ID, captions, dataset_items, dataset_versions, datasets, paths
-from backend.errors import Conflict, Forbidden
+from backend.errors import Conflict, Forbidden, Invalid
 from backend.recipes import CHARACTER
 from engine.config import Buckets, Dataset
 from engine.data import read_dataset
@@ -144,6 +145,34 @@ async def test_a_small_local_image_is_sent_as_it_is_with_the_recipe_instruction(
     assert call["options"] == {"media": [{"value": "library/00.png", "media_type": "image"}]}
     assert stored(dataset)[item["id"]] == ""
     assert tmp_files(storage) == []
+
+
+async def test_a_tag_job_writes_one_line_of_tags_beside_the_prose_captions_and_leaves_the_variants_alone(writer, dataset, library, remote):
+    first, second = fill(dataset, library, 2)
+    dataset_items.set_caption(owner(), first["id"], "A smile in a park")
+    dataset_items.set_variants(owner(), first["id"], ["Smiling outside"])
+    dataset_items.set_caption(owner(), second["id"], "1girl, sitting", style="tags")
+    writer.outcomes[1] = "1girl, smile,\n\npark, daylight"
+
+    await captions.start(owner(), dataset["id"], "tags")
+    await captions.JOBS[dataset["id"]].task
+
+    items = dataset_items.list_for(owner(), dataset["id"])
+    assert [call["instruction"] for call in writer.calls] == [CHARACTER.tag_instruction]
+    assert [dataset_items.caption_for(item, "tags") for item in items] == ["1girl, smile, park, daylight", "1girl, sitting"]
+    assert [item["caption"] for item in items] == ["A smile in a park", ""]
+    assert dataset_items.variants_of(items[0]) == ["Smiling outside"]
+    assert captions.state(owner(), dataset["id"])["style"] == "tags"
+
+
+async def test_a_style_without_an_instruction_is_refused_before_any_call(writer, dataset, library, remote):
+    fill(dataset, library, 1)
+
+    with pytest.raises(Invalid) as caught:
+        await captions.start(owner(), dataset["id"], "haiku")
+
+    assert caught.value.code == "invalid_caption_style"
+    assert writer.calls == [] and dataset["id"] not in captions.JOBS
 
 
 async def test_an_eight_megabyte_image_is_sent_reduced_and_the_copy_is_deleted(writer, dataset, library, remote, storage):
@@ -290,7 +319,7 @@ async def test_a_reply_that_holds_only_the_trigger_and_class_words_is_refused_as
 
 
 def test_the_state_is_idle_before_any_start(writer, dataset):
-    assert captions.state(owner(), dataset["id"]) == {"state": "idle", "total": 0, "done": 0, "failed": 0, "error": None}
+    assert captions.state(owner(), dataset["id"]) == {"state": "idle", "style": "prose", "total": 0, "done": 0, "failed": 0, "error": None}
 
 
 async def test_the_job_captions_the_active_empty_items_in_order_and_keeps_typed_captions(writer, dataset, library, remote):
@@ -303,7 +332,7 @@ async def test_the_job_captions_the_active_empty_items_in_order_and_keeps_typed_
     assert started["state"] == "running"
     assert [call["files"][0].name for call in writer.calls] == ["00.png", "03.png"]
     assert stored(dataset) == {items[0]["id"]: "caption 1", items[1]["id"]: "typed by hand", items[2]["id"]: "", items[3]["id"]: "caption 2"}
-    assert captions.state(owner(), dataset["id"]) == {"state": "done", "total": 2, "done": 2, "failed": 0, "error": None}
+    assert captions.state(owner(), dataset["id"]) == {"state": "done", "style": "prose", "total": 2, "done": 2, "failed": 0, "error": None}
 
 
 async def test_cancel_after_three_then_start_again_writes_each_caption_once(writer, dataset, library, remote):
@@ -313,7 +342,7 @@ async def test_cancel_after_three_then_start_again_writes_each_caption_once(writ
     await run(dataset)
 
     assert len(writer.calls) == 3
-    assert captions.state(owner(), dataset["id"]) == {"state": "cancelled", "total": 10, "done": 3, "failed": 0, "error": None}
+    assert captions.state(owner(), dataset["id"]) == {"state": "cancelled", "style": "prose", "total": 10, "done": 3, "failed": 0, "error": None}
 
     await run(dataset)
 
@@ -321,7 +350,7 @@ async def test_cancel_after_three_then_start_again_writes_each_caption_once(writ
     assert len(writer.calls) == 10
     assert len(set(names)) == 10
     assert stored(dataset) == {item["id"]: f"caption {number}" for number, item in enumerate(items, start=1)}
-    assert captions.state(owner(), dataset["id"]) == {"state": "done", "total": 7, "done": 7, "failed": 0, "error": None}
+    assert captions.state(owner(), dataset["id"]) == {"state": "done", "style": "prose", "total": 7, "done": 7, "failed": 0, "error": None}
 
 
 async def test_a_second_start_while_running_is_refused(writer, dataset, library, remote):
@@ -391,7 +420,7 @@ async def test_a_refusal_about_one_file_counts_that_item_as_failed_and_goes_on(w
     await run(dataset)
 
     assert stored(dataset) == {items[0]["id"]: "caption 1", items[1]["id"]: "", items[2]["id"]: "caption 3"}
-    assert captions.state(owner(), dataset["id"]) == {"state": "done", "total": 3, "done": 2, "failed": 1, "error": None}
+    assert captions.state(owner(), dataset["id"]) == {"state": "done", "style": "prose", "total": 3, "done": 2, "failed": 1, "error": None}
 
 
 async def test_media_that_can_no_longer_be_read_counts_as_failed(writer, dataset, library, remote):
@@ -416,6 +445,7 @@ async def test_another_refusal_stops_the_job_as_failed_with_its_code(writer, dat
     assert stored(dataset)[items[2]["id"]] == ""
     assert captions.state(owner(), dataset["id"]) == {
         "state": "failed",
+        "style": "prose",
         "total": 3,
         "done": 1,
         "failed": 0,
@@ -448,3 +478,33 @@ def test_the_template_and_the_full_caption_match_what_training_reads(dataset, li
     assert captions.template(dataset) == "zxq woman, "
     assert captions.full_caption(dataset, "standing in a park") == read[0].caption
     assert stored(dataset)[item["id"]] == "standing in a park"
+
+
+JSON_CAPTION = {"high_level_description": "Smiling in a park.", "compositional_deconstruction": {"background": "a park", "elements": []}}
+
+
+async def test_a_json_job_keeps_the_object_of_the_reply_on_one_line_without_the_words_training_adds(writer, dataset, library, remote):
+    fill(dataset, library, 1)
+    worded = {**JSON_CAPTION, "high_level_description": f"{dataset['trigger_word']} {dataset['class_word']}, Smiling in a park."}
+    writer.outcomes[1] = f"```json\n{json.dumps(worded, indent=2)}\n```"
+
+    await captions.start(owner(), dataset["id"], "json")
+    await captions.JOBS[dataset["id"]].task
+
+    [item] = dataset_items.list_for(owner(), dataset["id"])
+    assert [call["instruction"] for call in writer.calls] == [CHARACTER.json_instruction]
+    assert dataset_items.caption_for(item, "json") == json.dumps(JSON_CAPTION)
+    assert item["caption"] == ""
+
+
+@pytest.mark.parametrize("reply", ["A smile in a park", '{"high_level_description": "cut', '{"description": "other keys"}'])
+async def test_a_json_job_counts_a_reply_that_is_no_json_caption_as_failed_and_goes_on(writer, dataset, library, remote, reply):
+    fill(dataset, library, 2)
+    writer.outcomes[1], writer.outcomes[2] = reply, json.dumps(JSON_CAPTION)
+
+    await captions.start(owner(), dataset["id"], "json")
+    await captions.JOBS[dataset["id"]].task
+
+    assert [dataset_items.caption_for(item, "json") for item in dataset_items.list_for(owner(), dataset["id"])] == ["", json.dumps(JSON_CAPTION)]
+    job = captions.state(owner(), dataset["id"])
+    assert (job["state"], job["done"], job["failed"]) == ("done", 1, 1)

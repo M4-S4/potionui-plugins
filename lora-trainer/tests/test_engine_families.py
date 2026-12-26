@@ -3,19 +3,23 @@ from functools import partial
 
 import pytest
 import torch
+from torch import nn
 
 from engine import ENGINE_VERSION
 from engine.config import BF16, INT8_CONVROT, load_config
 from engine.errors import EngineError
 from engine.export import read_lora, save_lora
 from engine import families
-from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, adapter_for, get, register, sample_settings
+from engine.families import FamilyAdapter, Footprint, Layout, LoadTestRecipe, adapter_for, get, register, running_device, sample_settings
 from engine.families.moss_image import MossImageAdapter
 from engine.noise import sample_sigmas
 
 from .test_disk import ShapedDenoiser
 from .test_engine_config import EXAMPLE, SHA, load_edited, write
-from .weight_support import DEPTH, DIM, FFN, PUBLISHED, SIGNATURE, int8_file, moss_entries, moss_file, write_header_file
+from .weight_support import (
+    DEPTH, DIM, FFN, PUBLISHED, SIGNATURE, anima_file, ideogram_file, int8_file, klein_file, krea2_file, moss_entries, moss_file,
+    qwen_image21_file, sdxl_file, write_header_file, z_image_file,
+)
 
 METHODS = {
     "accepts": 1, "load_text_encoder": 1, "encode_captions": 2, "load_vae": 1, "encode_images": 2, "decode": 2,
@@ -112,9 +116,9 @@ def test_register_accepts_a_sample_profile_with_a_dated_measure(monkeypatch):
 
 def test_an_unknown_family_is_a_config_error_that_names_it_and_lists_the_known_ones():
     with pytest.raises(EngineError) as caught:
-        get("sdxl")
+        get("unheard_of")
     assert caught.value.error_class == "config"
-    assert "sdxl" in caught.value.message
+    assert "unheard_of" in caught.value.message
     assert "moss_image" in caught.value.message
 
 
@@ -344,3 +348,24 @@ def test_a_run_file_whose_base_model_format_its_family_does_not_read_is_refused_
     assert caught.value.error_class == "config"
     assert caught.value.detail == {"key": "weights.denoiser.format"}
     assert "fp8" in caught.value.message and "int8_convrot, bf16" in caught.value.message
+
+
+@pytest.mark.parametrize("family, build, count", [
+    ("moss_image", moss_file, 2), ("flux2_klein", klein_file, 5), ("z_image", z_image_file, 7), ("anima", anima_file, 3),
+    ("krea2", krea2_file, 3), ("qwen_image21", qwen_image21_file, 3), ("ideogram4", ideogram_file, 3), ("sdxl", sdxl_file, 70),
+])
+def test_the_blocks_of_a_file_are_weighed_one_by_one_and_nothing_else_of_it_is(tmp_path, family, build, count):
+    path = tmp_path / "weights.safetensors"
+    build(path)
+
+    sizes = get(family).block_bytes(path)
+
+    assert len(sizes) == count and min(sizes) > 0
+    assert sum(sizes) < path.stat().st_size
+
+
+def test_a_model_partly_kept_on_the_processor_runs_on_the_other_device():
+    model = nn.Sequential(nn.Linear(2, 2), nn.Linear(2, 2, device="meta"))
+
+    assert running_device(model).type == "meta"
+    assert running_device(model[0]).type == "cpu"

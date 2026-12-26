@@ -1,3 +1,5 @@
+import { filled } from './values.js';
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 const STEP = 1024;
 const MINUTE = 60;
@@ -5,7 +7,7 @@ const HOUR = 60 * MINUTE;
 const SERVER_TIME = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d+)?$/;
 
 function amount(value) {
-	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+	return Number.isFinite(value) && value >= 0;
 }
 
 export function formatBytes(bytes) {
@@ -41,7 +43,7 @@ export function eventTime(text) {
 }
 
 export function profileName(name) {
-	if (typeof name !== 'string' || !name) return '';
+	if (!filled(name)) return '';
 	const words = name.replaceAll('_', ' ');
 	return words[0].toUpperCase() + words.slice(1);
 }

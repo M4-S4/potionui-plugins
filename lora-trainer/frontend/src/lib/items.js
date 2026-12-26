@@ -1,14 +1,23 @@
 export const ACTIVE = 'active';
 export const EXCLUDED = 'excluded';
+export const PROSE = 'prose';
 
-export function itemCounts(items) {
+export function captionOf(item, style = PROSE) {
+	return (style === PROSE ? item.caption : item.styled_captions?.[style]) ?? '';
+}
+
+export function itemCounts(items, style = PROSE) {
 	const active = items.filter((item) => item.state === ACTIVE);
 	return {
 		total: items.length,
 		active: active.length,
 		excluded: items.length - active.length,
-		uncaptioned: active.filter((item) => !item.caption).length
+		uncaptioned: active.filter((item) => !captionOf(item, style)).length
 	};
+}
+
+export function captionTypes(items, style = PROSE) {
+	return items.filter((item) => item.state === ACTIVE && item.captioned_for?.[style]).map((item) => item.captioned_for[style]);
 }
 
 export function switchedState(item) {
@@ -35,8 +44,8 @@ export function keepSelected(selected, items) {
 	return selected.filter((id) => items.some((item) => item.id === id));
 }
 
-export function captionChanged(item, draft) {
-	return draft.trim() !== item.caption;
+export function captionChanged(item, draft, style = PROSE) {
+	return draft.trim() !== captionOf(item, style);
 }
 
 export function imageLabel(position) {

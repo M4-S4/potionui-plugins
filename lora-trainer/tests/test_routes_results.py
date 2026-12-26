@@ -12,8 +12,8 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_I
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render"}
-CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "merged_steps", "exportable"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model", "person_leak_before"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "person_leak", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
 
@@ -75,8 +75,8 @@ def test_a_run_that_has_not_finished_training_has_no_result(site, trainers, stat
 def test_scoring_computes_the_missing_identity_scores_and_answers_the_result(site, world, faces):
     result = data(site().post(url(world, "scores")))
 
-    assert set(result) == RESULT_KEYS | {"identity_available", "likeness"}
-    assert result["likeness"] == "face"
+    assert set(result) == RESULT_KEYS | {"identity_available", "score_problem", "likeness", "whole_images"}
+    assert (result["likeness"], result["whole_images"]) == ("face", False)
     assert result["identity_available"] is True
     assert scores(result) == {100: pytest.approx(0.0), STEP: pytest.approx(1.0)}
     assert steps_of(result)[1]["samples"] == listed(world, STEP, [pytest.approx(1.0)])
@@ -339,7 +339,7 @@ def test_the_finished_trainings_list_the_runs_to_export_first_then_the_exported_
 
     assert answer["total"] == 4
     assert [run["id"] for run in answer["runs"]] == [exporting["id"], selecting["id"], world.run["id"], done["id"]]
-    assert all(set(run) == VIEW_KEYS | {"dataset"} for run in answer["runs"])
+    assert all(set(run) == VIEW_KEYS | {"dataset", "base_model"} for run in answer["runs"])
 
 
 def test_a_finished_training_names_its_dataset_with_its_cover_or_none_once_the_dataset_is_gone(site, world):
@@ -353,6 +353,19 @@ def test_a_finished_training_names_its_dataset_with_its_cover_or_none_once_the_d
     assert gone["dataset"] is None
 
 
+def test_a_finished_training_names_the_family_and_the_file_it_was_trained_on_and_the_family_alone_once_the_file_is_gone(site, world, catalogue):  # noqa: F811
+    def trained_on():
+        return data(site().get(FINISHED))["runs"][0]["base_model"]
+
+    path = catalogue.models[world.run["base_model_id"]]["path"]
+
+    assert trained_on() == {"family": "MOSS-Image", "file": path.name, "file_size": path.stat().st_size}
+
+    del catalogue.models[world.run["base_model_id"]]
+
+    assert trained_on() == {"family": "MOSS-Image", "file": None, "file_size": None}
+
+
 def test_the_finished_trainings_show_the_last_five_unless_all_are_asked(site, trainers):
     made = [at(runs.DONE) for _ in range(7)]
 
@@ -361,6 +374,18 @@ def test_the_finished_trainings_show_the_last_five_unless_all_are_asked(site, tr
 
     assert (five["total"], [run["id"] for run in five["runs"]]) == (7, [run["id"] for run in made[::-1][:5]])
     assert [run["id"] for run in every["runs"]] == [run["id"] for run in made[::-1]]
+
+
+def test_the_finished_trainings_of_one_dataset_leave_out_the_others(site, world):
+    at(runs.DONE)
+    dataset_id = data(site().get(url(world, "result")))["dataset_id"]
+
+    own = data(site().get(FINISHED, params={"dataset_id": dataset_id}))
+    other = data(site().get(FINISHED, params={"dataset_id": "nope"}))
+
+    assert (own["total"], [run["id"] for run in own["runs"]]) == (1, [world.run["id"]])
+    assert own["runs"][0]["dataset"]["id"] == dataset_id
+    assert other == {"total": 0, "runs": []}
 
 
 def test_another_user_sees_none_of_the_finished_trainings_of_a_user(site, world):

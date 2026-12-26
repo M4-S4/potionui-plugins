@@ -50,7 +50,7 @@ def test_a_trainer_creates_reads_and_lists_a_dataset(site):
     assert {key: dataset[key] for key in FIELDS} == FIELDS
     assert dataset["owner_user_id"] == OWNER
     assert site().get(f"{DATASETS}/{dataset['id']}").json() == {"success": True, "data": dataset}
-    assert site().get(DATASETS).json() == {"success": True, "data": [{**dataset, "cover": None}]}
+    assert site().get(DATASETS).json() == {"success": True, "data": [{**dataset, "cover": None, "images": 0}]}
 
 
 def test_a_user_who_may_not_train_is_refused_a_dataset(site):
@@ -75,6 +75,13 @@ def test_a_dataset_is_renamed_and_deleted_by_its_owner(site):
     refused(site().get(url), 404, "dataset_not_found")
 
 
+def test_the_owner_changes_the_recipe_of_a_dataset(site):
+    url = f"{DATASETS}/{created(site)['id']}"
+
+    assert site().patch(url, json={"recipe": "object"}).json()["data"]["recipe"] == "object"
+    refused(site().patch(url, json={"recipe": "landscape"}), 400, "invalid_recipe")
+
+
 def test_another_user_cannot_reach_a_dataset_or_its_items(site, library):
     dataset = created(site)
     url = f"{DATASETS}/{dataset['id']}"
@@ -95,7 +102,7 @@ def test_an_admin_reads_any_dataset_but_cannot_change_it(site):
     url = f"{DATASETS}/{dataset['id']}"
 
     assert site(ADMIN).get(url).json()["data"] == dataset
-    assert site(ADMIN).get(DATASETS).json()["data"] == [{**dataset, "cover": None}]
+    assert site(ADMIN).get(DATASETS).json()["data"] == [{**dataset, "cover": None, "images": 0}]
     refused(site(ADMIN).patch(url, json={"name": "Renamed"}), 403, "not_the_owner")
 
 

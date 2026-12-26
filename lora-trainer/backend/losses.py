@@ -1,25 +1,17 @@
 import json
 import math
 
-from . import dataset_items, dataset_versions, monitor, run_config, runs
-
-if __name__.count(".") >= 2:
-    from ..engine.protocol import loss_records
-else:
-    from engine.protocol import loss_records
+from . import database, dataset_items, dataset_versions, paths, runs
+from .engine_modules import config, protocol
 
 BANDS = 4
-
-
-def _number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _usable(record, files):
     sigma, loss = record.get("sigma"), record.get("loss")
     return (
         isinstance(record.get("file"), str) and record["file"] in files
-        and _number(sigma) and 0 < sigma <= 1 and _number(loss) and loss >= 0
+        and config.is_real(sigma) and 0 < sigma <= 1 and config.is_real(loss) and loss >= 0
     )
 
 
@@ -59,21 +51,17 @@ def summarize(records, entries):
     }
 
 
-def _items(dataset_id):
-    from src.plugin_api import db
-
-    with db.get_cursor() as cursor:
-        cursor.execute(f"SELECT id, media_ref FROM {dataset_items.TABLE} WHERE dataset_id = ?", (dataset_id,))
-        return {row["id"]: json.loads(row["media_ref"]) for row in cursor.fetchall()}
+def media_refs(dataset_id):
+    found = database.rows(f"SELECT id, media_ref FROM {dataset_items.TABLE} WHERE dataset_id = ?", (dataset_id,))
+    return {row["id"]: json.loads(row["media_ref"]) for row in found}
 
 
 def for_run(user, run_id):
     run = runs.get(user, run_id)
-    version = run_config.version_of(run["dataset_version_id"])
-    folder = run_config.version_folder(run["dataset_version_id"])
-    manifest = json.loads((folder / dataset_versions.MANIFEST_FILE).read_text(encoding="utf-8"))
-    summary = summarize(loss_records(monitor.folder(run_id)), manifest["items"])
-    present = _items(version["dataset_id"])
+    version = dataset_versions.existing(run["dataset_version_id"])
+    manifest = dataset_versions.manifest(version["id"])
+    summary = summarize(protocol.loss_records(paths.run_folder(run_id)), manifest["items"])
+    present = media_refs(version["dataset_id"])
     for image in summary["images"]:
         if image["item_id"] not in present:
             image["item_id"] = None

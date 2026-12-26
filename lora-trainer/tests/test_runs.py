@@ -69,9 +69,9 @@ ALLOWED = {
     "training": {"yielded", "interrupted", "selecting", "failed", "cancelled"},
     "yielded": {"preparing", "interrupted", "cancelled"},
     "interrupted": {"queued", "selecting", "cancelled"},
-    "selecting": {"exporting", "cancelled"},
+    "selecting": {"exporting", "queued", "cancelled"},
     "exporting": {"done", "selecting", "failed"},
-    "done": {"exporting"},
+    "done": {"exporting", "queued"},
     "failed": set(),
     "cancelled": set(),
 }

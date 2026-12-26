@@ -23,8 +23,12 @@ SAMPLED = {"samples.every_steps": 2, "training.max_steps": 2}
 STEPS = 2
 
 
-def loop():
-    return importlib.import_module("engine.loop")
+def hardware():
+    return importlib.import_module("engine.hardware")
+
+
+def compilation():
+    return importlib.import_module("engine.compilation")
 
 
 def memory():
@@ -49,8 +53,8 @@ def fresh_compiler():
 @pytest.fixture
 def readings(engine, monkeypatch):
     resets = []
-    monkeypatch.setattr(loop(), "memory_reading", lambda device: dict(READING))
-    monkeypatch.setattr(loop(), "reset_peaks", resets.append)
+    monkeypatch.setattr(hardware(), "memory_reading", lambda device: dict(READING))
+    monkeypatch.setattr(hardware(), "reset_peaks", resets.append)
     return resets
 
 
@@ -59,10 +63,10 @@ def test_the_memory_reading_of_the_graphics_card_gives_current_peak_and_free_meb
     for name, mebibytes in values.items():
         monkeypatch.setattr(torch.cuda, name, lambda device, mebibytes=mebibytes: mebibytes * MEBIBYTE)
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device: (5 * MEBIBYTE, 12 * MEBIBYTE))
-    assert loop().memory_reading(GRAPHICS_CARD) == {
+    assert hardware().memory_reading(GRAPHICS_CARD) == {
         "allocated_mb": 1.0, "reserved_mb": 2.0, "peak_allocated_mb": 3.0, "peak_reserved_mb": 4.0, "free_mb": 5.0, "total_mb": 12.0,
     }
-    assert loop().memory_reading(PROCESSOR) is None
+    assert hardware().memory_reading(PROCESSOR) is None
 
 
 def test_a_run_on_the_processor_writes_no_memory_event(make_run):
@@ -86,7 +90,7 @@ def test_every_phase_ends_with_one_memory_event_and_the_peaks_start_again_after_
 
 
 def test_the_progress_peaks_stay_the_highest_of_the_run_after_a_phase_reading(make_run, readings, monkeypatch):
-    monkeypatch.setattr(loop(), "memory_peaks", lambda device: (2.0, 3.0))
+    monkeypatch.setattr(hardware(), "memory_peaks", lambda device: (2.0, 3.0))
     run_dir = make_run(training__max_steps=1)
     assert run(run_dir) == 0
     assert [(event["vram_peak_mb"], event["vram_reserved_mb"]) for event in of_type(events(run_dir), "progress")] == [(50.0, 60.0)]
@@ -94,13 +98,13 @@ def test_the_progress_peaks_stay_the_highest_of_the_run_after_a_phase_reading(ma
 
 def test_decoding_goes_to_the_processor_only_when_the_memory_preset_asks_for_it(make_run, monkeypatch):
     asked = []
-    choose = loop().decode_device
+    choose = hardware().decode_device
 
     def spy(config, device):
         asked.append(config.memory_preset.decode_on_cpu)
         return choose(config, device)
 
-    monkeypatch.setattr(loop(), "decode_device", spy)
+    monkeypatch.setattr(hardware(), "decode_device", spy)
     run_dir = make_run(memory_preset__decode_on_cpu=True, **SAMPLED)
     assert run(run_dir) == 0
     assert asked == [True] * len(of_type(events(run_dir), "sample"))
@@ -125,6 +129,53 @@ def test_the_unchecked_blocks_reach_the_checkpointing_of_the_model_blocks(make_r
     assert calls == [(DEPTH, 1)]
 
 
+def run_out_of_memory_at(monkeypatch, step):
+    trainer = importlib.import_module("engine.training").Trainer
+    forward, failures = trainer.micro_step, []
+
+    def hooked(self, batch):
+        loss = forward(self, batch)
+        if self.step == step - 1 and self.denoiser.keeps_blocks:
+            failures.append(step)
+            raise torch.OutOfMemoryError("CUDA out of memory")
+        return loss
+
+    monkeypatch.setattr(trainer, "micro_step", hooked)
+    return failures
+
+
+@pytest.mark.parametrize("step", [1, 3])
+@pytest.mark.parametrize("compiled", [False, True])
+def test_a_run_whose_kept_blocks_do_not_fit_goes_on_without_them_to_the_same_weights(make_run, monkeypatch, fresh_compiler, step, compiled):
+    monkeypatch.setattr(compilation(), "missing_for_compilation", lambda device: None)
+    monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend="eager"))
+    mode = {"memory_preset__compile": "blocks"} if compiled else {}
+    plain = make_run("plain", **mode)
+    assert run(plain) == 0
+    failures = run_out_of_memory_at(monkeypatch, step)
+    kept = make_run("kept", memory_preset__unchecked_blocks=1, **mode)
+    assert run(kept) == 0
+    assert failures == [step]
+    (warning,) = warnings_of(kept)
+    assert warning.startswith("the graphics card ran out of memory with 1 blocks kept")
+    assert finished(kept)["step"] == 4
+    for name, tensor in lora_weights(plain, 4).items():
+        torch.testing.assert_close(lora_weights(kept, 4)[name], tensor, atol=1e-6, rtol=0)
+
+
+def test_a_run_that_keeps_no_block_still_ends_when_the_card_runs_out_of_memory(make_run, monkeypatch):
+    trainer = importlib.import_module("engine.training").Trainer
+
+    def full(self, batch):
+        raise torch.OutOfMemoryError("CUDA out of memory")
+
+    monkeypatch.setattr(trainer, "micro_step", full)
+    run_dir = make_run(memory_preset__unchecked_blocks=1)
+    assert run(run_dir) == 1
+    assert len(warnings_of(run_dir)) == 1
+    assert of_type(events(run_dir), "error")[-1]["class"] == "out_of_memory"
+
+
 @pytest.mark.parametrize("key", ["unchecked_blocks", "offloaded_blocks"])
 def test_more_unchecked_or_offloaded_blocks_than_the_model_has_fail_the_run_as_a_config_error(make_run, key):
     run_dir = make_run(**{f"memory_preset__{key}": DEPTH + 1, "training__max_steps": 1})
@@ -132,6 +183,21 @@ def test_more_unchecked_or_offloaded_blocks_than_the_model_has_fail_the_run_as_a
     error = of_type(events(run_dir), "error")[-1]
     assert error["class"] == "config"
     assert key in error["message"]
+
+
+def test_offloaded_blocks_are_not_part_of_the_model_when_it_moves_to_the_card(make_run, monkeypatch):
+    moved = []
+    adapter = importlib.import_module("engine.families.moss_image").MossImageAdapter
+    move = adapter.move
+
+    def spy(self, component, device):
+        if hasattr(component, "layers"):
+            moved.append([len(list(block.parameters())) > 0 for block in component.layers])
+        return move(self, component, device)
+
+    monkeypatch.setattr(adapter, "move", spy)
+    assert run(make_run(memory_preset__offloaded_blocks=1, training__max_steps=1)) == 0
+    assert moved == [[False] + [True] * (DEPTH - 1)]
 
 
 def test_offloaded_blocks_train_to_the_same_weights_and_draw_the_same_samples_as_plain_ones(make_run, monkeypatch):
@@ -159,13 +225,13 @@ def test_compiling_on_the_processor_is_skipped_with_a_warning_and_the_run_trains
     asked = make_run("asked", memory_preset__compile="blocks")
     assert run(plain) == 0
     assert run(asked) == 0
-    assert warnings_of(asked) == [loop().COMPILE_SKIPPED.format(reason=loop().NOT_ON_CARD)]
+    assert warnings_of(asked) == [compilation().COMPILE_SKIPPED.format(reason=compilation().NOT_ON_CARD)]
     for name, tensor in lora_weights(plain, 4).items():
         torch.testing.assert_close(lora_weights(asked, 4)[name], tensor, atol=0, rtol=0)
 
 
 def test_compiled_blocks_train_to_the_same_weights_as_plain_ones(make_run, monkeypatch, fresh_compiler):
-    monkeypatch.setattr(loop(), "compile_ready", lambda device: None)
+    monkeypatch.setattr(compilation(), "missing_for_compilation", lambda device: None)
     monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend="eager"))
     plain = make_run("plain", training__max_steps=STEPS)
     compiled = make_run("compiled", memory_preset__compile="blocks", training__max_steps=STEPS)
@@ -177,7 +243,7 @@ def test_compiled_blocks_train_to_the_same_weights_as_plain_ones(make_run, monke
 
 
 def test_a_compiler_failing_at_the_first_step_leaves_a_warning_and_the_same_weights_as_a_plain_run(make_run, monkeypatch, fresh_compiler):
-    monkeypatch.setattr(loop(), "compile_ready", lambda device: None)
+    monkeypatch.setattr(compilation(), "missing_for_compilation", lambda device: None)
     monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend=failing_backend))
     plain = make_run("plain")
     failed = make_run("failed", memory_preset__compile="blocks")
@@ -191,7 +257,7 @@ def test_a_compiler_failing_at_the_first_step_leaves_a_warning_and_the_same_weig
 
 
 def test_a_compiler_that_fails_does_not_end_a_run_that_draws_samples_before_its_first_step(make_run, monkeypatch, fresh_compiler):
-    monkeypatch.setattr(loop(), "compile_ready", lambda device: None)
+    monkeypatch.setattr(compilation(), "missing_for_compilation", lambda device: None)
     monkeypatch.setattr(memory(), "compile_blocks", functools.partial(memory().compile_blocks, backend=failing_backend))
     plain = make_run("plain", **SAMPLED)
     failed = make_run("failed", memory_preset__compile="blocks", **SAMPLED)
@@ -205,8 +271,8 @@ def test_a_compiler_that_fails_does_not_end_a_run_that_draws_samples_before_its_
 
 def test_without_triton_the_compile_check_names_it(engine, monkeypatch):
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
-    assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_TRITON
-    assert loop().compile_ready(PROCESSOR) == loop().NOT_ON_CARD
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) == compilation().NO_TRITON
+    assert compilation().missing_for_compilation(PROCESSOR) == compilation().NOT_ON_CARD
 
 
 def test_without_a_c_compiler_the_compile_check_names_it(engine, monkeypatch, tmp_path):
@@ -215,12 +281,12 @@ def test_without_a_c_compiler_the_compile_check_names_it(engine, monkeypatch, tm
     monkeypatch.setattr(sysconfig, "get_paths", lambda: {"include": str(tmp_path)})
     monkeypatch.delenv("CC", raising=False)
     monkeypatch.setattr(shutil, "which", lambda name: None)
-    assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_C_COMPILER
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) == compilation().NO_C_COMPILER
     monkeypatch.setenv("CC", "/opt/cc")
-    assert loop().compile_ready(GRAPHICS_CARD) is None
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) is None
     monkeypatch.delenv("CC")
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/gcc" if name == "gcc" else None)
-    assert loop().compile_ready(GRAPHICS_CARD) is None
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) is None
 
 
 def test_without_python_headers_the_compile_check_names_them(engine, monkeypatch, tmp_path):
@@ -229,13 +295,13 @@ def test_without_python_headers_the_compile_check_names_them(engine, monkeypatch
     monkeypatch.delenv("CPATH", raising=False)
     monkeypatch.delenv("C_INCLUDE_PATH", raising=False)
     monkeypatch.setattr(sysconfig, "get_paths", lambda: {"include": str(tmp_path / "none")})
-    assert loop().compile_ready(GRAPHICS_CARD) == loop().NO_PYTHON_HEADERS
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) == compilation().NO_PYTHON_HEADERS
     (tmp_path / "Python.h").write_text("")
     monkeypatch.setenv("C_INCLUDE_PATH", f"/nowhere:{tmp_path}")
-    assert loop().compile_ready(GRAPHICS_CARD) is None
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) is None
     monkeypatch.delenv("C_INCLUDE_PATH")
     monkeypatch.setattr(sysconfig, "get_paths", lambda: {"include": str(tmp_path)})
-    assert loop().compile_ready(GRAPHICS_CARD) is None
+    assert compilation().missing_for_compilation(GRAPHICS_CARD) is None
 
 
 def test_samples_before_training_left_out_start_the_samples_at_the_first_interval(make_run):

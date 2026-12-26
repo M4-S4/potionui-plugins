@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
@@ -46,8 +48,32 @@ def compile_blocks(blocks, backend="inductor"):
 
 
 def _frozen(block):
-    yield from (parameter for parameter in block.parameters() if not parameter.requires_grad)
-    yield from block.buffers()
+    for owner in block.modules():
+        for held in (owner._parameters, owner._buffers):
+            yield from ((held, name, tensor) for name, tensor in held.items() if tensor is not None and not tensor.requires_grad)
+
+
+def _staged(tensor, data):
+    return nn.Parameter(data, requires_grad=False) if isinstance(tensor, nn.Parameter) else data
+
+
+@contextmanager
+def set_aside(blocks, count):
+    waiting = list(blocks)[:count]
+    for index in range(len(waiting)):
+        blocks[index] = nn.Identity()
+    try:
+        yield
+    finally:
+        for index, block in enumerate(waiting):
+            blocks[index] = block
+
+
+def _pinned(home):
+    try:
+        return home.pin_memory()
+    except RuntimeError:
+        return home
 
 
 def offload_blocks(blocks, count, device, stage=None):
@@ -56,18 +82,18 @@ def offload_blocks(blocks, count, device, stage=None):
     handles, offloaded = [], []
     for block in list(blocks)[:count]:
         entries = []
-        for tensor in _frozen(block):
+        for held, name, tensor in _frozen(block):
             home = tensor.data.to("cpu")
-            entries.append((tensor, home.pin_memory() if pin else home))
-            tensor.data = entries[-1][1]
+            tensor.data = _pinned(home) if pin else home
+            entries.append((held, name, tensor))
 
         def load(_module, _inputs, entries=entries):
-            for tensor, home in entries:
-                tensor.data = stage(home)
+            for held, name, tensor in entries:
+                held[name] = _staged(tensor, stage(tensor.data))
 
         def unload(_module, _inputs, _output, entries=entries):
-            for tensor, home in entries:
-                tensor.data = home
+            for held, name, tensor in entries:
+                held[name] = tensor
 
         handles += [block.register_forward_pre_hook(load), block.register_forward_hook(unload)]
         setattr(block, OFFLOADED, True)

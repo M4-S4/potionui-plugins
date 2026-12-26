@@ -61,8 +61,8 @@
     {
       "id": "lora-trainer",
       "name": "LoRA Trainer",
-      "version": "0.3.1",
-      "description": "Train a LoRA of a person from your own images on this server, choose the best checkpoint from its samples and export it to the models",
+      "version": "0.4.0",
+      "description": "Train a LoRA of a person, a style, an object, an animal, a piece of clothing, a place or a pose from your own images on this server, choose the best checkpoint from its samples and export it to the models",
       "license": "GPL-3.0",
       "source": {
         "repository": "M4-S4/potionui-plugins",
@@ -73,8 +73,8 @@
         "plugin_api": null
       },
       "release": {
-        "archive": "https://github.com/M4-S4/potionui-plugins/releases/download/lora-trainer-v0.3.1/lora-trainer-0.3.1.zip",
-        "sha256": "489dff8506740371f28a48f37b55376892e1ac7b05e191e0db6f65b690c7107c"
+        "archive": null,
+        "sha256": null
       }
     }
   ]

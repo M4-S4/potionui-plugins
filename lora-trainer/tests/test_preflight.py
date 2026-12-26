@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from PIL import Image, ImageFilter
 
-from backend import compat, preflight
-from backend.recipes import CHARACTER, OBJECT, STYLE
+from backend import compat, image_checks, preflight
+from backend.recipes import CHARACTER, CLOTHING, CREATURE, OBJECT, PLACE, POSE, STYLE
 from engine.config import Buckets
 
 SIDE = 512
@@ -46,7 +46,7 @@ def dataset(tmp_path, sharp_file):
             path = tmp_path / f"{index:04d}.png"
             shutil.copy(sharp_file, path)
             caption = captions.get(index, "a woman in a park") if captions else "a woman in a park"
-            images.append(preflight.ImageInput(item_id=f"item-{index}", path=path, caption=caption))
+            images.append(image_checks.ImageInput(item_id=f"item-{index}", path=path, caption=caption))
         return images
 
     return build
@@ -65,8 +65,12 @@ def one_face_each(paths, min_score):
     return [[{"x": 0, "y": 0, "width": 10, "height": 10, "score": 0.9}] for _ in paths]
 
 
+def all_large(paths):
+    return [0.5] * len(paths)
+
+
 def check(images, embed_images=distinct_vectors, detect_faces=one_face_each):
-    return preflight.check_images(images, CHARACTER, TRIGGER, BUCKETS, embed_images, detect_faces)
+    return image_checks.check_images(images, CHARACTER, TRIGGER, BUCKETS, embed_images, detect_faces)
 
 
 def codes(findings):
@@ -113,7 +117,7 @@ def test_a_recipe_that_is_not_about_a_face_does_not_look_for_faces(dataset, reci
         asked.append(paths)
         return [[] for _ in paths]
 
-    findings = preflight.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect)
+    findings = image_checks.check_images(dataset(), recipe, TRIGGER, BUCKETS, distinct_vectors, detect, subject_shares=all_large)
 
     assert asked == []
     assert not {"no_face", "face_model_missing"} & set(codes(findings))
@@ -193,7 +197,7 @@ def test_an_image_at_nine_tenths_of_the_training_area_or_more_is_not_low_resolut
     noise((500, 450)).save(images[6].path)
     near = dataclasses.replace(BUCKETS, area=250000)
 
-    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
 
     assert "low_resolution" not in codes(findings)
 
@@ -203,7 +207,7 @@ def test_an_image_just_under_nine_tenths_of_the_training_area_is_low_resolution(
     noise((500, 449)).save(images[6].path)
     near = dataclasses.replace(BUCKETS, area=250000)
 
-    findings = preflight.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, CHARACTER, TRIGGER, near, distinct_vectors, one_face_each)
 
     assert only(findings, "low_resolution").item_id == "item-6"
 
@@ -213,7 +217,7 @@ def test_a_small_image_that_is_enlarged_says_so_instead_of_training_at_a_lower_r
     noise((SIDE, BUCKETS.step)).save(images[6].path)
     enlarged = dataclasses.replace(BUCKETS, upscale=True)
 
-    finding = only(preflight.check_images(images, CHARACTER, TRIGGER, enlarged, distinct_vectors, one_face_each), "low_resolution")
+    finding = only(image_checks.check_images(images, CHARACTER, TRIGGER, enlarged, distinct_vectors, one_face_each), "low_resolution")
 
     assert finding.severity == preflight.WARNING
     assert finding.message == (
@@ -275,7 +279,7 @@ def test_images_exactly_at_the_duplicate_threshold_are_reported(dataset):
         vectors[7] = vectors[2]
         return vectors
 
-    findings = preflight.check_images(images, recipe, TRIGGER, BUCKETS, embed, one_face_each)
+    findings = image_checks.check_images(images, recipe, TRIGGER, BUCKETS, embed, one_face_each)
 
     assert only(findings, "near_duplicates").item_id == "item-7"
 
@@ -284,7 +288,7 @@ def test_an_image_exactly_at_the_training_area_is_not_low_resolution(dataset):
     images = dataset()
     exact = dataclasses.replace(BUCKETS, area=SIDE * SIDE)
 
-    findings = preflight.check_images(images, CHARACTER, TRIGGER, exact, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, CHARACTER, TRIGGER, exact, distinct_vectors, one_face_each)
 
     assert "low_resolution" not in codes(findings)
 
@@ -292,9 +296,9 @@ def test_an_image_exactly_at_the_training_area_is_not_low_resolution(dataset):
 def test_an_image_exactly_at_the_blur_threshold_is_not_blurry(dataset, sharp_file):
     images = dataset()
     with Image.open(sharp_file) as picture:
-        recipe = dataclasses.replace(CHARACTER, blur_variance=preflight.sharpness(picture))
+        recipe = dataclasses.replace(CHARACTER, blur_variance=image_checks.sharpness(picture))
 
-    findings = preflight.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each)
+    findings = image_checks.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each)
 
     assert "blurry_image" not in codes(findings)
 
@@ -346,8 +350,8 @@ def test_a_blurry_image_gives_a_warning(dataset):
 
 
 def test_sharpness_does_not_depend_on_the_resolution_of_the_image():
-    small = preflight.sharpness(checkerboard(SIDE, 8))
-    large = preflight.sharpness(checkerboard(SIDE * 4, 32))
+    small = image_checks.sharpness(checkerboard(SIDE, 8))
+    large = image_checks.sharpness(checkerboard(SIDE * 4, 32))
 
     assert small > CHARACTER.blur_variance
     assert large == pytest.approx(small, rel=0.05)
@@ -555,3 +559,81 @@ def test_an_image_that_shows_several_faces_gives_a_warning_with_their_number(dat
     assert "3 faces" in finding.message
     assert "no_face" not in codes(findings)
     assert preflight.summarize(findings).can_launch
+
+
+def people_findings(images, recipe, face_vectors, embed_images=distinct_vectors):
+    findings = image_checks.check_images(
+        images, recipe, TRIGGER, BUCKETS, embed_images, one_face_each, subject_shares=all_large, face_vectors=face_vectors,
+    )
+    return [finding for finding in findings if finding.code in {"same_person", "people_not_compared", "images_alike"}]
+
+
+@pytest.mark.parametrize("recipe", [CLOTHING, POSE])
+@pytest.mark.parametrize("same, found", [(6, []), (7, [("same_person", {"count": 7, "images": 12})])])
+def test_one_person_on_more_than_half_of_the_images_gives_a_warning(dataset, recipe, same, found):
+    findings = people_findings(dataset(12), recipe, lambda paths: [[1.0, *[0.0] * 12] if row < same else vector for row, vector in enumerate([0.0, *entry] for entry in distinct_vectors(paths))])
+
+    assert [(finding.code, finding.detail) for finding in findings] == found
+    assert all(finding.severity == preflight.WARNING for finding in findings)
+
+
+def test_images_without_a_face_are_not_counted_as_one_person(dataset):
+    assert people_findings(dataset(12), CLOTHING, lambda paths: [None] * len(paths)) == []
+
+
+def test_missing_face_models_are_said_for_a_type_that_shows_people_only(dataset):
+    def missing(paths):
+        raise FileNotFoundError
+
+    assert [codes(people_findings(dataset(12), recipe, missing)) for recipe in (CLOTHING, POSE, PLACE, OBJECT)] == [["people_not_compared"]] * 2 + [[]] * 2
+
+
+@pytest.mark.parametrize("recipe, expected", [(POSE, ["images_alike"]), (CLOTHING, [])])
+def test_images_that_look_alike_as_a_whole_give_one_warning_for_a_pose(dataset, recipe, expected):
+    limit = POSE.alike_cosine
+    close = [(limit + 0.02) ** 0.5, (1 - limit - 0.02) ** 0.5]
+
+    def embed(paths):
+        return [[close[0], *(close[1] * value for value in vector)] for vector in distinct_vectors(paths)]
+
+    assert codes(people_findings(dataset(12), recipe, lambda paths: [None] * len(paths), embed)) == expected
+    assert codes(people_findings(dataset(12), recipe, lambda paths: [None] * len(paths))) == []
+
+
+def subject_findings(images, recipe, subject_shares):
+    findings = image_checks.check_images(images, recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each, subject_shares=subject_shares)
+    return [finding for finding in findings if finding.code in {"small_subject", "no_subject", "matting_model_missing"}]
+
+
+@pytest.mark.parametrize("recipe", [OBJECT, CREATURE])
+def test_an_image_where_the_subject_is_too_small_or_absent_gives_a_warning(dataset, recipe):
+    limit = recipe.min_subject_share
+    images = dataset(4)
+
+    findings = subject_findings(images, recipe, lambda paths: [limit, limit / 2, 0.0, 1.0])
+
+    assert [(finding.code, finding.item_id, finding.severity) for finding in findings] == [
+        ("small_subject", "item-1", preflight.WARNING), ("no_subject", "item-2", preflight.WARNING),
+    ]
+    assert findings[0].detail == {"share": limit / 2, "threshold": limit}
+
+
+def test_a_very_small_subject_is_never_said_to_fill_nothing(dataset):
+    [finding] = subject_findings(dataset(1), CREATURE, lambda paths: [0.002])
+
+    assert "about 1 %" in finding.message
+
+
+@pytest.mark.parametrize("recipe", [CHARACTER, STYLE])
+def test_the_size_of_the_subject_is_not_looked_at_for_a_person_or_a_style(dataset, recipe):
+    assert subject_findings(dataset(2), recipe, lambda paths: pytest.fail("no subject may be cut out")) == []
+
+
+def test_without_a_background_removal_model_one_warning_says_what_is_lost(dataset):
+    def missing(paths):
+        raise FileNotFoundError("no model")
+
+    [finding] = subject_findings(dataset(3), CREATURE, missing)
+
+    assert (finding.code, finding.severity, finding.item_id) == ("matting_model_missing", preflight.WARNING, None)
+    assert "BiRefNet" in finding.message

@@ -19,6 +19,8 @@ import {
 	getGeneration,
 	clearCache,
 	getCache,
+	getFilm,
+	getLive,
 	getLosses,
 	listFinished,
 	getPurge,
@@ -29,6 +31,7 @@ import {
 	getSocketTicket,
 	getStatus,
 	findBaseModels,
+	findPresets,
 	listDatasets,
 	listItems,
 	listModels,
@@ -36,7 +39,6 @@ import {
 	normalizeError,
 	purgeRun,
 	removeItem,
-	renameDataset,
 	resumeRun,
 	finishRun,
 	runPreflight,
@@ -46,11 +48,13 @@ import {
 	setItemState,
 	setVariants,
 	startCaptions,
+	keepCaptions,
 	startLoadTest,
 	mergeCheckpoints,
 	drawSamples,
 	refineScore,
 	stopRun,
+	updateDataset,
 	uploadToLibrary
 } from './client.js';
 
@@ -72,17 +76,19 @@ const ROUTES = [
 	['listDatasets', () => listDatasets, [], 'plugin', 'GET', '/datasets', undefined],
 	['createDataset', () => createDataset, [{ name: 'Ann', recipe: 'character' }], 'plugin', 'POST', '/datasets', { name: 'Ann', recipe: 'character' }],
 	['getDataset', () => getDataset, ['d 1'], 'plugin', 'GET', '/datasets/d%201', undefined],
-	['renameDataset', () => renameDataset, ['d/1', 'New'], 'plugin', 'PATCH', '/datasets/d%2F1', { name: 'New' }],
+	['updateDataset', () => updateDataset, ['d/1', { name: 'New' }], 'plugin', 'PATCH', '/datasets/d%2F1', { name: 'New' }],
 	['deleteDataset', () => deleteDataset, ['d1'], 'plugin', 'DELETE', '/datasets/d1', undefined],
 	['listItems', () => listItems, ['d1'], 'plugin', 'GET', '/datasets/d1/items', undefined],
 	['addItems', () => addItems, ['d1', [{ kind: 'library', item_id: 'u1' }]], 'plugin', 'POST', '/datasets/d1/items', { refs: [{ kind: 'library', item_id: 'u1' }] }],
-	['setCaption', () => setCaption, ['i?1', 'a smile'], 'plugin', 'PATCH', '/items/i%3F1', { caption: 'a smile' }],
+	['setCaption', () => setCaption, ['i?1', 'a smile', 'tags'], 'plugin', 'PATCH', '/items/i%3F1', { caption: 'a smile', style: 'tags' }],
 	['setVariants', () => setVariants, ['i1', ['sitting']], 'plugin', 'PATCH', '/items/i1', { variants: ['sitting'] }],
 	['setItemState', () => setItemState, ['i1', 'excluded'], 'plugin', 'PATCH', '/items/i1', { state: 'excluded' }],
 	['removeItem', () => removeItem, ['i1'], 'plugin', 'DELETE', '/items/i1', undefined],
 	['getCaptionWriter', () => getCaptionWriter, [], 'plugin', 'GET', '/captions/writer', undefined],
 	['getCaptionJob', () => getCaptionJob, ['d1'], 'plugin', 'GET', '/datasets/d1/captions', undefined],
-	['startCaptions', () => startCaptions, ['d1'], 'plugin', 'POST', '/datasets/d1/captions', undefined],
+	['startCaptions', () => startCaptions, ['d1', 'tags'], 'plugin', 'POST', '/datasets/d1/captions?style=tags', undefined],
+	['startCaptions again', () => startCaptions, ['d1', 'tags', true], 'plugin', 'POST', '/datasets/d1/captions?style=tags&rewrite=true', undefined],
+	['keepCaptions', () => keepCaptions, ['d1'], 'plugin', 'POST', '/datasets/d1/captions/keep', undefined],
 	['cancelCaptions', () => cancelCaptions, ['d1'], 'plugin', 'DELETE', '/datasets/d1/captions', undefined],
 	['runPreflight', () => runPreflight, ['d1', { models: { vae: 'v' } }], 'plugin', 'POST', '/datasets/d1/preflight', { models: { vae: 'v' } }],
 	['listModels', () => listModels, ['text encoder'], 'app', 'GET', '/api/models?model_type=text%20encoder&limit=500&include_tags=false', undefined],
@@ -90,6 +96,7 @@ const ROUTES = [
 	['listModels for a user', () => listModels, ['vae', false], 'app', 'GET', '/api/models?model_type=vae&limit=500&include_tags=false', undefined],
 	['getLibraryItem', () => getLibraryItem, ['u/1'], 'app', 'GET', '/api/library/items/u%2F1', undefined],
 	['getGeneration', () => getGeneration, ['g/1'], 'app', 'GET', '/api/generations/history/g%2F1', undefined],
+	['findPresets', () => findPresets, ['d 1', { family: 'moss_image', memory_preset: null }], 'plugin', 'POST', '/datasets/d%201/presets', { family: 'moss_image', memory_preset: null }],
 	['findBaseModels', () => findBaseModels, [['m1', 'm2']], 'plugin', 'POST', '/base-models', { model_ids: ['m1', 'm2'] }],
 	['findBaseModels with the encoders and VAEs to compare', () => findBaseModels, [['m1'], { text_encoder_ids: ['t1'], vae_ids: ['v1', 'v2'] }], 'plugin', 'POST', '/base-models', { model_ids: ['m1'], text_encoder_ids: ['t1'], vae_ids: ['v1', 'v2'] }],
 	['listRuns', () => listRuns, [], 'plugin', 'GET', '/runs', undefined],
@@ -104,8 +111,9 @@ const ROUTES = [
 	['sampleRun', () => sampleRun, ['r 1', { prompt: 'zxq' }], 'plugin', 'POST', '/runs/r%201/sample', { prompt: 'zxq' }],
 	['setPeriods', () => setPeriods, ['r1', { sample_every: 0 }], 'plugin', 'POST', '/runs/r1/periods', { sample_every: 0 }],
 	['getRunEvents', () => getRunEvents, ['r1', 120], 'plugin', 'GET', '/runs/r1/events?offset=120&limit=2000', undefined],
-	['listFinished', () => listFinished, [false], 'plugin', 'GET', '/finished', undefined],
-	['listFinished', () => listFinished, [true], 'plugin', 'GET', '/finished?all=true', undefined],
+	['listFinished', () => listFinished, ['d/1', false], 'plugin', 'GET', '/finished?dataset_id=d%2F1', undefined],
+	['listFinished', () => listFinished, ['d/1', true], 'plugin', 'GET', '/finished?dataset_id=d%2F1&all=true', undefined],
+	['getLive', () => getLive, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/live', undefined],
 	['getLosses', () => getLosses, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/losses', undefined],
 	['getResult', () => getResult, ['r/1'], 'plugin', 'GET', '/runs/r%2F1/result', undefined],
 	['computeScores', () => computeScores, ['r 1'], 'plugin', 'POST', '/runs/r%201/scores', undefined],
@@ -136,7 +144,7 @@ test('a JSON body goes with its content type, a request without one sends no hea
 	const api = fakeApi();
 
 	await setCaption(api, 'i1', 'x');
-	await startCaptions(api, 'd1');
+	await startCaptions(api, 'd1', 'prose');
 
 	assert.deepEqual(api.calls[0].headers, { 'Content-Type': 'application/json' });
 	assert.equal(api.calls[1].headers, undefined);

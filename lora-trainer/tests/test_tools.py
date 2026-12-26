@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from backend import datasets, planning, routes_runs, runs, tools
+from backend import datasets, planning, routes_runs, runs, tools, views
 from backend.errors import Invalid
 from src.plugin_api import ToolContext
 
@@ -55,7 +55,7 @@ def test_the_datasets_of_the_user_are_listed_without_those_of_others(people):
     assert len(answer(tools.DatasetsTool, ADMIN)["datasets"]) == 2
 
 
-def test_the_runs_of_the_user_come_newest_first_with_their_state_steps_and_family(people):
+def test_the_runs_of_the_user_come_newest_first_with_their_state_steps_and_family(people, catalogue):
     first = runs.insert(OWNER, "01M4NGDDGASNZ1SFY7236C95QW", "m", "a" * 64, CONFIG)
     second = at(runs.TRAINING)
     runs.insert(OTHER, "01M4NGDDGASNZ1SFY7236C95QW", "m", "a" * 64, CONFIG)
@@ -67,7 +67,7 @@ def test_the_runs_of_the_user_come_newest_first_with_their_state_steps_and_famil
     assert listed[0]["state"] == runs.TRAINING
 
 
-def test_one_run_is_read_with_its_checkpoints_and_another_users_run_is_not_found(people):
+def test_one_run_is_read_with_its_checkpoints_and_another_users_run_is_not_found(people, catalogue):
     run = runs.insert(OWNER, "01M4NGDDGASNZ1SFY7236C95QW", "m", "a" * 64, CONFIG)
 
     read = answer(tools.RunTool, OWNER, run_id=run["id"])
@@ -100,7 +100,7 @@ def launcher(people, monkeypatch):
         seen.created.append((user.id, app.version, body.dataset_id, routes_runs.plan_of(body)))
         if user.id == OTHER:
             raise Invalid("preflight_failed", "The run cannot start. See the findings.")
-        return {"id": "RUN", "state": runs.QUEUED, "step": 0, routes_runs.CONFIG: {"family": "moss_image", "training": {"max_steps": 1800}}}
+        return {"id": "RUN", "state": runs.QUEUED, "step": 0, views.CONFIG: {"family": "moss_image", "training": {"max_steps": 1800}}}
 
     monkeypatch.setattr(planning, "preflight", preflight)
     monkeypatch.setattr(routes_runs, "created", created)
@@ -116,12 +116,12 @@ def confirm(user_id, **arguments):
 def test_the_plan_runs_the_check_on_the_running_core_and_gives_a_launch_token_only_when_the_run_can_start(launcher):
     planned = answer(tools.PlanTool, OWNER, dataset_id=DATASET, models=MODELS, options={"max_steps": 1800})
 
-    assert launcher.checks == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"max_steps": 1800}, "family": None})]
+    assert launcher.checks == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"max_steps": 1800}, "family": None, "start_from": None})]
     assert launcher.checks[0][1] is not None
     assert planned["can_launch"] is True and planned["launch_token"] and planned["token_expires_in_s"] == tools.TOKEN_SECONDS
     launcher.can_launch = False
     assert "launch_token" not in answer(tools.PlanTool, OWNER, dataset_id=DATASET, models=MODELS)
-    assert call(tools.PlanTool, OWNER, dataset_id=DATASET, models={"denoiser": "den"}).error.startswith("invalid_plan")
+    assert call(tools.PlanTool, OWNER, dataset_id=DATASET, models={"vae": "vae"}).error.startswith("invalid_plan")
 
 
 def test_the_start_preview_launches_nothing_and_the_confirmed_start_launches_the_planned_run_once(launcher):
@@ -134,7 +134,7 @@ def test_the_start_preview_launches_nothing_and_the_confirmed_start_launches_the
     assert preview.success and preview.preview.action == "Start a LoRA training run" and launcher.created[1:] == []
     assert any("1800" in item for item in preview.preview.items)
     assert started.success and json.loads(started.data)["id"] == "RUN"
-    assert launcher.created == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"rank": 8}, "family": None})]
+    assert launcher.created == [(OWNER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {"rank": 8}, "family": None, "start_from": None})]
     assert not again.success and again.error.startswith("launch_token_invalid")
 
 
@@ -148,4 +148,4 @@ def test_a_token_of_another_user_an_expired_token_or_a_refused_launch_starts_not
 
     theirs = answer(tools.PlanTool, OTHER, dataset_id=DATASET, models=MODELS)["launch_token"]
     assert confirm(OTHER, launch_token=theirs).error.startswith("preflight_failed")
-    assert launcher.created == [(OTHER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {}, "family": None})]
+    assert launcher.created == [(OTHER, tools.compat.running_version(), DATASET, {"models": MODELS, "options": {}, "family": None, "start_from": None})]

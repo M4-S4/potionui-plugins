@@ -9,10 +9,7 @@ from typing import Optional
 
 import psutil
 
-if __name__.count(".") >= 2:
-    from ..engine.protocol import STOP, Control, read_state
-else:
-    from engine.protocol import STOP, Control, read_state
+from .engine_modules import protocol
 
 ENGINE_MODULE = "engine"
 OUTPUT_FILE = "engine.out"
@@ -87,7 +84,7 @@ def names_run_dir(process, run_dir):
 
 def adopt(run_dir) -> Optional[Engine]:
     try:
-        state = read_state(run_dir)
+        state = protocol.read_state(run_dir)
     except (OSError, ValueError):
         return None
     pid = state.get("pid") if isinstance(state, dict) else None
@@ -211,7 +208,7 @@ def kill(engine, timeout=KILL_TIMEOUT) -> bool:
 def stop(engine, run_dir, grace) -> bool:
     ended = True
     if alive(engine):
-        Control(run_dir).request(STOP)
+        protocol.Control(run_dir).request(protocol.STOP)
         ended = wait(engine, grace)
     kill(engine)
     return ended
