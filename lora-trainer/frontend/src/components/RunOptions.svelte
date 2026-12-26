@@ -29,7 +29,7 @@
 	const SHOWN_WHEN = { face_weight: ({ likeness }) => likeness === 'face', weight_on_face: ({ shows_people: people }) => people === true };
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
 	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
-	const QUALITY_HELP = 'These options are off by default, except the preservation for an Animal on MOSS-Image. Only the anchor and the preservation were measured, on one character and, for the preservation, one creature: preservation at 1 on every step gave the best result, the lighter settings gave little. Change one at a time to compare.';
+	const QUALITY_HELP = 'These options are off by default, except the preservation for an Animal and for Clothing on MOSS-Image. Only the anchor and the preservation were measured, on one character and, for the preservation, one creature and one outfit: preservation at 1 on every step gave the best result, the lighter settings gave little. Change one at a time to compare.';
 	const EXTRA_HELP = 'Each image is also trained at the sizes ticked here. A smaller size makes the steps shorter on average; the cached images take more room on disk.';
 	const UPSCALE_HELP = 'Images smaller than the training resolution are enlarged to it. Larger images are always reduced to it.';
 	const DROPOUT_HELP = 'The share of the steps trained without the caption, from 0 to less than 1: 0.05 is 5 % of them. 0 turns it off.';

@@ -122,7 +122,7 @@ Choose the base model first: the presets and their times follow it.
 | Recommended | The options of the recipe, listed below, with the steps set for your images | The default. Measured for Character only, on MOSS-Image and FLUX.2 Klein 4B. |
 | Trigger word only | Recommended, with the preservation on | What you trained appears far less without the trigger word. |
 
-For an Animal on MOSS-Image, Recommended already has the preservation on, so there is no separate Trigger word only card. Quick try keeps it off there. To train at full length without it, set **Preservation weight** to 0.
+For an Animal or Clothing on MOSS-Image, Recommended already has the preservation on, so there is no separate Trigger word only card. Quick try keeps it off there. To train at full length without it, set **Preservation weight** to 0.
 
 When you change an option, no preset is marked any more, except for the seed, the sample prompts and the images per prompt; choosing a card brings its options back. A run that starts from a LoRA keeps the rank, the alpha and the adapter of that LoRA with every preset.
 
@@ -155,9 +155,9 @@ When you change an option, no preset is marked any more, except for the seed, th
 - **The rank.** The alpha follows the rank you type as long as the two are equal.
 - **The graphics card.** It sets the memory settings and the times, never what the LoRA learns: the same dataset gets the same steps on every card.
 
-- **Trigger word only.** It is on by default for an Animal on MOSS-Image, and off for every other type and model, where it was not measured or stays your choice.
+- **Trigger word only.** It is on by default for an Animal and for Clothing on MOSS-Image, and off for every other type and model, where it was not measured or stays your choice.
 
-Only the Character steps for 17 images were measured. An Animal was tried at 900 steps with 15 images on MOSS-Image. The rest comes from what the makers of the models and of training tools advise, which differs widely from one to the other, and was not measured here.
+Only the Character steps for 17 images were measured. An Animal was tried at 900 steps and Clothing at 1 200, with 15 images each, on MOSS-Image. The rest comes from what the makers of the models and of training tools advise, which differs widely from one to the other, and was not measured here.
 
 ### Time and memory
 
@@ -201,7 +201,18 @@ On an Animal, one invented creature trained twice on MOSS-Image with the same 15
 | Images without the trigger word that show it | 4 of 4 | 0 of 4 |
 | Other animals that take some of its traits | 2 of 4 | 0 of 4 |
 
-This is why it is on by default for that type on that model.
+On Clothing, one outfit trained twice on MOSS-Image with the same 15 made-up images, each on another person, 1 200 steps and the default options, on the same card, judged by eye too:
+
+| | Without it | Trigger word only |
+|---|---|---|
+| Time of a step | 2.0 seconds | 4.4 seconds |
+| Whole run | 1 h 02 | 1 h 52 |
+| Images with the trigger word that show the outfit | 8 of 8 | 8 of 8 |
+| Images without the trigger word that show it | 4 of 4 | 0 of 4 |
+| Other clothes that take some of its traits | 4 of 4 | 1 of 4 |
+| People at the last step (0.21 before training, lower is better) | 0.38 | 0.32 |
+
+This is why it is on by default for these two types on that model.
 
 Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1; both stay adjustable under Quality, experimental. It was not measured with the other recipes. For Character, it was not measured with the steps, the alpha of 16, the second training size and the caption dropout it uses by default.
 
@@ -295,7 +306,7 @@ A LoKr adapter is compiled too, but keeps its computation in float32. A run crea
 
 ### Quality, experimental
 
-These options are off by default, except the preservation for an Animal on MOSS-Image. Anchor weight was measured on one character only, Preservation weight on one character and one creature. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
+These options are off by default, except the preservation for an Animal and for Clothing on MOSS-Image. Anchor weight was measured on one character only, Preservation weight on one character, one creature and one outfit. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
 
 | Option | Off at | Range | What it does |
 |---|---|---|---|
@@ -303,7 +314,7 @@ These options are off by default, except the preservation for an Animal on MOSS-
 | Rank at high noise | 0 | 0 to Rank | On each step, keeps only this many ranks of every LoRA when the noise is full and every rank when there is no noise, in between in proportion. The samples and the exported LoRA use every rank. |
 | Weight outside the face | 1 | 0 to 1 | Character only. The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
 | Weight on the face | 1 | 0 to 1 | Clothing and Pose only. The loss inside the box of the largest face found on each image takes this weight; outside the box it stays 1. Meant to make the LoRA learn less of the people. |
-| Preservation weight | 0 | 0 to 1000 | 1 by default for an Animal on MOSS-Image. After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
+| Preservation weight | 0 | 0 to 1000 | 1 by default for an Animal and for Clothing on MOSS-Image. After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
 | Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
 | Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
 
@@ -365,7 +376,7 @@ No model of the server compares two poses, so the language model that writes the
 
 The score of an Object, Animal or Clothing run and the check of the size of the subject need a background removal model, BiRefNet, in the `detection_segm` folder of the models of the server. The Remove background tool of PotionUI uses the same file and offers to download it. LoRA Trainer never downloads it.
 
-The model keeps what stands out most in the image. On 65 public photos with one animal each, it kept the animal on 26 of the 27 where the animal filled more than 15 % of the frame. Where the animal filled less than 5 %, it took a larger thing beside it, such as a car or a sofa, on 10 photos of 17; the other 7 got the warning about a small subject. So crop the images around the subject. For Clothing, the model keeps the person with the garment: the score then says how close the dressed person looks, not the garment alone.
+The model keeps what stands out most in the image. On 65 public photos with one animal each, it kept the animal on 26 of the 27 where the animal filled more than 15 % of the frame. Where the animal filled less than 5 %, it took a larger thing beside it, such as a car or a sofa, on 10 photos of 17; the other 7 got the warning about a small subject. So crop the images around the subject. For Clothing, the model keeps the person with the garment: the score then says how close the dressed person looks, not the garment alone. In the trial of one outfit it gave 0.86 to another folk dress with none of its traits, and 0.80 to an image that shows them all: judge a garment by eye.
 
 Without it, the Check says that subjects were not looked at, and the score compares whole images, which the Results tab says beside the score. A run keeps the way its first score was made, so its scores stay comparable: the runs already scored before this version stay on whole images, and a run scored on subjects cut out waits for the model if the file is removed. The subjects cut out are kept, so each image is computed once. The graphics card does the work when it is free, the processor otherwise: the first Check of 15 images then takes about 5 minutes on 4 cores.
 
@@ -444,7 +455,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
 
 ## Limits
 
-- The Style, Object, Animal, Clothing, Place and Pose types have not been measured on a real run yet: Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. The thresholds of the Same person and Images that look alike warnings were set on small public photos, close portraits for the first; a small or turned face can be missed. The score of a Style or a Place says how close a sample looks to the dataset, content included. The score of an Object or an Animal says how close the subject looks, and was not checked against the eye yet: it can miss a small detail, such as a marking or a logo.
+- Animal and Clothing were tried on MOSS-Image only, on one invented creature and one outfit made with an image model. Style and Object have not been tried on a real run yet. Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. The thresholds of the Same person and Images that look alike warnings were set on small public photos, close portraits for the first; a small or turned face can be missed. The score of a Style or a Place says how close a sample looks to the dataset, content included. The score of an Object or an Animal says how close the subject looks, and was not checked against the eye yet: it can miss a small detail, such as a marking or a logo.
 - Two model families were measured on whole runs: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
 - Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, and its likeness was not judged. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
 

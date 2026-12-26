@@ -196,16 +196,17 @@ def test_the_presets_are_whole_sets_of_options_that_follow_the_family(library, d
     assert found["card"] == {"name": cards.REFERENCE, "total_mib": 12282}
 
 
-def test_an_animal_on_moss_trains_with_the_trigger_word_only_from_the_recommended_preset(library, server, dataset):
-    animal = datasets.create(make_user(OWNER), "Zyvrel", "creature", "zyvrel", "creature")
-    filled(library, animal, 17)
+@pytest.mark.parametrize("recipe, steps", [("creature", 900), ("clothing", 1200)])
+def test_an_animal_or_a_garment_on_moss_trains_with_the_trigger_word_only_from_the_recommended_preset(library, server, dataset, recipe, steps):
+    held = datasets.create(make_user(OWNER), "Zyvrel", recipe, "zyvrel", "subject")
+    filled(library, held, 17)
     options = {
-        family: {preset["id"]: preset["options"] for preset in estimates.presets_for(make_user(OWNER), animal["id"], family, None)["presets"]}
+        family: {preset["id"]: preset["options"] for preset in estimates.presets_for(make_user(OWNER), held["id"], family, None)["presets"]}
         for family in (MOSS, KLEIN)
     }
 
     assert {name: found["preservation"] for name, found in options[MOSS].items()} == {"quick": 0.0, "recommended": 1.0}
-    assert options[MOSS]["recommended"]["max_steps"] == 900
+    assert options[MOSS]["recommended"]["max_steps"] == steps
     assert {name: found["preservation"] for name, found in options[KLEIN].items()} == {"quick": 0.0, "recommended": 0.0, "trigger_only": 1.0}
 
 
