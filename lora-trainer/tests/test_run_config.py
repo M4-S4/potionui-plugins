@@ -132,7 +132,7 @@ def test_every_step_count_ends_on_a_checkpoint_never_falls_with_more_images_and_
 
 
 def test_only_the_steps_change_with_the_images():
-    assert replace(tuned("moss_image", STYLE, 80), max_steps=STYLE.max_steps) == STYLE
+    assert replace(tuned("moss_image", STYLE, 80), max_steps=STYLE.max_steps) == tuned("moss_image", STYLE, STYLE.step_images)
 
 
 def test_anima_learns_a_style_or_an_object_at_the_rate_its_makers_advise_and_a_person_at_the_rate_that_was_tried():
