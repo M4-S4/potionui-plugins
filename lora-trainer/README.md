@@ -5,7 +5,7 @@ LoRA Trainer trains a LoRA of a person, a style, an object, an animal, a piece o
 https://raw.githubusercontent.com/M4-S4/potionui-plugins/main/plugins.json
 ```
 
-Version 0.4.0. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
+Version 0.4.1. It needs PotionUI 0.4.0 or 0.4.1 and a graphics card with 12 GB of memory.
 
 1. In **Admin › Plugins**, click **Install from catalog**, paste the catalogue URL and click **Read catalog**.
 2. Click **Install** next to **LoRA Trainer**, then **Install** in the window that asks to confirm. It arrives in the list, disabled.
@@ -47,7 +47,7 @@ Every signed-in user sees **LoRA Trainer** in the sidebar, but only admins can t
 
 5. **Choose and export.** When training ends, the run appears in the **Results** tab, which lists your finished trainings at left with the model each was trained on. The picked one shows its checkpoints with all their samples, a likeness score and its margin of error, plus a **Merged** row that averages the last three checkpoints; the likeness bars show one bar per checkpoint (click one to pick it). **Refine +8** on a row draws 8 more images of that checkpoint to narrow the margin. Tick **merge** on two rows or more and click **Merge N steps** to average your own choice; **Draw samples** draws the samples of a merged checkpoint and scores it. Pick one, name the file in the bar at the bottom and click **Export**: the LoRA is added to the models of the server with its trigger word. You can export another checkpoint afterwards, the merged one included, to compare them. **Test** starts a generation with the exported file and shows its image (**Export and test** exports the picked checkpoint first); **Clean up** deletes the checkpoints that were not exported last and the caches. **Film** makes a short video of a sample from the first step to the last, to download.
 
-On a 12 GB card, the 900 steps of a default Character run take about 30 minutes at the speed of our tests (an estimated 1 h 10 with **Trigger word only**), and its samples add about 20 minutes. A Style run of 20 images takes 1500 steps, about 50 minutes, and an Object run of 15 images 1200 steps, about 40 minutes. Without a C compiler on the server the 900 steps take an estimated 45 minutes; see [Speed](docs/reference.md#speed).
+On a 12 GB card, the 900 steps of a default Character run take about 30 minutes at the speed of our tests (an estimated 1 h 10 with **Trigger word only**), and its samples add about 20 minutes. With **Trigger word only**, their default on MOSS-Image, a Style run of 20 images takes 1500 steps, about 1 h 50, and an Object run of 15 images 1200 steps, about 1 h 30, samples not counted. Without a C compiler on the server the 900 steps take an estimated 45 minutes; see [Speed](docs/reference.md#speed).
 
 ## Training and generations
 
@@ -60,7 +60,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 - Seven types: a person (Character), a style, an object, an animal or invented creature, a piece of clothing or an accessory, a place, and a pose or action. Character was measured on MOSS-Image and, with one run on one person, on FLUX.2 Klein 4B. Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. Every type but Character was tried on MOSS-Image, on one invented subject each: a style, an object, a creature, an outfit, a room and a pose. A LoRA of a piece of clothing or a pose can also learn the people of the images: use images of several people.
 - Without **Trigger word only**, a LoRA of a style, an object, an animal, an outfit, a place or a pose also shows it in images that do not use its trigger word. For these six types it is on by default with MOSS-Image only; it was not tried on them with another model, where you have to choose it yourself.
 - FLUX.2 Klein 4B trains from its bf16 base model only. MOSS-Image trains from its int8 base model, or from its bf16 one with memory settings that were computed, not measured.
-- Anima, Z-Image, FLUX 3 Image Klein, SDXL, Qwen-Image 2.1, Ideogram 4.6 and MiniMax H3-Image were tried on one person only, on a 12 GB card: each learned the face, and their settings may need changes. Ideogram 4.6 missed the hair colour with a noise setting that this version corrects, and was not tried again since. Krea 2 had one run of 900 steps whose likeness was not judged. The [reference](docs/reference.md) gives the scores. The Training tab says so when you choose one.
+- Anima, Z-Image, FLUX 3 Image Klein, SDXL, Qwen-Image 2.1, Ideogram 4.6 and MiniMax H3-Image were tried on one person only, on a 12 GB card: each learned the face, and their settings may need changes. Ideogram 4.6 missed the hair colour with a noise setting corrected in 0.4.0, and was not tried again since. Krea 2 had one run of 900 steps whose likeness was not judged. The [reference](docs/reference.md) gives the scores. The Training tab says so when you choose one.
 - With a 12 GB card, Qwen-Image 2.1, Krea 2, Ideogram 4.6 and MiniMax H3-Image keep part of the model in the memory of the server, which makes each step slower.
 - MiniMax H3-Image also needs its training LoRA file on the server, and about 64 GB of memory with a 12 GB card. The [reference](docs/reference.md) names the file.
 - A LoRA of FLUX.2 Klein 4B is trained on the Base model and used with the distilled one, `flux-2-klein-4b.safetensors`, which the Flux2 preset runs. **Test** needs that file on the server.
@@ -72,11 +72,13 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Changes
 
-### What changed since 0.4.0
+### What changed in 0.4.1
 
 - **A place stays behind its trigger word.** On MOSS-Image a Place now trains with **Trigger word only** by default, as Animal, Clothing and Pose do. Tried on one room: 7 of 8 control images show it instead of 5, and none of the four images without its trigger word instead of all four. The number of lamps is still often wrong. A run then takes about 2 h 18 instead of 1 h 15 on a 12 GB card.
 - **A style and an object stay behind their trigger word.** On MOSS-Image, Style and Object now train with **Trigger word only** by default too, so every type but Character does. Tried on one invented style and one invented object: all 8 control images of each still show it, and none of the four images without its trigger word instead of all four. It no longer takes over other styles or other objects either. The object still ignores part of what is asked: its setting or action was followed in 4 of 8 images, with or without the option. On a 12 GB card a Style run then takes about 2 h 17 instead of 1 h 15, and an Object run about 1 h 53 instead of 1 h 03.
 - **Captions of a style.** The language model is now also asked to leave out the patterns, the lines and the frame of the style: in the trial it named them in 19 captions of 20, which keeps the LoRA from learning them. The new instruction was not tried on images yet.
+- **Faster samples for Qwen-Image 2.1.** Its samples and its load test are now drawn without guidance, as its authors advise. On one LoRA of one person, a Faithful sample took 91 seconds instead of 152 on a 12 GB card, and the likeness was no lower.
+- **Weight averaging.** A new experimental setting, off by default: every checkpoint, sample and export then uses the average of the last steps instead of the weights of one step. In one Qwen-Image 2.1 run on one person it changed the likeness by 0.01, within the margin of error.
 
 ### What changed in 0.4.0
 
