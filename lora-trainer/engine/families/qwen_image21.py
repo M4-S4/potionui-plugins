@@ -5,7 +5,7 @@ from .flow import LOGIT_NORMAL, FlowAdapter, load_test_recipe, short_run_profile
 
 PRESET_ID = "01M31Y6WNM07EHAXXCDV1QVJVX"
 PRESET_NAME = "Qwen-Image-2.1"
-SAMPLE_CFG = 4.0
+SAMPLE_CFG = 1.0
 SAMPLE_SHIFT = 2.0
 
 
@@ -23,7 +23,7 @@ class QwenImage21Adapter(FlowAdapter):
     )
     noise = {**LOGIT_NORMAL, "shift": 2.2}
     likeness_tried = True
-    sample_profiles = short_run_profiles(SAMPLE_CFG, SAMPLE_SHIFT, faithful=(40, 159.0), fast=(20, 91.6))
+    sample_profiles = short_run_profiles(SAMPLE_CFG, SAMPLE_SHIFT, faithful=(40, 91.4), fast=(20, 61.9))
     offloaded_speeds = {BF16: [0.213, 0.217]}
     working_mib = 3400
     kept_block_mib = 920

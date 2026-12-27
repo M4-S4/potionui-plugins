@@ -89,3 +89,10 @@ def test_captions_of_different_lengths_go_through_the_model_without_padding(adap
 
 def test_the_export_names_the_architecture(adapter, tmp_path):
     assert adapter.export_metadata(load_edited(tmp_path, ("family", "qwen_image21")))["modelspec.architecture"] == "qwen-image-2.1"
+
+
+def test_samples_and_the_load_test_are_drawn_without_guidance(adapter):
+    profiles = adapter.sample_profiles
+
+    assert {name: (profile["steps"], profile["cfg"]) for name, profile in profiles.items()} == {"faithful": (40, 1.0), "fast": (20, 1.0)}
+    assert adapter.load_test.form_data("a", "b", "c", "d")["cfg"] == 1.0

@@ -14,7 +14,7 @@ def _targets(run):
     checkpoints = folder / checkpoint.CHECKPOINTS_DIR
     found = [folder / run_files.TEXT_CACHE, folder / run_files.LATENT_CACHE, folder / run_config.INIT_FILE]
     for path in checkpoints.iterdir() if checkpoints.is_dir() else ():
-        found.append(path / checkpoint.OPTIMIZER_FILE if path in kept else path)
+        found.extend([path / name for name in checkpoint.RESUME_FILES] if path in kept else [path])
     return [path for path in found if path.exists()]
 
 

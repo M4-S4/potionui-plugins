@@ -97,6 +97,16 @@ def test_keeping_the_optimizer_of_every_checkpoint_costs_one_optimizer_file_per_
     assert kept.checkpoints - dropped.checkpoints == 5 * disk.optimizer_file_bytes(targets(SMALL), config.lora.rank, "adamw")
 
 
+def test_an_averaged_run_costs_one_more_lora_file_beside_each_kept_optimizer(config):
+    def checkpoints(keep_optimizer, ema_decay):
+        changed = edited(config, checkpoints={"every_steps": 300, "keep_optimizer": keep_optimizer}, training={"max_steps": STEPS, "ema_decay": ema_decay})
+        return disk.estimate_run_bytes(changed, items(), targets(SMALL), get("moss_image").footprint).checkpoints
+
+    lora = disk.lora_file_bytes(targets(SMALL), config.lora.rank)
+    assert checkpoints(False, 0.98) - checkpoints(False, 0.0) == lora
+    assert checkpoints(True, 0.98) - checkpoints(True, 0.0) == STEPS // 300 * lora
+
+
 def test_a_run_that_ends_between_two_intervals_still_writes_its_last_checkpoint(config):
     def checkpoints(steps):
         changed = edited(config, checkpoints={"every_steps": 300, "keep_optimizer": True}, training={"max_steps": steps})

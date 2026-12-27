@@ -135,6 +135,7 @@ class Training:
     preservation_every: int = 1
     preservation_area: int | None = None
     training_lora: LoraFile | None = None
+    ema_decay: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -434,6 +435,7 @@ SECTIONS = {
             "preservation_every": _POSITIVE_WHOLE,
             "preservation_area": _POSITIVE_WHOLE,
             "training_lora": _LORA_FILE,
+            "ema_decay": _real(lambda number: 0 <= number < 1, "in [0, 1)"),
         },
         _check_limits,
     ),

@@ -29,10 +29,10 @@ def test_a_newer_type_trains_with_the_settings_each_family_gives_an_older_one_an
     assert new.flip is False
 
 
-def test_only_the_animal_clothing_and_pose_types_on_moss_hold_the_class_word_to_the_base_model():
+def test_every_type_but_character_holds_the_class_word_to_the_base_model_on_moss_only():
     held = [(recipe.id, family) for recipe in RECIPES.values() for family in FAMILIES if tuned(recipe, get(family), 17).preservation]
 
-    assert held == [("creature", "moss_image"), ("clothing", "moss_image"), ("pose", "moss_image")]
+    assert held == [(recipe, "moss_image") for recipe in ("style", "object", "creature", "clothing", "place", "pose")]
 
 
 def test_a_type_with_its_own_settings_in_a_family_does_not_take_those_of_another():
@@ -44,6 +44,7 @@ def test_a_type_with_its_own_settings_in_a_family_does_not_take_those_of_another
 
 
 @pytest.mark.parametrize("recipe, words", [
+    (STYLE, ("style", "medium", "technique", "palette", "patterns", "lines", "hatching", "frame", "border", "margin", "artist")),
     (CREATURE, ("coat", "markings", "breed")),
     (CLOTHING, ("cut", "fabric", "pattern", "logo", "brand", "{class_word}")),
     (PLACE, ("architecture", "furniture", "materials", "colors")),

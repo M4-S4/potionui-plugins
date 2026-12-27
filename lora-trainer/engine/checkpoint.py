@@ -17,9 +17,11 @@ STEP_DIGITS = 8
 STEP_PATTERN = re.compile(STEP_PREFIX + r"(\d{" + str(STEP_DIGITS) + r",})")
 TEMPORARY_PREFIX = ".tmp-"
 LORA_FILE = "lora.safetensors"
+LIVE_FILE = "live.safetensors"
 OPTIMIZER_FILE = "optimizer.pt"
 TRAINER_FILE = "trainer_state.json"
 COMPLETE_FILE = "complete"
+RESUME_FILES = (OPTIMIZER_FILE, LIVE_FILE)
 MERGED_PREFIX = "merged-"
 MERGED_SEPARATOR = "-"
 MERGE_FILE = "merge.json"
@@ -45,8 +47,8 @@ def _staging(run_dir):
     return checkpoints, Path(tempfile.mkdtemp(prefix=TEMPORARY_PREFIX, dir=checkpoints))
 
 
-def _save_lora(lora_state, staging):
-    save_file({name: tensor.contiguous() for name, tensor in lora_state.items()}, staging / LORA_FILE)
+def _save_lora(lora_state, staging, file_name=LORA_FILE):
+    save_file({name: tensor.contiguous() for name, tensor in lora_state.items()}, staging / file_name)
 
 
 def _publish(checkpoints, staging, final):
@@ -61,9 +63,11 @@ def _publish(checkpoints, staging, final):
     return final
 
 
-def write_checkpoint(run_dir, step, lora_state, optimizer_state, trainer_state):
+def write_checkpoint(run_dir, step, lora_state, optimizer_state, trainer_state, live_state=None):
     checkpoints, staging = _staging(run_dir)
     _save_lora(lora_state, staging)
+    if live_state is not None:
+        _save_lora(live_state, staging, LIVE_FILE)
     torch.save(optimizer_state, staging / OPTIMIZER_FILE)
     (staging / TRAINER_FILE).write_text(json.dumps(trainer_state), encoding=ENCODING)
     return _publish(checkpoints, staging, checkpoints / step_name(step))
@@ -153,6 +157,10 @@ def load_checkpoint(path):
     return lora_state, optimizer_state, trainer_state
 
 
+def load_live(path):
+    return load_file(Path(path) / LIVE_FILE, device="cpu")
+
+
 def generator_state(generator):
     return base64.b64encode(bytes(generator.get_state().tolist())).decode("ascii")
 
@@ -161,8 +169,9 @@ def restore_generator(generator, state):
     generator.set_state(torch.frombuffer(bytearray(base64.b64decode(state)), dtype=torch.uint8))
 
 
-def drop_older_optimizers(path):
+def drop_older_resume_files(path):
     for older in path.parent.iterdir():
         match = STEP_PATTERN.fullmatch(older.name)
         if match and int(match.group(1)) < _step_of(path):
-            (older / OPTIMIZER_FILE).unlink(missing_ok=True)
+            for name in RESUME_FILES:
+                (older / name).unlink(missing_ok=True)

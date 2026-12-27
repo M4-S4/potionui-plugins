@@ -125,6 +125,7 @@ def test_the_optional_keys_take_their_defaults_when_absent(tmp_path):
     assert config.training.preservation == 0.0
     assert config.training.training_lora is None
     assert config.training.preservation_every == 1
+    assert config.training.ema_decay == 0.0
     assert config.training.preservation_area is None
     assert config.lora.compute == "float32"
 
@@ -135,7 +136,7 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
         ("cache_dir", "/data/cache"), ("memory_preset.decode_on_cpu", True), ("memory_preset.compile", "blocks"),
         ("memory_preset.unchecked_blocks", 2), ("samples.profile", "fast"), ("samples.at_start", False),
         ("samples.side", 768), ("samples.speed_lora", {"model_id": "m9", "sha256": "a" * 64, "strength": 0.5, "path": "/models/turbo.safetensors"}),
-        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("training.face_loss", 0.2), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6),
+        ("cache_dir", "/data/cache"), ("memory_preset.text_encoder_gpu_min_free_mib", 9500), ("lora.anchor_weight", 2), ("lora.rank_by_sigma", 4), ("training.loss_mask", 0), ("training.face_loss", 0.2), ("buckets.extra_areas", [589824]), ("training.preservation", 1), ("training.preservation_every", 6), ("training.ema_decay", 0.98),
         ("training.preservation_area", 262144), ("lora.kind", "lokr"), ("lora.factor", 16),
         ("training.training_lora", {"model_id": "m8", "sha256": "b" * 64, "strength": 1.0, "path": "/models/adapter.safetensors"}),
     )
@@ -144,6 +145,7 @@ def test_the_optional_keys_are_kept_when_present(tmp_path):
     assert (config.lora.kind, config.lora.factor) == ("lokr", 16)
     assert config.training.preservation == 1.0
     assert config.training.preservation_every == 6
+    assert config.training.ema_decay == 0.98
     assert config.buckets.extra_areas == (589824,)
     assert (config.training.loss_mask, config.training.face_loss) == (0.0, 0.2)
     assert config.lora.rank_by_sigma == 4
@@ -260,6 +262,8 @@ REFUSALS = [
     pytest.param((("training.face_loss", 1.5),), "training.face_loss", id="face_loss_above_one"),
     pytest.param((("buckets.extra_areas", [0]),), "buckets.extra_areas", id="zero_extra_area"),
     pytest.param((("training.preservation", -1),), "training.preservation", id="negative_preservation"),
+    pytest.param((("training.ema_decay", 1.0),), "training.ema_decay", id="ema_decay_of_one"),
+    pytest.param((("training.ema_decay", -0.1),), "training.ema_decay", id="negative_ema_decay"),
     pytest.param((("training.preservation_every", 0),), "training.preservation_every", id="zero_preservation_interval"),
     pytest.param((("buckets.extra_areas", 589824),), "buckets.extra_areas", id="extra_areas_not_a_list"),
     pytest.param((("buckets.extra_areas", [589824, 589824]),), "buckets.extra_areas", id="repeated_extra_area"),

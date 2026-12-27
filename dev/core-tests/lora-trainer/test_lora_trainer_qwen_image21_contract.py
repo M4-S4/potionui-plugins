@@ -241,7 +241,7 @@ def test_the_load_test_fills_the_qwen_image_preset_the_core_ships(adapter, tmp_p
     bound = bind_form(preset, recipe.mode, form_name=None, raw_form_data=form, user_id=None, storage_dir=str(tmp_path))
 
     assert preset.name == recipe.preset_name
-    assert [bound.values[name] for name in ("steps", "cfg", "resolution")] == [4, 4.0, "512x512"]
+    assert [bound.values[name] for name in ("steps", "cfg", "resolution")] == [4, 1.0, "512x512"]
     assert bound.values["loras"] == [{"model": make_model_ref("lora-id"), "strength": 1.0}]
     assert not [name for name in form if name in bound.stripped or name in bound.admin_pinned]
 
