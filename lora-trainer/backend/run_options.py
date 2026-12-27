@@ -30,6 +30,7 @@ WEIGHT_ON_FACE = "weight_on_face"
 PRESERVATION = "preservation"
 PRESERVATION_EVERY = "preservation_every"
 CAPTION_DROPOUT = "caption_dropout"
+EMA_DECAY = "ema_decay"
 LORA_KIND = "lora_kind"
 PROMPT = "prompt"
 RANK_LIMIT = 128
@@ -42,6 +43,7 @@ PROMPT_LIMIT = 500
 IMAGES_PER_PROMPT_LIMIT = 4
 PRESERVATION_EVERY_LIMIT = 100
 WEIGHT_LIMIT = 1000
+EMA_DECAY_LIMIT = 0.9999
 
 
 def _invalid(name, expected):
@@ -110,6 +112,10 @@ def _dropout(name, value):
     return _real(name, value, lambda share: 0 <= share < 1, "a number from 0 to less than 1")
 
 
+def _decay(name, value):
+    return _real(name, value, lambda decay: 0 <= decay <= EMA_DECAY_LIMIT, f"a number from 0 to {EMA_DECAY_LIMIT}")
+
+
 def _learning_rate(name, value):
     low, high = LEARNING_RATE_BOUNDS
     return _real(name, value, lambda rate: low <= rate <= high, f"a number from {low} to {high}")
@@ -153,6 +159,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         FACE_WEIGHT: (1.0, _fraction),
         WEIGHT_ON_FACE: (1.0, _fraction),
         PRESERVATION: (recipe.preservation, _weight),
+        EMA_DECAY: (0.0, _decay),
         PRESERVATION_EVERY: (1, partial(_whole, low=1, high=PRESERVATION_EVERY_LIMIT)),
         EXTRA_RESOLUTIONS: (extras, partial(_subset, options=[side for side in offered[RESOLUTION] if side != resolution])),
         CAPTION_DROPOUT: (recipe.caption_dropout, _dropout),

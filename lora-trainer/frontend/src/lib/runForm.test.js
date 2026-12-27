@@ -25,13 +25,14 @@ const SETTLED = {
 	weight_on_face: 1,
 	preservation: 0,
 	preservation_every: 1,
+	ema_decay: 0,
 	extra_resolutions: [],
 	caption_dropout: 0,
 	lora_kind: 'lora'
 };
 
 test('the advanced options are the options of the server, in a fixed order', () => {
-	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'images_per_prompt', 'anchor_weight', 'rank_floor', 'face_weight', 'weight_on_face', 'preservation', 'preservation_every', 'extra_resolutions', 'caption_dropout', 'lora_kind']);
+	assert.deepEqual(OPTION_NAMES, ['rank', 'alpha', 'learning_rate', 'max_steps', 'resolution', 'upscale', 'scheduler', 'warmup_steps', 'seed', 'checkpoint_every', 'sample_every', 'sample_quality', 'samples_at_start', 'sample_side', 'sample_prompts', 'images_per_prompt', 'anchor_weight', 'rank_floor', 'face_weight', 'weight_on_face', 'preservation', 'preservation_every', 'ema_decay', 'extra_resolutions', 'caption_dropout', 'lora_kind']);
 });
 
 test('before any check no option is sent, so the server settles every one', () => {

@@ -354,7 +354,7 @@ A LoKr adapter is compiled too, but keeps its computation in float32. A run crea
 
 ### Quality, experimental
 
-These options are off by default, except the preservation for Style, Object, Animal, Clothing, Place and Pose on MOSS-Image. Anchor weight was measured on one character only, Preservation weight on one character, one style, one object, one creature, one outfit, one room and one pose. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
+These options are off by default, except the preservation for Style, Object, Animal, Clothing, Place and Pose on MOSS-Image. Anchor weight was measured on one character only, Preservation weight on one character, one style, one object, one creature, one outfit, one room and one pose, Weight averaging in one run on one person. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
 
 | Option | Off at | Range | What it does |
 |---|---|---|---|
@@ -363,6 +363,7 @@ These options are off by default, except the preservation for Style, Object, Ani
 | Weight outside the face | 1 | 0 to 1 | Character only. The loss outside the box of the largest face found on each image takes this weight; inside the box it stays 1. The box follows the crop and the mirror. An image without a found face keeps the same weight everywhere. |
 | Weight on the face | 1 | 0 to 1 | Clothing and Pose only. The loss inside the box of the largest face found on each image takes this weight; outside the box it stays 1. Meant to make the LoRA learn less of the people. |
 | Preservation weight | 0 | 0 to 1000 | 1 by default for Style, Object, Animal, Clothing, Place and Pose on MOSS-Image. After each image, the output of the model with the LoRA on the caption without the trigger word is pulled toward the output of the base model on the same input. A step that does it takes about 2.3 times as long, and the captions without the trigger word are cached too. |
+| Weight averaging | 0 | 0 to 0.9999 | Keeps a running average of the LoRA over the last steps, and writes it as the checkpoint, draws the samples with it and exports it. At 0.98 it covers about the last 50 steps. The training itself does not change: it goes on from its own weights, kept beside the last checkpoint so that a stopped run resumes exactly. In one Qwen-Image 2.1 run on one person, 0.98 changed the likeness by 0.01 over 24 pairs of images, within the margin of error. **Merged** then averages checkpoints that are already averaged. |
 | Preserve every | 1 | 1 to 100 | Does the preservation on one step out of this many. The other steps take their usual time. Has no effect while the preservation weight is 0. |
 | Adapter | LoRA | LoRA, LoKr | LoKr trains, on each layer, the Kronecker product of a small matrix and a low-rank one instead of two low-rank matrices, which gives a smaller file. Rank sets the rank of the low-rank side. Fused attention layers, such as the joint query, key and value layer of MOSS-Image, stay LoRA. PotionUI loads the mixed file as one LoRA. |
 
@@ -513,7 +514,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
   | Anima | bf16 | none | 5 800 MiB | 1.0 | 40 / 32 |
   | FLUX 3 Image Klein | int8 | none | 8 100 MiB | 2.1 | 92 / 54 |
   | Z-Image | int8 | none | 9 200 MiB | 2.9 | 73 |
-  | Qwen-Image 2.1 | bf16 | 20 of 32 | 9 400 MiB | 4.7 | 159 / 92 |
+  | Qwen-Image 2.1 | bf16 | 20 of 32 | 9 400 MiB | 4.7 | 91 / 62 |
   | MiniMax H3-Image | int8 | 40 of 50 | 9 000 MiB | 4.7 | 23 |
   | Ideogram 4.6 | int8 | 14 of 34 | 10 500 MiB | 5.1 | 40 |
   | Krea 2 | int8 | 19 of 28 | 10 200 MiB | 8.1 | 272 / not timed |
@@ -528,7 +529,8 @@ The plugin fills at most 90 % of the card. The table is computed for training at
   | Qwen-Image 2.1 | 0.17 | 0.53 | 0.66 | 0.68 | not played | |
   | MiniMax H3-Image | 0.26 | 0.45 | 0.56 | 0.60 | 0.58 | |
   | Ideogram 4.6, old noise setting | 0.28 | 0.36 | 0.49 | 0.56 | 0.60 | The hair stays brown where the person has red hair, at step 1200 too |
-- Ideogram 4.6 was trained with a noise setting of the wrong sign in all these runs: half of its steps were under a noise level of 0.27, against 0.73 now, while the colours of an image are set at high noise. A second run of 900 steps with JSON captions had the same fault, scored 0.60 on the same prompts and kept the brown hair. The setting is corrected in this version and was not tried on a card yet.
+- Ideogram 4.6 was trained with a noise setting of the wrong sign in all these runs: half of its steps were under a noise level of 0.27, against 0.73 now, while the colours of an image are set at high noise. A second run of 900 steps with JSON captions had the same fault, scored 0.60 on the same prompts and kept the brown hair. The setting is corrected since 0.4.0 and was not tried on a card yet.
+- Qwen-Image 2.1 samples and its load test are drawn at CFG 1, without guidance, as its authors advise. On the same LoRA, prompts and seeds, eight images of one person scored 0.71 at CFG 1 and 0.69 at CFG 4, a gap too small to call better, with no faulty image on either side, in 91 seconds an image instead of 152. In 20 steps at CFG 1 they scored 0.71 in 62 seconds. Hands were not visible, so they were not judged. The samples of the likeness table above were drawn at CFG 4.
 - Z-Image has no Fast samples: with the same LoRA, two samples drawn in 15 and in 20 steps were blurred, and sharp in 30.
 - MiniMax H3-Image is a distilled model that draws in 6 steps. Its training needs the file `minimax_h3_image_training_adapter_v1.safetensors` among the LoRAs of the server; the plugin recognises it by its content, whatever its name. It is used during the training steps only: the samples are drawn without it and the exported LoRA does not contain it. On a 12 GB card nearly the whole model waits in the memory of the server, which needs about 64 GB, and each step is slower for it. Its text encoder also goes through the card block by block.
 - On a card with less memory than a base model was measured on, the run keeps as many blocks of the model as needed in the memory of the server and brings each one to the card when a step reaches it. Blocks are then not compiled. The need shown for such a run is an estimate. A time is given for it only with the card and the base model file of the table above; otherwise it appears once a run has ended with these settings on the server.

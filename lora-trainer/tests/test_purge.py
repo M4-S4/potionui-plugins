@@ -3,7 +3,7 @@ import shutil
 import pytest
 from backend import disk, paths, purge, runs
 from backend.errors import Conflict, NotFound
-from engine.checkpoint import CHECKPOINTS_DIR, LORA_FILE, OPTIMIZER_FILE, TEMPORARY_PREFIX, TRAINER_FILE
+from engine.checkpoint import CHECKPOINTS_DIR, LIVE_FILE, LORA_FILE, OPTIMIZER_FILE, TEMPORARY_PREFIX, TRAINER_FILE
 from engine.run_files import LATENT_CACHE, SAMPLES_DIR, TEXT_CACHE
 
 from .dataset_support import ADMIN, OTHER, OWNER, make_user
@@ -69,6 +69,16 @@ def test_the_cleanup_frees_what_it_announced_and_keeps_the_chosen_model_the_samp
     assert not (world.folder / TEXT_CACHE).exists() and not (world.folder / LATENT_CACHE).exists()
     assert sorted(path.name for path in (world.folder / SAMPLES_DIR).iterdir()) == samples
     assert (world.folder / EVENTS).is_file()
+
+
+def test_the_cleanup_of_an_averaged_run_removes_the_weights_to_resume_from_and_keeps_the_averaged_ones(finished):  # noqa: F811
+    world = done(heavy(finished()))
+    kept = world.folder / checkpoint_path(KEPT_STEP)
+    before = purge.estimate(user(), world.run["id"])["bytes"]
+    (kept / LIVE_FILE).write_bytes(b"w" * LEFTOVER_BYTES)
+
+    assert purge.purge(user(), world.run["id"]) == {"bytes": before + LEFTOVER_BYTES}
+    assert not (kept / LIVE_FILE).exists() and (kept / LORA_FILE).is_file()
 
 
 def test_a_second_cleanup_finds_nothing_left_to_free(finished):  # noqa: F811
