@@ -159,19 +159,23 @@ STYLE = replace(
         "Write three different captions for this image, to train an image model on its visual style. "
         "Each caption is one or two plain sentences that describe what the image shows: the subjects, their pose, the setting and the framing, "
         "in other words than the other captions. "
-        "Do not describe the style, the medium, the technique, the palette or the brushwork, do not name an artist, "
+        "Do not describe the style, the medium, the technique, the palette or the brushwork, nor the patterns, the lines or the hatching the picture is made with, "
+        "nor any frame, border or margin around it, do not name an artist, "
         "and do not add a trigger word or a tag. Separate the captions with an empty line and reply with the captions only."
     ),
     tag_instruction=(
         "Write the Danbooru tags of this image, to train an image model on its visual style. "
         "Reply with one line of lowercase tags separated by commas, with spaces and not underscores inside a tag. "
         "Start with the number of characters, such as 1girl, 1boy or no humans, then tag the subjects, their pose, their clothing, the setting and the framing. "
-        "Do not tag the style, the medium, the technique, the palette or the artist, "
+        "Do not tag the style, the medium, the technique, the palette, the artist, the patterns, the lines or the hatching the picture is made with, "
+        "nor any frame, border or margin around it, "
         "do not write a quality or score tag, and do not add a trigger word or a sentence."
     ),
     json_instruction=(
         "Write the caption of this image, to train an image model on its visual style. " + JSON_SHAPE
-        + 'Fill "style_description" with the lighting only, leave the style, the medium, the technique and the palette out of every value, do not name an artist, and do not add a trigger word.'
+        + 'Fill "style_description" with the lighting only. '
+        "Do not describe the style, the medium, the technique, the palette, the patterns, the lines or the hatching the picture is made with, "
+        "nor any frame, border or margin around it, in any value, do not name an artist, and do not add a trigger word."
     ),
     flip=True,
     sample_prompts=(
