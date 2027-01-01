@@ -45,6 +45,11 @@ def busy():
         return any(job.status == RUNNING for job in JOBS.values())
 
 
+def drawing(run_id):
+    job = JOBS.get(run_id)
+    return job is not None and job.status == RUNNING
+
+
 def _admit(run, now):
     if runs.in_states(runs.ACTIVE + (runs.QUEUED,)):
         raise Conflict(*TRAINING)

@@ -13,7 +13,7 @@ from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, s
 from .weight_support import catalogue  # noqa: F401
 
 RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model", "person_leak_before", "start_samples"}
-CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "person_leak", "merged_steps", "exportable"}
+CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "person_leak", "merged_steps", "exportable", "bytes"}
 PNG = "image/png"
 LARGE = 10
 
@@ -314,7 +314,7 @@ def test_a_merged_checkpoint_removed_by_the_cleanup_stays_listed_as_merged(site,
 
     result = data(site().get(url(world, "result")))
 
-    assert [(checkpoint["step"], checkpoint["merged_steps"], checkpoint["samples"]) for checkpoint in merged_of(result)] == [(STEP, [], [])]
+    assert [(checkpoint["step"], checkpoint["merged_steps"], checkpoint["samples"]) for checkpoint in merged_of(result)] == [(STEP, [100, STEP], [])]
     assert [checkpoint["samples"] for checkpoint in steps_of(result)] == [listed(world, 100, [pytest.approx(0.0)]), listed(world, STEP, [pytest.approx(1.0)])]
 
 
@@ -332,6 +332,20 @@ def test_a_user_merges_two_checkpoints_and_the_result_lists_the_new_merge(site, 
 def test_a_refused_merge_comes_through_with_its_code(site, world):
     refused(site().post(url(world, "merges"), json={"checkpoint_ids": [world.checkpoints[100]["id"]]}), 400, "merge_needs_two")
     refused(site().post(url(world, "merges"), json={"checkpoint_ids": ["unknown", world.checkpoints[100]["id"]]}), 404, "checkpoint_not_found")
+
+
+def test_a_user_deletes_checkpoints_and_the_result_keeps_their_rows_without_a_file(site, world):
+    data(site().post(url(world, "scores")))
+    before = data(site().get(url(world, "result")))["checkpoints"]
+    chosen = [world.checkpoints[100]["id"]]
+    size = next(checkpoint["bytes"] for checkpoint in before if checkpoint["id"] in chosen)
+
+    result = data(site().post(url(world, "checkpoints/delete"), json={"checkpoint_ids": chosen}))
+
+    assert set(result) == RESULT_KEYS | {"freed_bytes"} and result["freed_bytes"] == size > 0
+    gone = {"exportable": False, "bytes": 0}
+    assert result["checkpoints"] == [{**checkpoint, **(gone if checkpoint["id"] in chosen else {})} for checkpoint in before]
+    refused(site().post(url(world, "checkpoints/delete"), json={"checkpoint_ids": chosen}), 409, "checkpoint_file_missing")
 
 
 FINISHED = f"{RUNS.rsplit('/', 1)[0]}/finished"

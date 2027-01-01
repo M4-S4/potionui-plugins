@@ -22,15 +22,14 @@ def ensure(run_id):
         if len(chosen) < 2 or any(checkpoints.name(row) == name for row in listed) or not all(checkpoints.has_file(run_id, row) for row in chosen):
             return
         try:
-            _merge(run_id, chosen)
+            runs.add_merged(run_id, chosen[-1]["step"], _merge(run_id, chosen))
         except Exception:
             LOGGER.exception("The last checkpoints of run %s could not be merged", run_id)
 
 
 def _merge(run_id, chosen):
     folder = paths.run_folder(run_id)
-    merged = checkpoint.merge_checkpoints(folder, [folder / row["path"] for row in chosen])
-    return runs.add_merged(run_id, chosen[-1]["step"], merged.relative_to(folder).as_posix())
+    return checkpoint.merge_checkpoints(folder, [folder / row["path"] for row in chosen]).relative_to(folder).as_posix()
 
 
 def _chosen(run_id, checkpoint_ids):
@@ -56,10 +55,11 @@ def create(user, run_id, checkpoint_ids):
         steps = [row["step"] for row in chosen]
         merged = (row for row in listed.values() if checkpoints.is_merged(row))
         existing = next((row for row in merged if checkpoints.merged_steps(run_id, row) == steps), None)
-        if existing is not None:
+        if existing is not None and checkpoints.has_file(run_id, existing):
             return existing
         try:
-            return _merge(run_id, chosen)
+            path = _merge(run_id, chosen)
+            return existing or runs.add_merged(run_id, chosen[-1]["step"], path)
         except Exception:
             LOGGER.exception("The chosen checkpoints of run %s could not be merged", run_id)
             raise Conflict(*FAILED) from None

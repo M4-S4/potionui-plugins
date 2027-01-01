@@ -1,4 +1,4 @@
-from . import paths, runs
+from . import disk, paths, runs
 from .engine_modules import checkpoint
 from .errors import Conflict, NotFound
 
@@ -25,6 +25,10 @@ def has_file(run_id, row):
     return lora_file(run_id, row).is_file()
 
 
+def size(run_id, row):
+    return disk.used_bytes(folder(run_id, row)) if has_file(run_id, row) else 0
+
+
 def check_file(run_id, row):
     if not has_file(run_id, row):
         raise Conflict(*FILE_MISSING)
@@ -39,7 +43,7 @@ def is_merged(row):
 
 
 def merged_steps(run_id, row):
-    return checkpoint.merged_steps(folder(run_id, row))
+    return checkpoint.merged_steps(folder(run_id, row)) or [int(step) for step in checkpoint.STEP_PATTERN.findall(name(row))]
 
 
 def samples_name(row):

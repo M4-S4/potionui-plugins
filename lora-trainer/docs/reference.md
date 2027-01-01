@@ -442,7 +442,7 @@ Without it, the Check says that subjects were not looked at, and the score compa
 
 Each score comes with a margin of error, shown as `± 0.06` and as a light band on its bar: two rows whose bands overlap cannot be told apart. With the 2 samples of a run the margin comes from a measured spread of the score between images; from 5 images on, it comes from the images of that checkpoint. **Refine +8**, on a row, draws 8 more images of that checkpoint, with the prompts of the run and new seeds, and scores them: the score becomes the mean of all its images and the margin narrows. Refine it again for 8 more. It uses the graphics card like **Draw samples** below, and needs the checkpoint to have samples first. When the run has two checkpoints or more, a **Merged** row averages the last three, with equal weights. It can be exported like the others.
 
-To merge other checkpoints, tick **merge** on two steps or more and click **Merge N steps**: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and the steps removed by **Clean up** can no longer be ticked. A merge is possible until the run is cleaned up, also after an export.
+To merge other checkpoints, tick **select** on two steps or more and click **Merge N steps**: a new **Merged** row averages them with equal weights. The same choice twice gives the same row. A merged checkpoint cannot be merged again, and a deleted step can no longer be selected. A merge is possible until the run is cleaned up, also after an export.
 
 A merged checkpoint starts with no samples and no score. **Draw samples**, on any checkpoint without samples, draws them with the prompts and seeds of the run, then scores it like the steps. Drawing uses the graphics card: it is refused while a training run waits or runs, while a generation holds the card, or with less than about 9 500 MiB free. One checkpoint is drawn at a time. A generation that starts on the same card stops the drawing, which then says so; click **Draw samples** again once the card is free.
 
@@ -462,11 +462,21 @@ After an export, any checkpoint whose file is still there, the merged one includ
 
 **Add steps**, at the top of a result, queues a finished run again for the number of steps you give, on the same images and options. It goes on from its last step checkpoint with the state of the optimizer, so the result is the one the run would have had with more steps from the start, within the small differences between two runs with the same seed. The screen shows the last step, the new one and the time at the speed the run had. The disk space, the quotas and the server are checked again first. The checkpoints, their scores and the exported file stay; the new last three checkpoints get a merge of their own.
 
-It is not offered when the training state was removed by **Clean up**, when the learning rate followed the cosine schedule, which ends at zero, or when the run has used all the training time the server allows for one run.
+It is not offered when the training state was removed by **Clean up** or with the last step checkpoint, when the learning rate followed the cosine schedule, which ends at zero, or when the run has used all the training time the server allows for one run.
+
+### Delete a checkpoint
+
+**Delete**, on a row of the Results tab, deletes the files of that checkpoint: its LoRA and, on the last step, the state of the optimizer. To delete several steps at once, tick **select** on two or more and click **Delete N steps**. The page asks to confirm with how much it frees, and a deletion cannot be undone.
+
+- The row stays, marked **Deleted**, with its samples and its score. It can no longer be exported, merged, refined or chosen in **Start from**.
+- Deleting the last step ends **Add steps** for this run, because the training goes on from that step.
+- A file you exported is a copy among the models of the server, so it stays when you delete its checkpoint. That checkpoint can no longer be exported under another name.
+- A **Merged** checkpoint has its own file: it stays when you delete the steps it averages. Once deleted, it is not made again by itself; merging the same steps again brings it back in its row.
+- It is possible once the training is finished, before or after an export, and not while samples are being drawn for the run.
 
 ### Clean up
 
-**Clean up** deletes every checkpoint but the last exported one, the optimizer state, the text and image caches of the run and its copy of the LoRA it started from, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked in the list and can no longer be exported.
+**Clean up** deletes every checkpoint but the last exported one, the optimizer state, the text and image caches of the run and its copy of the LoRA it started from, and asks to confirm with how much it frees. The samples, the journal and the exported file stay. A run that failed or was cancelled can be cleaned up too. After Clean up, the removed checkpoints are marked **Deleted** in the list and can no longer be exported.
 
 ## Assistant and MCP
 

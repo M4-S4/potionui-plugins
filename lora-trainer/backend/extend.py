@@ -8,7 +8,7 @@ from .errors import Conflict, Invalid
 
 SECONDS_PER_HOUR = 3600
 STEADY_SCHEDULERS = ("constant", "constant_with_warmup")
-NO_TRAINING_STATE = ("no_training_state", "The training state of this run was cleaned up, so no step can be added to it.")
+NO_TRAINING_STATE = ("no_training_state", "The training state of this run is no longer there, so no step can be added to it.")
 SCHEDULE_OVER = ("schedule_over", "The learning rate of this run fell to zero at its last step, so no step can be added to it.")
 STEP_LIMIT = ("step_limit", "This run has reached the highest number of steps a run can have.")
 TIME_SPENT = ("time_spent", "This run has used all the training time a run may take on this server.")

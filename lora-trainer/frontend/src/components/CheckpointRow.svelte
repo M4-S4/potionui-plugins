@@ -3,12 +3,12 @@
 	import SampleImage from './SampleImage.svelte';
 	import { NO_SCORE } from '../lib/checkpoints.js';
 
-	let { row, picked, ticked, mergeable, locked, samples, onPick, onOpen, onTick, onDraw, onRefine } = $props();
+	let { row, picked, ticked, mergeable, locked, samples, onPick, onOpen, onTick, onDraw, onRefine, onRemove } = $props();
 
 	const TONES = { success: 'text-success', accent: 'text-accent', muted: 'text-fg-muted', subtle: 'text-fg-subtle' };
 	const SMALL_BUTTON =
 		'rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-xs text-fg transition-colors hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-50';
-	const KEEP_PICK = 'input, label, .lt-open';
+	const KEEP_PICK = 'input, label, .lt-open, .lt-remove';
 
 	const scoreTone = $derived(!row.score ? 'text-fg-subtle' : row.best ? 'text-success' : 'text-fg');
 
@@ -47,7 +47,7 @@
 				<span class="font-mono text-xs text-fg-muted">{row.margin}</span>
 			</span>
 		</button>
-		{#if row.draw || row.refine || mergeable}
+		{#if row.draw || row.refine || mergeable || row.remove}
 			<span class="flex flex-wrap items-center gap-2">
 				{#if row.draw}
 					<ActionButton disabled={locked || !row.ready} onclick={onDraw}>Draw samples</ActionButton>
@@ -58,8 +58,11 @@
 				{#if mergeable}
 					<label class="flex cursor-pointer items-center gap-1.5 text-xs text-fg-muted">
 						<input type="checkbox" value={row.id} checked={ticked} onchange={onTick} />
-						merge
+						select
 					</label>
+				{/if}
+				{#if row.remove}
+					<button type="button" class="lt-remove rounded-md border border-danger/40 px-2 py-1 text-xs text-danger transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Delete {row.label}" disabled={locked || !row.ready} onclick={onRemove}>Delete</button>
 				{/if}
 			</span>
 		{/if}

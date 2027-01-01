@@ -183,7 +183,7 @@ test('the detail line of a row tells what the checkpoint is and how many images 
 		resultGrid(run).rows.map((row) => [row.id, row.images, row.detail]),
 		[
 			['m1', 0, [{ text: 'Mean of steps 100, 200', tone: 'muted' }, { text: 'No samples', tone: 'muted' }]],
-			['c3', 0, [{ text: 'Removed by the cleanup', tone: 'subtle' }, { text: 'No samples', tone: 'muted' }]],
+			['c3', 0, [{ text: 'Deleted', tone: 'subtle' }, { text: 'No samples', tone: 'muted' }]],
 			['c2', 1, [{ text: 'Exported', tone: 'accent' }, { text: '1 image', tone: 'muted' }]],
 			['c1', 3, [{ text: 'Highest score', tone: 'success' }, { text: '3 images', tone: 'muted' }]]
 		]
@@ -244,6 +244,9 @@ test('the picked checkpoint is the one clicked, else the exported one, else the 
 	assert.equal(pickedCheckpoint(answer(steps, { state: 'done', chosen_checkpoint_id: 'c2' }), 'm1'), 'm1');
 	const unscored = answer([checkpoint('c1', 100), checkpoint('c2', 200), merged('m1', [100, 200])]);
 	assert.equal(pickedCheckpoint(unscored, null), 'c2');
+	const gone = { exportable: false };
+	assert.equal(pickedCheckpoint(answer([checkpoint('c1', 100, { identity_score: 0.5 }), checkpoint('c2', 200, { identity_score: 0.9, ...gone })], { state: 'done', chosen_checkpoint_id: 'c2' }), null), 'c1');
+	assert.equal(pickedCheckpoint(answer([checkpoint('c1', 100, gone), checkpoint('c2', 200, gone)]), null), 'c2');
 	assert.equal(pickedCheckpoint(answer([merged('m1', [100, 200])]), null), 'm1');
 	assert.equal(pickedCheckpoint(answer([]), null), null);
 });
@@ -257,7 +260,7 @@ test('the checkpoint picker lists every row in the order of the list, with its s
 
 	assert.deepEqual(pickerOptions(answer(steps, { state: 'done', chosen_checkpoint_id: 'c1' })), [
 		{ id: 'm1', text: 'Merged · no score' },
-		{ id: 'c2', text: 'Step 200 · 0.30 · Removed by the cleanup' },
+		{ id: 'c2', text: 'Step 200 · 0.30 · Deleted' },
 		{ id: 'c1', text: 'Step 100 · 0.70 · Highest score · Exported' }
 	]);
 	assert.deepEqual(pickerOptions(answer([])), []);
@@ -327,4 +330,12 @@ test('the people of the dataset found in the samples show on each row, next to t
 	assert.doesNotMatch(peopleNote({ ...run, person_leak_before: null }), /before training/);
 	assert.equal(peopleNote(answer([checkpoint('c1', 100)])), '');
 	assert.match(scoreNote({ identity_available: true, people_available: false }), /no face models/);
+});
+
+test('a checkpoint can be deleted while it has its file and the run is finished', () => {
+	const removable = (state) => checkpointRows(answer([checkpoint('c1', 100), checkpoint('c2', 200, { exportable: false }), merged('m1', [100, 200])], { state })).filter((row) => row.remove).map((row) => row.id);
+
+	assert.deepEqual(removable('selecting'), ['m1', 'c1']);
+	assert.deepEqual(removable('done'), ['m1', 'c1']);
+	assert.deepEqual(removable('exporting'), []);
 });

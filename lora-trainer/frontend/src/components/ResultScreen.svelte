@@ -17,15 +17,17 @@
 	import Stage from './Stage.svelte';
 	import TestPreview from './TestPreview.svelte';
 	import { FIELD } from './field.js';
-	import { fail, pollEvery, sampleImages } from '../lib/browser.js';
+	import { ask, fail, pollEvery, sampleImages, tell } from '../lib/browser.js';
 	import { NO_SCORE, checkpointRows, peopleNote, pickedCheckpoint, scoreMeaning, scoreNote } from '../lib/checkpoints.js';
-	import { computeScores, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
+	import { computeScores, deleteCheckpoints, drawSamples, exportRun, getResult, getSample, mergeCheckpoints, refineScore, startLoadTest } from '../lib/client.js';
 	import { EXPORT, exportNotes, exportReady, exportTitle, nameHint } from '../lib/export.js';
+	import { freedNote } from '../lib/cleanup.js';
 	import { addedStepsFailed } from '../lib/extend.js';
 	import { coverSample, stepsText, trainedOn } from '../lib/finished.js';
 	import { sampleProfileNote } from '../lib/format.js';
 	import { LOAD_TEST_POLL_MS, loadTestState, testAction } from '../lib/loadTest.js';
 	import { mergeLabel, mergeReady, mergeShown, toggleTicked } from '../lib/merge.js';
+	import { removalConfirm, removalLabel } from '../lib/removal.js';
 	import { renderFinished, renderState } from '../lib/renders.js';
 	import { resultActions } from '../lib/runs.js';
 	import { resultRounds } from '../lib/viewer.js';
@@ -44,6 +46,7 @@
 	let ticked = $state.raw([]);
 	let opened = $state('');
 	let enlarged = $state(null);
+	let removals = $state(0);
 
 	const samples = sampleImages((sample) => getSample(api, runId, sample));
 	const poller = pollEvery(LOAD_TEST_POLL_MS, step);
@@ -131,6 +134,24 @@
 	}
 
 	const merge = () => update(mergeCheckpoints, ticked, () => (ticked = []));
+	async function remove(ids) {
+		if (!(await ask(removalConfirm(data, ids)))) return;
+		busy = true;
+		const result = await deleteCheckpoints(api, runId, ids);
+		busy = false;
+		if (result.ok) {
+			const { freed_bytes: bytes, ...changed } = result.data;
+			data = { ...data, ...changed };
+			tell('success', freedNote({ bytes }));
+		} else {
+			fail(result.error);
+			poller.poll();
+		}
+		ticked = ticked.filter((id) => !ids.includes(id));
+		if (ids.includes(chosen)) chosen = null;
+		removals += 1;
+	}
+
 	const render = (call, checkpointId) => update(call, checkpointId, poller.poll);
 </script>
 
@@ -164,7 +185,8 @@
 		{#if note}<Notice tone="warning" text={note} />{/if}
 		{#if actions.export && mergeShown(data, ticked)}
 			<div class="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
-				<span class="mr-auto text-sm text-fg-muted">Average the ticked steps with equal weights. The merge appears in the list without samples: draw them to see and score it.</span>
+				<span class="mr-auto text-sm text-fg-muted">Merge averages the selected steps with equal weights. The merge appears in the list without samples: draw them to see and score it.</span>
+				<ActionButton variant="danger" disabled={busy || !mergeReady(data, ticked)} onclick={() => remove(ticked)}>{removalLabel(ticked.length)}</ActionButton>
 				<ActionButton disabled={busy || !mergeReady(data, ticked)} onclick={merge}>{mergeLabel(data, ticked)}</ActionButton>
 			</div>
 		{/if}
@@ -183,6 +205,7 @@
 						onTick={() => (ticked = toggleTicked(rows, ticked, row.id))}
 						onDraw={() => render(drawSamples, row.id)}
 						onRefine={() => render(refineScore, row.id)}
+						onRemove={() => remove([row.id])}
 					/>
 				{/each}
 			</ol>
@@ -209,7 +232,7 @@
 	{/snippet}
 	{#snippet side()}
 		{#if row}<BarFact label="Likeness" value={[row.score || NO_SCORE, row.margin].filter(Boolean).join(' ')} />{/if}
-		{#if actions?.purge}<PurgePanel {api} run={data} compact />{/if}
+		{#if actions?.purge}{#key removals}<PurgePanel {api} run={data} compact />{/key}{/if}
 	{/snippet}
 </Bar>
 {#if enlarged && data}<SampleViewer rounds={resultRounds(data)} images={samples} bind:name={enlarged} {picked} onChoose={(id) => (chosen = id)} />{/if}

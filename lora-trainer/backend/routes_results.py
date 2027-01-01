@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from src.plugin_api import User, get_current_active_user
 
-from . import cache, checkpoints, export, extend, film, gpu_guard, identity, judge, live, load_test, losses, merge, monitor, people, purge, renders, runs, views, weights
+from . import cache, checkpoints, export, extend, film, gpu_guard, identity, judge, live, load_test, losses, merge, monitor, people, purge, removal, renders, runs, views, weights
 from .errors import Conflict, NotFound, TrainerError
 from .recipes import JUDGE
 from .routes_common import answer, refused, wrap
@@ -20,6 +20,7 @@ PNG = "image/png"
 MP4 = "video/mp4"
 FINISHED_SHOWN = 5
 PROBLEM = "score_problem"
+FREED = "freed_bytes"
 
 
 class Choice(Strict):
@@ -28,6 +29,10 @@ class Choice(Strict):
 
 
 class Merge(Strict):
+    checkpoint_ids: list[str]
+
+
+class Removal(Strict):
     checkpoint_ids: list[str]
 
 
@@ -44,6 +49,7 @@ def checkpoint_view(run, row, margin=identity.margin):
     return {
         **{name: row[name] for name in CHECKPOINT_FIELDS},
         "exportable": checkpoints.has_file(run["id"], row),
+        purge.BYTES: checkpoints.size(run["id"], row),
         "samples": samples,
         "identity_margin": margin(sample[identity.SCORE] for sample in samples),
         people.LEAK: people.leak(run, samples),
@@ -116,6 +122,11 @@ def merged(user, run_id, checkpoint_ids):
     return result(user, run_id)
 
 
+def removed(user, run_id, checkpoint_ids):
+    freed = removal.remove(user, run_id, checkpoint_ids)
+    return {**result(user, run_id), FREED: freed}
+
+
 def extended(user, app, run_id, steps):
     run = extend.add_steps(user, app, run_id, steps)
     monitor.publish(run)
@@ -172,6 +183,11 @@ async def export_run(run_id: str, choice: Choice, user: User = Depends(get_curre
 @router.post("/runs/{run_id}/merges")
 async def merge_checkpoints(run_id: str, chosen: Merge, user: User = Depends(get_current_active_user)):
     return await asyncio.to_thread(answer, lambda: merged(user, run_id, chosen.checkpoint_ids))
+
+
+@router.post("/runs/{run_id}/checkpoints/delete")
+async def delete_checkpoints(run_id: str, chosen: Removal, user: User = Depends(get_current_active_user)):
+    return await asyncio.to_thread(answer, lambda: removed(user, run_id, chosen.checkpoint_ids))
 
 
 @router.post("/runs/{run_id}/extend", dependencies=GENERATE)

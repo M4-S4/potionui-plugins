@@ -13,7 +13,7 @@ WARMUP_STEPS = 50
 WARMUP_SCHEDULER = "constant_with_warmup"
 NOT_FOUND = ("source_not_found", "The LoRA to start from is not a checkpoint of one of your runs.")
 NOT_FINISHED = ("source_not_finished", "Only a run that finished training can be the start of another one.")
-FILE_GONE = ("source_file_missing", "The file of the LoRA to start from was cleaned up.")
+FILE_GONE = ("source_file_missing", "The file of the LoRA to start from is no longer there.")
 OTHER_BASE = ("source_other_base", "The LoRA to start from was trained on another base model. Choose the base model it was trained on.")
 
 

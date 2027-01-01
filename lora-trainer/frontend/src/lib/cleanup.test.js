@@ -18,7 +18,7 @@ test('the clean up asks first, with the size and what goes and what stays', () =
 	assert.deepEqual(done, {
 		title: 'Clean up run',
 		message:
-			'Free 2.5 GB? Goes: the checkpoints that were not chosen, the optimizer states and the caches. Stays: the chosen LoRA, the samples and the journal.',
+			'Free 2.5 GB? Goes: the checkpoints that were not exported last, the optimizer states and the caches. Stays: the exported LoRA, the samples and the journal.',
 		variant: 'danger',
 		confirmLabel: 'Clean up'
 	});

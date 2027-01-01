@@ -7,7 +7,7 @@ const SCORE_DIGITS = 2;
 export const NO_SCORE = 'no score';
 export const HIGHEST = 'Highest score';
 const EXPORTED = 'Exported';
-const REMOVED = 'Removed by the cleanup';
+const REMOVED = 'Deleted';
 const MERGED = 'Merged';
 const MERGED_SHORT = 'M';
 const BAR_BASE = 0.25;
@@ -142,19 +142,22 @@ export function checkpointRows(run) {
 			render: renderOf(run, row.id),
 			draw,
 			refine: allowed && row.refinable,
-			ready: free && row.exportable
+			ready: free && row.exportable,
+			remove: allowed && row.exportable
 		};
 	});
 }
 
 export function pickedCheckpoint(run, checkpointId) {
 	const { rows } = resultGrid(run);
+	const kept = rows.filter((entry) => entry.exportable);
+	const offered = kept.length ? kept : rows;
 	const row =
 		rows.find((entry) => entry.id === checkpointId) ??
-		rows.find((entry) => entry.chosen) ??
-		rows.find((entry) => entry.best) ??
-		rows.find((entry) => !entry.merged) ??
-		rows[0];
+		offered.find((entry) => entry.chosen) ??
+		offered.find((entry) => entry.best) ??
+		offered.find((entry) => !entry.merged) ??
+		offered[0];
 	return row?.id ?? null;
 }
 

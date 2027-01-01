@@ -23,7 +23,7 @@ export function cacheEstimate(data) {
 
 export function purgeConfirm(run, size) {
 	const message = filled(run.chosen_checkpoint_id)
-		? `Goes: the checkpoints that were not chosen, ${GOES}. Stays: the chosen LoRA, ${STAYS}.`
+		? `Goes: the checkpoints that were not exported last, ${GOES}. Stays: the exported LoRA, ${STAYS}.`
 		: `Goes: the checkpoints, ${GOES}. Stays: ${STAYS}.`;
 	return { title: 'Clean up run', message: `Free ${size}? ${message}`, variant: 'danger', confirmLabel: 'Clean up' };
 }
