@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { UNTIMED, UNTIMED_PRESERVATION, estimateRun, memoryOf, readTiming, readyAt, samplesNote, sourceNote, spanText, totalText } from './estimate.js';
+import { UNTIMED, UNTIMED_PRESERVATION, estimateRun, memoryOf, needsAt, readTiming, readyAt, samplesNote, sourceNote, spanText, totalText } from './estimate.js';
 
 const DATA = {
 	step: { seconds: [2, 2], source: 'reference' },
@@ -115,4 +115,24 @@ test('the samples note counts the images of a round, the rounds and the time the
 	assert.match(samplesNote({ ...OPTIONS, sample_every: 0 }, TIMING), /^No sample image/);
 	assert.equal(samplesNote({ ...OPTIONS, sample_prompts: [] }, TIMING), '');
 	assert.equal(samplesNote({ ...OPTIONS, max_steps: null }, TIMING), '');
+});
+
+test('the memory needed is that of the largest size trained', () => {
+	const needs = { vram_mib: 9000, larger: { 2048: { vram_mib: 9800 } } };
+	const at = (resolution, extras, known = needs) => needsAt(known, { resolution, extra_resolutions: extras });
+
+	assert.equal(at(1024, [768]), needs);
+	assert.equal(at(2048, []).vram_mib, 9800);
+	assert.equal(at(1024, [2048]).vram_mib, 9800);
+	assert.equal(at(2048, [], { ...needs, larger: { 2048: null } }), null);
+	assert.deepEqual(at(1024, [], { vram_mib: 9000 }), { vram_mib: 9000 });
+	assert.equal(needsAt(null, OPTIONS), null);
+	assert.equal(needsAt(needs, null), needs);
+});
+
+test('a size above the one that was timed is said to be estimated', () => {
+	const note = (options) => sourceNote(estimateRun(options, TIMING), options, TIMING, 'GeForce RTX 4070 Ti');
+
+	assert.match(note({ ...OPTIONS, resolution: 2048 }), /The time at 2048 pixels is estimated from the number of pixels\.$/);
+	assert.doesNotMatch(note(OPTIONS), /number of pixels/);
 });

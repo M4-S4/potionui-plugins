@@ -11,7 +11,7 @@ from backend.recipes import CHARACTER, CREATURE, OBJECT, STYLE
 from engine import CONFIG_SCHEMA
 from engine.config import ABSOLUTE_PATH_PATTERN, LORA_KINDS, ROOT_RULES, load_config
 from engine.errors import EngineError
-from engine.families import get
+from engine.families import FAMILIES, get
 
 from .dataset_support import OWNER, make_user
 from .weight_support import catalogue, moss_file  # noqa: F401
@@ -145,8 +145,24 @@ def test_a_character_also_trains_at_the_default_smaller_side_only_below_the_chos
     assert settle({"resolution": resolution})["extra_resolutions"] == extras
 
 
+def test_h3_image_offers_2048_pixels_that_a_run_has_to_choose():
+    def settled(raw):
+        return run_options.settle(CHARACTER, get("minimax_h3_image"), DATASET, raw)
+
+    usual, large = settled({}), settled({"resolution": 2048, "sample_side": 2048})
+
+    assert (usual["resolution"], usual["extra_resolutions"], usual["sample_side"]) == (1024, [768], 1024)
+    assert (large["resolution"], large["extra_resolutions"], large["sample_side"]) == (2048, [], 2048)
+    assert settled({"resolution": 2048, "extra_resolutions": [1024]})["extra_resolutions"] == [1024]
+
+
+@pytest.mark.parametrize("family", [family for family in FAMILIES if family != "minimax_h3_image"])
+def test_no_other_family_trains_above_1024_pixels(family):
+    assert max(run_options.choices(get(family))["resolution"]) == 1024
+
+
 def test_the_default_extra_side_is_left_out_for_a_family_that_does_not_train_at_it():
-    adapter = SimpleNamespace(resolutions=(512, 1024), sample_profiles=get("moss_image").sample_profiles, lora_kinds=LORA_KINDS)
+    adapter = SimpleNamespace(resolutions=(512, 1024), larger_resolutions={}, sample_profiles=get("moss_image").sample_profiles, lora_kinds=LORA_KINDS)
 
     assert run_options.settle(CHARACTER, adapter, DATASET, {})["extra_resolutions"] == []
 

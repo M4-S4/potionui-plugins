@@ -85,6 +85,12 @@ class LoadTestRecipe:
     denoiser_file: str | None = None
 
 
+@dataclass(frozen=True)
+class StepMemory:
+    working_mib: int
+    kept_block_mib: int
+
+
 class FamilyAdapter:
     family: str
     label: str
@@ -111,6 +117,7 @@ class FamilyAdapter:
     offloaded_speeds: dict = {}
     working_mib: int = 4000
     kept_block_mib: int = 1400
+    larger_resolutions: dict = {}
     ram_gb_min: int = 24
     base_note: str = "Choose the base file of this model, not a Turbo or distilled one."
 

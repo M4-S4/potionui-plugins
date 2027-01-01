@@ -4,6 +4,7 @@ import pytest
 
 from backend import fitting, gpu_guard
 from backend.errors import Invalid
+from engine.families import StepMemory
 
 MIB = 1024 * 1024
 FORMAT = "int8_convrot"
@@ -14,6 +15,8 @@ WORKING = 4000
 BLOCKS = 40
 KEPT_BLOCK = 500
 PRO_CARD = 97887
+LARGE_SIDE = 2048
+LARGE = StepMemory(working_mib=6000, kept_block_mib=1500)
 PRESET = {
     "id": "small-12gb", "format": FORMAT, "vram_gb": [11.5, 16], "ram_gb_min": 24, "offloaded_blocks": 0, "compile": "blocks",
     "decode_on_cpu": True,
@@ -28,6 +31,7 @@ def adapter(presets=(PRESET,), blocks=BLOCKS, kept=KEPT_BLOCK):
     return SimpleNamespace(
         family="moss_image", label="MOSS-Image", memory_presets=presets, block_bytes=lambda path: [BLOCK * MIB] * blocks,
         weight_bytes=lambda path: path.stat().st_size, working_mib=WORKING, kept_block_mib=kept, ram_gb_min=24, resolutions=(512, 1024),
+        larger_resolutions={LARGE_SIDE: LARGE},
     )
 
 
@@ -38,8 +42,8 @@ def weights(tmp_path, mib):
     return path
 
 
-def choose(total, path=None, denoiser_format=FORMAT, **options):
-    return fitting.choose(adapter(**options), denoiser_format, path, total)
+def choose(total, path=None, denoiser_format=FORMAT, side=None, **options):
+    return fitting.choose(adapter(**options), denoiser_format, path, total, side)
 
 
 @pytest.mark.parametrize("total", [None, 11776, 12282, 16384])
@@ -179,3 +183,28 @@ def test_a_family_nobody_measured_decodes_on_a_large_card_and_is_refused_on_one_
     with pytest.raises(Invalid) as caught:
         untried(6144, tmp_path, blocks=3)
     assert caught.value.code == "card_too_small"
+
+
+def test_a_side_above_the_tried_ones_needs_the_memory_its_family_gives_for_it(tmp_path):
+    usual, large = (untried(16384, tmp_path, side=side) for side in (1024, LARGE_SIDE))
+
+    assert gpu_guard.preset_need_mib(large) - gpu_guard.preset_need_mib(usual) == LARGE.working_mib - WORKING
+    assert usual == untried(16384, tmp_path)
+    assert (usual["measured"]["pixels"], large["measured"]["pixels"]) == (1024**2, LARGE_SIDE**2)
+
+
+def test_a_larger_side_puts_more_blocks_in_the_memory_of_the_server_and_keeps_fewer_results_on_a_large_card(tmp_path):
+    usual, large = (untried(10240, tmp_path, side=side) for side in (1024, LARGE_SIDE))
+    roomy, tight = (untried(24576, tmp_path, side=side) for side in (1024, LARGE_SIDE))
+
+    assert large["offloaded_blocks"] == usual["offloaded_blocks"] + (LARGE.working_mib - WORKING) // BLOCK
+    assert 0 < tight["unchecked_blocks"] < roomy["unchecked_blocks"]
+
+
+def test_a_card_too_small_for_a_larger_side_is_refused_with_that_side(tmp_path):
+    with pytest.raises(Invalid) as caught:
+        untried(8192, tmp_path, side=LARGE_SIDE)
+
+    assert caught.value.code == "card_too_small"
+    assert "with this file at 2048 pixels." in caught.value.message
+    assert untried(8192, tmp_path, side=1024)["offloaded_blocks"] > 0

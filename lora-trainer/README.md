@@ -72,6 +72,10 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ## Changes
 
+### What changes in the next version
+
+- **MiniMax H3-Image at 2048 pixels.** Resolution and Sample size offer 2048 for this model, the size it is made for, and the memory shown follows the size you choose. It was not tried on a graphics card yet and its effect on the likeness is not known, so 1024 stays the default. See the [reference](docs/reference.md#limits).
+
 ### What changed in 0.4.1
 
 - **A place stays behind its trigger word.** On MOSS-Image a Place now trains with **Trigger word only** by default, as Animal, Clothing and Pose do. Tried on one room: 7 of 8 control images show it instead of 5, and none of the four images without its trigger word instead of all four. The number of lamps is still often wrong. A run then takes about 2 h 18 instead of 1 h 15 on a 12 GB card.

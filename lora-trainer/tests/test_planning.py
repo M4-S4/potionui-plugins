@@ -604,6 +604,32 @@ def test_a_run_of_a_family_that_needs_a_training_lora_carries_the_file_and_is_re
     assert run["config"]["dataset"]["caption_dropout"] == 0.0
 
 
+def test_a_run_of_h3_image_at_2048_pixels_reserves_the_memory_of_that_size_and_the_page_is_told_it(h3):
+    h3.fill()
+    h3.catalogue.add("adapter", "lora", TRAINING_LORA["sha256"])
+    request = {"models": {**MODELS, "denoiser": "h3"}}
+    (model,) = offered_models(h3, ["h3"])["models"]
+
+    usual = create(h3, request=request)["config"]
+    also = create(h3, request={**request, "options": {"extra_resolutions": [2048]}})["config"]
+    large = create(h3, request={**request, "options": {"resolution": 2048}})["config"]
+
+    needs = [gpu_guard.preset_need_mib(config["memory_preset"]) for config in (usual, also, large)]
+    assert needs == [model["needs"]["vram_mib"], *[model["needs"]["larger"][2048]["vram_mib"]] * 2]
+    assert needs[0] < needs[2]
+    assert large["buckets"]["area"] == 2048**2
+
+
+def test_a_size_the_card_cannot_hold_leaves_the_others_offered(h3, monkeypatch):
+    h3.catalogue.add("adapter", "lora", TRAINING_LORA["sha256"])
+    monkeypatch.setattr(gpu_guard, "total_mib", lambda: 6144)
+
+    (model,) = offered_models(h3, ["h3"])["models"]
+
+    assert model["refusal"] is None and model["needs"]["vram_mib"] > 0
+    assert model["needs"]["larger"] == {2048: None}
+
+
 TWIN_BYTES = b"twin weights"
 TWIN_PROFILES = {"only": {"steps": 8, "cfg": 1.0, "shift": 3.0}}
 

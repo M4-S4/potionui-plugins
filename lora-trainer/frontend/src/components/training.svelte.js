@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { NO_OFFER, familyLabel, listModelFiles, offerModels, withCompanions } from '../lib/baseModels.js';
 import { fail, localStore } from '../lib/browser.js';
 import { createRun, findPresets, listSources, runPreflight } from '../lib/client.js';
-import { readTiming } from '../lib/estimate.js';
+import { needsAt, readTiming } from '../lib/estimate.js';
 import { PROSE, itemCounts } from '../lib/items.js';
 import { BASE_MODEL, MODEL_ROLES, groupFindings, planOf } from '../lib/preflight.js';
 import { RECOMMENDED, presetCards, presetForm, presetOf, readBasis, readPresets, refreshed } from '../lib/presets.js';
@@ -217,6 +217,7 @@ export function createTraining({ api, isAdmin, getDataset, getItems, isActive, o
 		get models() { return models; },
 		get chosen() { return chosen; },
 		get base() { return base; },
+		get needs() { return needsAt(base?.needs, options); },
 		get family() { return family; },
 		get starts() { return starts; },
 		get startFrom() { return origin ? startFrom : ''; },

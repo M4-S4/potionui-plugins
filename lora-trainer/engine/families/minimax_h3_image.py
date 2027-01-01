@@ -2,7 +2,7 @@ import torch
 
 from ..config import INT8_CONVROT
 from ..core_versions import VALIDATED_CORE_VERSIONS
-from . import Footprint, minimax_h3_image_io, register
+from . import Footprint, StepMemory, minimax_h3_image_io, register
 from .flow import LOGIT_NORMAL, TRAJECTORY_DTYPE, FlowAdapter, contract_error, load_test_recipe, short_run_profiles
 from .minimax_h3_image_io import TEXT_WIDTH
 
@@ -37,6 +37,7 @@ class MiniMaxH3ImageAdapter(FlowAdapter):
     offloaded_speeds = {INT8_CONVROT: [0.21, 0.215]}
     working_mib = 3100
     kept_block_mib = 550
+    larger_resolutions = {2048: StepMemory(working_mib=6500, kept_block_mib=1950)}
     ram_gb_min = 48
     base_note = "It has no base file: the training runs on the distilled file, with a training LoRA that is not part of the result."
     load_test = load_test_recipe(PRESET_ID, PRESET_NAME, steps=None, resolution="2048x2048")

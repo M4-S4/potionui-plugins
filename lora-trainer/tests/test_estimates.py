@@ -104,6 +104,10 @@ def test_a_family_kept_partly_in_ram_has_a_time_on_the_card_it_was_tried_on(serv
     assert found["images"]["faithful"]["source"] == estimates.REFERENCE
 
 
+def test_the_times_of_h3_image_are_those_of_1024_pixels_which_it_was_tried_at(server):
+    assert timing(family="minimax_h3_image", preset=OFFLOADED["minimax_h3_image"])["pixels"] == 1024**2
+
+
 @pytest.mark.parametrize(("card", "preset"), [
     ("GeForce RTX 3060", OFFLOADED["qwen_image21"]), (cards.REFERENCE, "qwen-image21-int8_convrot-8-blocks-in-ram"),
     (cards.REFERENCE, "qwen-image21-bf16"), (cards.REFERENCE, None),

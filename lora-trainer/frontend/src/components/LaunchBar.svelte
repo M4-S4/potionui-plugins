@@ -12,7 +12,7 @@
 	let anchor = $state(null);
 	let later = $state(false);
 	const total = $derived(totalText(estimateRun(training.options, training.timing)));
-	const memory = $derived(memoryOf(training.base?.needs, training.offer.freeVramMib, training.card?.total_mib));
+	const memory = $derived(memoryOf(training.needs, training.offer.freeVramMib, training.card?.total_mib));
 	const status = $derived(training.status);
 </script>
 

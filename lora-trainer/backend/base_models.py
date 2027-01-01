@@ -80,6 +80,16 @@ def _note(adapter):
     return f"{tried} {adapter.base_note}"
 
 
+def _larger(adapter, found, path):
+    def needs(side):
+        try:
+            return _needs(fitting.choose(adapter, found.format, path, gpu_guard.total_mib(), side))
+        except Invalid:
+            return None
+
+    return {"larger": {side: needs(side) for side in adapter.larger_resolutions}} if adapter.larger_resolutions else {}
+
+
 def _model(model_id, path, adapter, found):
     refusal = extra_loras.missing_for_training(adapter)
     try:
@@ -95,7 +105,7 @@ def _model(model_id, path, adapter, found):
         "memory_preset": preset["id"] if preset and not refusal else None,
         "refusal": refusal,
         "note": _note(adapter),
-        "needs": preset and _needs(preset),
+        "needs": preset and {**_needs(preset), **_larger(adapter, found, path)},
     }
 
 

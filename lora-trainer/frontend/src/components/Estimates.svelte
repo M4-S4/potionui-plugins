@@ -13,7 +13,7 @@
 	const total = $derived(totalText(estimate));
 	const ready = $derived(training.start.later ? null : readyAt(estimate, new Date(clock.now)));
 	const readyText = $derived(ready ? [...new Set(ready.map((date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })))].join(' to ') : '');
-	const needs = $derived(training.base?.needs);
+	const needs = $derived(training.needs);
 	const memory = $derived(memoryOf(needs, training.offer.freeVramMib, training.card?.total_mib));
 	const rows = $derived([
 		...(estimate ? Object.entries(PARTS).map(([name, label]) => [label, spanText(estimate[name]) || 'not timed yet']) : []),

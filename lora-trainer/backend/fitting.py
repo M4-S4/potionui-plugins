@@ -51,7 +51,12 @@ def base_id(preset_id):
     return preset_id and KEPT_SUFFIX.sub("", preset_id)
 
 
-def _computed(adapter, denoiser_format, path):
+def _memory(adapter, side):
+    return adapter.larger_resolutions.get(side, adapter)
+
+
+def _computed(adapter, denoiser_format, path, side):
+    usual = max(adapter.resolutions)
     return {
         "id": _name(adapter, denoiser_format),
         FORMAT: denoiser_format,
@@ -66,16 +71,16 @@ def _computed(adapter, denoiser_format, path):
         MEASURED: {
             ESTIMATED: True,
             "card_gb": CARD_GB,
-            "pixels": max(adapter.resolutions) ** 2,
-            RUN_PEAK: math.ceil(adapter.weight_bytes(path) / MIB + adapter.working_mib),
+            "pixels": (side if side in adapter.larger_resolutions else usual) ** 2,
+            RUN_PEAK: math.ceil(adapter.weight_bytes(path) / MIB + _memory(adapter, side).working_mib),
             "idle_mib": 0,
         },
     }
 
 
-def _known(adapter, denoiser_format, path):
+def _known(adapter, denoiser_format, path, side):
     if not adapter.memory_presets:
-        return _computed(adapter, denoiser_format, path)
+        return _computed(adapter, denoiser_format, path, side)
     found = next((preset for preset in adapter.memory_presets if preset[FORMAT] == denoiser_format), None)
     if found is not None:
         return deepcopy(found)
@@ -88,7 +93,7 @@ def _known(adapter, denoiser_format, path):
     return {**preset, FORMAT: denoiser_format, "ram_gb_min": ram}
 
 
-def _offloaded(adapter, preset, path, room):
+def _offloaded(adapter, preset, path, room, side):
     blocks = [size / MIB for size in adapter.block_bytes(path)]
     staged = STAGED_BLOCKS * max(blocks, default=0)
     missing = preset_need_mib(preset) + staged - room
@@ -100,27 +105,28 @@ def _offloaded(adapter, preset, path, room):
             ram = preset["ram_gb_min"] + math.ceil(freed / MIB_PER_GB)
             return {**fitted, "offloaded_blocks": count, "compile": config.COMPILE_OFF, "ram_gb_min": ram}
     needed = math.ceil((missing - freed + room + DESKTOP_MIB) / MIB_PER_GB)
+    at_side = f" at {side} pixels" if side in adapter.larger_resolutions else ""
     raise Invalid(
         CARD_TOO_SMALL,
-        f"The graphics card has {round((room + DESKTOP_MIB) / MIB_PER_GB)} GB of memory and {adapter.label} needs about {needed} GB with this file.",
+        f"The graphics card has {round((room + DESKTOP_MIB) / MIB_PER_GB)} GB of memory and {adapter.label} needs about {needed} GB with this file{at_side}.",
     )
 
 
-def _blocks_kept(adapter, preset, path, spare):
+def _blocks_kept(adapter, preset, path, spare, side):
     copies = DEQUANTIZED if preset[FORMAT] == config.INT8_CONVROT else 0
     count = used = 0
     for size in reversed(adapter.block_bytes(path)):
-        cost = adapter.kept_block_mib + copies * size / MIB
+        cost = _memory(adapter, side).kept_block_mib + copies * size / MIB
         if used + cost > spare:
             break
         count, used = count + 1, used + cost
     return count, used
 
 
-def _roomy(adapter, preset, path, room):
+def _roomy(adapter, preset, path, room, side):
     need = preset_need_mib(preset)
     decoding = DECODING_MIB if need + DECODING_MIB <= room else 0
-    count, used = _blocks_kept(adapter, preset, path, room * KEPT_SHARE - need)
+    count, used = _blocks_kept(adapter, preset, path, room * KEPT_SHARE - need, side)
     fitted = _heavier(preset, max(used, decoding), f"{preset['id']}-{count}-{KEPT}")
     measured = preset[MEASURED]
     fitted[MEASURED][RENDER_PEAK] = measured.get(RENDER_PEAK, measured[RUN_PEAK]) + decoding
@@ -130,13 +136,13 @@ def _roomy(adapter, preset, path, room):
     }
 
 
-def choose(adapter, denoiser_format, path, total_mib):
-    preset = _known(adapter, denoiser_format, path)
+def choose(adapter, denoiser_format, path, total_mib, side=None):
+    preset = _known(adapter, denoiser_format, path, side)
     if preset is None or total_mib is None:
         return preset
     low, high = (bound * MIB_PER_GB for bound in preset["vram_gb"])
     room = total_mib - DESKTOP_MIB
     tried = ESTIMATED not in preset[MEASURED] and total_mib >= low
     if not tried and preset_need_mib(preset) > room:
-        return _offloaded(adapter, preset, path, room)
-    return _roomy(adapter, preset, path, room) if total_mib > high else preset
+        return _offloaded(adapter, preset, path, room, side)
+    return _roomy(adapter, preset, path, room, side) if total_mib > high else preset

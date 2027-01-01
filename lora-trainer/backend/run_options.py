@@ -122,9 +122,10 @@ def _learning_rate(name, value):
 
 
 def choices(adapter) -> dict:
+    sides = [*adapter.resolutions, *adapter.larger_resolutions]
     return {
-        RESOLUTION: list(adapter.resolutions), SCHEDULER: list(engine_config.SCHEDULERS), SAMPLE_QUALITY: list(extra_loras.profiles(adapter)),
-        SAMPLE_SIDE: list(adapter.resolutions), LORA_KIND: list(adapter.lora_kinds),
+        RESOLUTION: sides, SCHEDULER: list(engine_config.SCHEDULERS), SAMPLE_QUALITY: list(extra_loras.profiles(adapter)),
+        SAMPLE_SIDE: list(sides), LORA_KIND: list(adapter.lora_kinds),
     }
 
 
@@ -135,8 +136,9 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     max_steps = _whole(MAX_STEPS, raw.get(MAX_STEPS, recipe.max_steps), 1, MAX_STEPS_LIMIT)
     rank = _whole(RANK, raw.get(RANK, recipe.rank), 1, RANK_LIMIT)
     offered = choices(adapter)
-    resolution = _choice(RESOLUTION, raw.get(RESOLUTION, max(offered[RESOLUTION])), offered[RESOLUTION])
-    extras = [side for side in recipe.extra_sides if side in offered[RESOLUTION] and side < resolution]
+    usual = max(adapter.resolutions)
+    resolution = _choice(RESOLUTION, raw.get(RESOLUTION, usual), offered[RESOLUTION])
+    extras = [side for side in recipe.extra_sides if side in adapter.resolutions and side < resolution <= usual]
     rules = {
         RANK: (rank, _kept),
         ALPHA: (recipe.alpha * rank / recipe.rank, _alpha),
@@ -151,7 +153,7 @@ def settle(recipe, adapter, dataset, raw) -> dict:
         UPSCALE: (False, _flag),
         SAMPLE_QUALITY: (offered[SAMPLE_QUALITY][0], partial(_choice, options=offered[SAMPLE_QUALITY])),
         SAMPLES_AT_START: (True, _flag),
-        SAMPLE_SIDE: (max(offered[SAMPLE_SIDE]), partial(_choice, options=offered[SAMPLE_SIDE])),
+        SAMPLE_SIDE: (usual, partial(_choice, options=offered[SAMPLE_SIDE])),
         SAMPLE_PROMPTS: (recipe.prompts(f"{dataset['trigger_word']} {dataset['class_word']}"), _prompts),
         IMAGES_PER_PROMPT: (1, partial(_whole, low=1, high=IMAGES_PER_PROMPT_LIMIT)),
         ANCHOR_WEIGHT: (0.0, _weight),
@@ -169,6 +171,10 @@ def settle(recipe, adapter, dataset, raw) -> dict:
     if unknown:
         raise _invalid(unknown[0], "not a known option")
     return {name: check(name, raw.get(name, default)) for name, (default, check) in rules.items()}
+
+
+def largest_side(options) -> int:
+    return max([options[RESOLUTION], *options[EXTRA_RESOLUTIONS]])
 
 
 def sample_prompt(value) -> str:

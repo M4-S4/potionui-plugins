@@ -206,6 +206,29 @@ def test_the_training_lora_changes_the_model_as_the_core_would_apply_it_and_leav
     torch.testing.assert_close(again, on)
 
 
+def test_an_image_of_2048_pixels_trains_and_draws_as_the_core_does_and_gives_every_lora_a_gradient(adapter):
+    memory = importlib.import_module("engine.memory")
+    model = tiny_h3()
+    injection = inject_everywhere(adapter, model, std=0.05)
+    frozen = attached(model)
+    blocks = adapter.blocks(model)
+    memory.offload_blocks(blocks, DEPTH, torch.device("cpu"), stage=lambda home: home.clone())
+    memory.enable_checkpointing(blocks)
+    shape = adapter.latent_shape(model, 1, 2048, 2048)
+    x, row = torch.randn(shape, generator=torch.Generator().manual_seed(0)), caption()
+    merged = tiny_h3()
+    apply_loras(merged, [(injection.state_dict(), 1.0)])
+
+    adapter.forward(model, x, SIGMA, conditioning(row)).square().mean().backward()
+    with torch.no_grad(), frozen.disabled():
+        drawn = adapter.forward(model, x, SIGMA, conditioning(row))
+        expected = as_the_core_calls_it(merged, x, 3, row)
+
+    assert shape == (1, CHANNELS, 128, 128)
+    assert all(parameter.grad is not None and parameter.grad.abs().sum() > 0 for parameter in injection.parameters())
+    torch.testing.assert_close(drawn, expected, **TOLERANCE)
+
+
 def test_blocks_checkpointed_and_kept_in_ram_give_the_same_gradients_and_only_the_trained_loras_have_one(adapter):
     memory = importlib.import_module("engine.memory")
 

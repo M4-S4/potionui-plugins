@@ -44,11 +44,20 @@ export function readTiming(data) {
 	};
 }
 
+function trainedSides(options) {
+	return [options?.resolution, ...(options?.extra_resolutions ?? [])].filter(above);
+}
+
+export function needsAt(needs, options) {
+	const side = Math.max(0, ...trainedSides(options));
+	const found = needs?.larger?.[side];
+	return found === undefined ? needs : found;
+}
+
 function trainingSpan(options, timing) {
 	const steps = options.max_steps;
 	if (!timing.step || !above(steps) || (isPreserving(options) && timing.slowdown === null)) return null;
-	const sides = [options.resolution, ...(options.extra_resolutions ?? [])].filter(above);
-	return times(timing.step.seconds, steps * slowdown(timing.slowdown, options) * pixelShare(timing.pixels, sides.map((side) => side ** 2)));
+	return times(timing.step.seconds, steps * slowdown(timing.slowdown, options) * pixelShare(timing.pixels, trainedSides(options).map((side) => side ** 2)));
 }
 
 function sampleRounds({ max_steps: steps, sample_every: every, samples_at_start: atStart }) {
@@ -132,7 +141,12 @@ export function sourceNote(estimate, options, timing, card) {
 	if (!estimate.training) return timing.step ? UNTIMED_PRESERVATION : UNTIMED;
 	const note = SOURCES[timing.step.source]?.(card, timing.referenceCard) ?? '';
 	const guessed = timing.step.source !== SCALED && above(estimate.samples?.[1]) && timing.images[options.sample_quality]?.source === SCALED;
-	return guessed ? `${note} The time of the sample images is estimated from their step count.` : note;
+	const largest = Math.max(...trainedSides(options));
+	return [
+		note,
+		guessed && 'The time of the sample images is estimated from their step count.',
+		largest ** 2 > timing.pixels && `The time at ${largest} pixels is estimated from the number of pixels.`
+	].filter(Boolean).join(' ');
 }
 
 function gigabytes(mib) {

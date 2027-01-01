@@ -1,11 +1,10 @@
 import re
 from contextlib import contextmanager
 
-from torch import nn
 from torch.nn.functional import linear
 
 from .errors import EngineError
-from .lora import WEIGHTS_ERROR
+from .lora import WEIGHTS_ERROR, WrappedLinear
 
 KEY = re.compile(r"^diffusion_model\.(.+)\.lora_([AB])\.weight$")
 DOWN, UP = "A", "B"
@@ -17,7 +16,7 @@ def _refuse(message, detail):
     raise EngineError(WEIGHTS_ERROR, f"the training LoRA {message}", detail)
 
 
-class FrozenLora(nn.Module):
+class FrozenLora(WrappedLinear):
     def __init__(self, base, down, up, strength):
         super().__init__()
         self.base = base

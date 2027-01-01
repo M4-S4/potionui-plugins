@@ -101,7 +101,21 @@ def rank_mask(sigma, rank, minimum):
     return (torch.arange(rank) < kept).to(LORA_DTYPE)
 
 
-class _LoraWrapper(nn.Module):
+class WrappedLinear(nn.Module):
+    @property
+    def in_features(self):
+        return self.base.in_features
+
+    @property
+    def out_features(self):
+        return self.base.out_features
+
+    @contextlib.contextmanager
+    def prepared_linear(self, _sample):
+        yield self
+
+
+class _LoraWrapper(WrappedLinear):
     def __init__(self, base, rank, alpha):
         super().__init__()
         self.base = base

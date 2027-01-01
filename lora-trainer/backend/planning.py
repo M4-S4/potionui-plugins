@@ -120,7 +120,7 @@ def _plan(user, app, dataset_id, request):
     )
     if not checks.summarize(findings).can_launch:
         return plan
-    preset = fitting.choose(adapter, layout.format, denoiser["path"], gpu_guard.total_mib())
+    preset = fitting.choose(adapter, layout.format, denoiser["path"], gpu_guard.total_mib(), run_options.largest_side(options))
     formatted = {**found, weights.DENOISER: {**denoiser, run_config.FORMAT: layout.format}}
     plan.config = run_config.compose(adapter, recipe, dataset, options, formatted, settings.max_run_hours(), source.init(origin), preset)
     plan.version = dataset_versions.freeze(user, dataset_id, adapter.caption_style)
