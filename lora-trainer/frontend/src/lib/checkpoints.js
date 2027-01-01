@@ -28,7 +28,7 @@ const ACCENT = 'accent';
 const MUTED = 'muted';
 const SUBTLE = 'subtle';
 
-function scoreText(score) {
+export function scoreText(score) {
 	return Number.isFinite(score) ? score.toFixed(SCORE_DIGITS) : '';
 }
 

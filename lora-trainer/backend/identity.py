@@ -2,10 +2,11 @@ import math
 import statistics
 
 from . import checkpoints, cutouts, dataset_versions, faces, paths, runs
-from .engine_modules import run_files
+from .engine_modules import checkpoint, run_files
 from .recipes import CUTOUT, FACE, IMAGE, JUDGE, RECIPES
 
 SCORE = "score"
+START = 0
 CURVE_FILE = "likeness.json"
 BASIS_FILE = "likeness-basis.txt"
 PRIOR_SPREAD = 0.044
@@ -97,8 +98,7 @@ def vectors_of(run, media):
     return (subject_vectors if found == CUTOUT else image_vectors)(media.embed_images)
 
 
-def samples(run, row):
-    name = checkpoints.samples_name(row)
+def drawn(run, name):
     seeds = run["config"]["samples"]["seeds"]
     labels = sorted(
         label for label in (run_files.sample_label(path.name, name) for path in samples_folder(run["id"]).glob(f"{name}-*{run_files.PNG_SUFFIX}"))
@@ -112,6 +112,14 @@ def samples(run, row):
         }
         for label in labels
     ]
+
+
+def samples(run, row):
+    return drawn(run, checkpoints.samples_name(row))
+
+
+def start_samples(run):
+    return drawn(run, checkpoint.step_name(START))
 
 
 def likeness_to(vector, reference):

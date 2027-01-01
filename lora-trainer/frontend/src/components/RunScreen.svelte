@@ -15,6 +15,7 @@
 	import PurgePanel from './PurgePanel.svelte';
 	import RunJournal from './RunJournal.svelte';
 	import RunSamples from './RunSamples.svelte';
+	import SampleViewer from './SampleViewer.svelte';
 	import Screen from './Screen.svelte';
 	import SlowImages from './SlowImages.svelte';
 	import Stage from './Stage.svelte';
@@ -33,6 +34,7 @@
 	import { originNote } from '../lib/startFrom.js';
 	import { resumeBody, settingsForm } from '../lib/steer.js';
 	import { NEW_RUN } from '../lib/view.js';
+	import { runRounds } from '../lib/viewer.js';
 
 	let { api, runId, name = 'Training', thumbnails, onResult, onOpenDataset, onAnother = undefined, onChanged } = $props();
 
@@ -47,6 +49,7 @@
 	let busy = $state(false);
 	let settings = $state(null);
 	let sample = $state(0);
+	let enlarged = $state(null);
 	let closeSignal = () => {};
 
 	const samples = sampleImages((name) => getSample(api, runId, name));
@@ -152,7 +155,7 @@
 			{#if pollError}<LoadFailure text={pollError} onRetry={poller.poll} />{/if}
 
 			<div class="lt-portrait grid items-start gap-4">
-				<Portrait {steps} {samples} {live} choices={promptChoices(run.config)} chosen={sample} onChoose={(id) => (sample = id)} />
+				<Portrait {steps} {samples} {live} choices={promptChoices(run.config)} chosen={sample} onChoose={(id) => (sample = id)} onOpen={(name) => (enlarged = name)} />
 				<div class="flex min-w-0 flex-col gap-4">
 					<section class="flex flex-col gap-2 rounded-lg border border-line bg-surface-1 p-4" aria-label="Progress">
 						<p class="text-2xl font-semibold tabular-nums text-fg">{summary.step}</p>
@@ -182,7 +185,7 @@
 				{/if}
 				<LossCurve points={feed.points} />
 			</Panel>
-			<RunSamples drawn={feed.samples} {samples} />
+			<RunSamples drawn={feed.samples} {samples} onOpen={(name) => (enlarged = name)} />
 			<SlowImages {api} {runId} step={run.step} {onOpenDataset} />
 		{/if}
 	</Stage>
@@ -200,3 +203,5 @@
 		{/snippet}
 	</Bar>
 </Screen>
+
+{#if enlarged}<SampleViewer rounds={runRounds(feed.samples, run?.config)} images={samples} bind:name={enlarged} />{/if}

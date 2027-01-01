@@ -413,6 +413,17 @@ The portrait shows the newest sample of a prompt, faded into from the one before
 
 When training ends, the Results tab lists one row per checkpoint with all its samples, and names the model the run was trained on, with the size of its file. The bar at the bottom names the picked checkpoint and holds the name of the file, **Export**, **Test** and **Clean up**. Above the rows, a card of likeness bars shows one bar per checkpoint, from the first step to the last and the merged one at the end: its height is the score and the light box with a line at its top and bottom is the margin of error. Clicking a bar or a row picks the checkpoint that Export and Test act on. For a Character run, the score compares the faces of the samples to the faces of the dataset; for a Style or Place run, it compares each whole sample image to the images of the dataset with the image embedder of the server; for an Object, Animal or Clothing run, it does so with the subject alone, cut out of its background and put on plain gray, so that a copied setting does not raise the score; for a Pose run, a language model gives it, see [The score of a pose](#the-score-of-a-pose). Either way each checkpoint gets a likeness score; the highest is marked **Highest score**, and the likeness bars show the score along the steps.
 
+### A sample full screen
+
+Clicking a sample opens it full screen, whole and uncropped: in the Results tab, on the screen of a run, portrait included, and for the image of **Test**. Beside it are the prompt, the score of that image where there is one, and the same sample at each checkpoint, with the one drawn before training at the end.
+
+- **Left** and **right**, or a swipe, show the other samples of the checkpoint. **Up** and **down** show the same sample at the checkpoint above or below in the list; the zoom stays on the same spot, so what changes between two checkpoints stands out.
+- A click on the image shows it at 100% of its pixels, or at twice the size on screen when it is already close to that; a second click shows it whole again. The mouse wheel, a pinch, **+** and **-** zoom up to 400%, and dragging moves the image.
+- **Choose this checkpoint** picks it for Export and Test, in the Results tab only.
+- **Esc**, the cross or a click beside the image closes the view.
+
+The same sample means the same prompt and the same seed. An image added by **Refine** has no match at a checkpoint that was not refined, which then says **Not drawn**.
+
 ### The people of the dataset
 
 A LoRA of a piece of clothing or of a pose can learn the people of its images too. For these two types, each row of the Results tab shows **People**: for each sample, the likeness of its largest face to the closest face of the dataset, then the mean over the samples that show a face. 1 would be the same face; two strangers are near 0. Compare it with the value before training, taken from the samples drawn at step 0: the closer to it, the better. A value well above it means that the LoRA draws the people of the dataset. Then add images of other people, or lower **Weight on the face**, see [Quality, experimental](#quality-experimental). The measure needs the face models of the server, and does not change the score.

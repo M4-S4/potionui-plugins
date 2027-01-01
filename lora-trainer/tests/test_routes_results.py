@@ -12,7 +12,7 @@ from .test_export import FIRST_FILE, MODEL_ID, NAME, SECOND_FILE, SECOND_MODEL_I
 from .test_routes_runs import RUNS, VIEW_KEYS, data, published, refused, site, stops  # noqa: F401
 from .weight_support import catalogue  # noqa: F401
 
-RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model", "person_leak_before"}
+RESULT_KEYS = VIEW_KEYS | {"checkpoints", "load_test", "file", "render", "extension", "base_model", "person_leak_before", "start_samples"}
 CHECKPOINT_KEYS = {"id", "step", "samples", "identity_score", "identity_margin", "person_leak", "merged_steps", "exportable"}
 PNG = "image/png"
 LARGE = 10
@@ -62,6 +62,16 @@ def test_the_result_of_a_finished_run_gives_the_run_and_its_checkpoints_with_the
     assert [set(checkpoint) for checkpoint in result["checkpoints"]] == [CHECKPOINT_KEYS] * 2
     assert [(checkpoint["step"], checkpoint["identity_score"]) for checkpoint in result["checkpoints"]] == [(100, None), (STEP, None)]
     assert [checkpoint["samples"] for checkpoint in result["checkpoints"]] == [listed(world, 100), listed(world, STEP)]
+
+
+def test_the_result_lists_the_samples_drawn_before_training_in_the_order_of_their_prompts(site, world):
+    assert data(site().get(url(world, "result")))["start_samples"] == []
+    for index in reversed(range(world.prompts)):
+        (world.folder / sample_path(0, index)).write_bytes(b"png")
+
+    expected = [{name: sample[name] for name in ("path", "prompt_index", "seed")} for sample in listed(world, 0)]
+
+    assert data(site().get(url(world, "result")))["start_samples"] == expected
 
 
 @pytest.mark.parametrize("state", [runs.QUEUED, runs.TRAINING, runs.INTERRUPTED, runs.FAILED, runs.CANCELLED])

@@ -11,6 +11,7 @@
 	import Icon from './Icon.svelte';
 	import Panel from './Panel.svelte';
 	import PurgePanel from './PurgePanel.svelte';
+	import SampleViewer from './SampleViewer.svelte';
 	import ScoreBars from './ScoreBars.svelte';
 	import SlowImages from './SlowImages.svelte';
 	import Stage from './Stage.svelte';
@@ -27,6 +28,7 @@
 	import { mergeLabel, mergeReady, mergeShown, toggleTicked } from '../lib/merge.js';
 	import { renderFinished, renderState } from '../lib/renders.js';
 	import { resultActions } from '../lib/runs.js';
+	import { resultRounds } from '../lib/viewer.js';
 
 	let { api, runId, onRun, onOpenDataset, onChanged } = $props();
 
@@ -41,6 +43,7 @@
 	let scoring = $state(false);
 	let ticked = $state.raw([]);
 	let opened = $state('');
+	let enlarged = $state(null);
 
 	const samples = sampleImages((sample) => getSample(api, runId, sample));
 	const poller = pollEvery(LOAD_TEST_POLL_MS, step);
@@ -176,6 +179,7 @@
 						{locked}
 						{samples}
 						onPick={() => (chosen = row.id)}
+						onOpen={(name) => (enlarged = name)}
 						onTick={() => (ticked = toggleTicked(rows, ticked, row.id))}
 						onDraw={() => render(drawSamples, row.id)}
 						onRefine={() => render(refineScore, row.id)}
@@ -208,3 +212,4 @@
 		{#if actions?.purge}<PurgePanel {api} run={data} compact />{/if}
 	{/snippet}
 </Bar>
+{#if enlarged && data}<SampleViewer rounds={resultRounds(data)} images={samples} bind:name={enlarged} {picked} onChoose={(id) => (chosen = id)} />{/if}

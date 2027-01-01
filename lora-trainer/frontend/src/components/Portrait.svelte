@@ -4,7 +4,7 @@
 	import LoadedImage from './LoadedImage.svelte';
 	import { nextShown, shownStep } from '../lib/portrait.js';
 
-	let { steps, samples, choices, chosen, live, onChoose } = $props();
+	let { steps, samples, choices, chosen, live, onChoose, onOpen } = $props();
 
 	const FRAME_MS = 1400;
 
@@ -51,7 +51,12 @@
 		{:else}
 			<p class="flex h-full items-center justify-center p-8 text-center text-sm text-fg-muted">{live ? 'The portrait appears with the first samples, then gets closer round after round.' : 'No sample was drawn during this training.'}</p>
 		{/each}
-		{#if shown}<span class="absolute left-3 top-3 rounded bg-scrim/70 px-2 py-1 font-mono text-xs text-scrim-on">Step {shown.step}</span>{/if}
+		{#if shown}
+			<button type="button" class="lt-open group absolute inset-0 cursor-zoom-in" aria-label="Enlarge the sample of step {shown.step}" onclick={() => onOpen(shown.name)}>
+				<span class="lt-open-mark absolute right-3 top-3 rounded bg-scrim/70 p-1 text-scrim-on group-hover:opacity-100 group-focus-visible:opacity-100"><Icon name="zoom" /></span>
+			</button>
+			<span class="pointer-events-none absolute left-3 top-3 rounded bg-scrim/70 px-2 py-1 font-mono text-xs text-scrim-on">Step {shown.step}</span>
+		{/if}
 	</div>
 	<div class="flex flex-wrap items-center gap-2">
 		{#if choices.length > 1}
