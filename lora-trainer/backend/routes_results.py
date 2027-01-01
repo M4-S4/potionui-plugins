@@ -60,6 +60,7 @@ def result(user, run_id):
         **run_view(run),
         "checkpoints": [checkpoint_view(run, row, margin) for row in runs.checkpoints_of(run_id)],
         people.BEFORE: people.before(run),
+        "start_samples": identity.start_samples(run),
         "load_test": load_test.state(user, run),
         "render": renders.state(run_id),
         "extension": extend.state(run),

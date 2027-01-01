@@ -3,12 +3,12 @@
 	import SampleImage from './SampleImage.svelte';
 	import { NO_SCORE } from '../lib/checkpoints.js';
 
-	let { row, picked, ticked, mergeable, locked, samples, onPick, onTick, onDraw, onRefine } = $props();
+	let { row, picked, ticked, mergeable, locked, samples, onPick, onOpen, onTick, onDraw, onRefine } = $props();
 
 	const TONES = { success: 'text-success', accent: 'text-accent', muted: 'text-fg-muted', subtle: 'text-fg-subtle' };
 	const SMALL_BUTTON =
 		'rounded-md border border-line-strong bg-surface-2 px-2 py-1 text-xs text-fg transition-colors hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-50';
-	const KEEP_PICK = 'input, label';
+	const KEEP_PICK = 'input, label, .lt-open';
 
 	const scoreTone = $derived(!row.score ? 'text-fg-subtle' : row.best ? 'text-success' : 'text-fg');
 
@@ -88,7 +88,7 @@
 		{#if row.samples.length}
 			<ul class="lt-samples flex flex-wrap gap-1.5">
 				{#each row.samples as cell, index (index)}
-					<SampleImage name={cell.name} {samples} caption={cell.caption} />
+					<SampleImage name={cell.name} {samples} caption={cell.caption} {onOpen} />
 				{/each}
 			</ul>
 		{:else}
