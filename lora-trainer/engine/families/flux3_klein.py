@@ -24,7 +24,6 @@ class Flux3KleinAdapter(FlowAdapter):
         template_tokens=TEMPLATE_TOKENS + TEXT_PADDING - 1,
     )
     noise = {**LOGIT_NORMAL, "shift": SAMPLE_SHIFT}
-    likeness_tried = True
     kept_block_mib = 690
     sample_profiles = short_run_profiles(3.5, SAMPLE_SHIFT, faithful=(50, 91.7), fast=(25, 53.9))
     memory_presets = (

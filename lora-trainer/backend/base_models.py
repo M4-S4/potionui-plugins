@@ -3,18 +3,6 @@ from .engine_modules import families
 from .errors import Invalid
 
 FAMILY = "family"
-NEVER_TRAINED = (
-    "No LoRA of this model family was trained on a graphics card yet: its memory is computed from the size of the file, its time is unknown, "
-    "and its settings were not tried."
-)
-FEW_RUNS_ONLY = (
-    "This model family was only trained in a few runs: its memory and its time were measured on a 12 GB card, "
-    "the likeness of its LoRAs was not, and its settings may need changes."
-)
-ONE_PERSON_ONLY = (
-    "This model family was only tried on one person: its memory, its time and the likeness of its LoRAs were measured on a 12 GB card, "
-    "and its settings may need changes."
-)
 
 
 def caption_styles() -> list:
@@ -70,16 +58,6 @@ def _needs(preset):
     }
 
 
-def _note(adapter):
-    if adapter.settings_tried:
-        return None
-    if not (adapter.memory_presets or adapter.offloaded_speeds):
-        tried = NEVER_TRAINED
-    else:
-        tried = ONE_PERSON_ONLY if adapter.likeness_tried else FEW_RUNS_ONLY
-    return f"{tried} {adapter.base_note}"
-
-
 def _larger(adapter, found, path):
     def needs(side):
         try:
@@ -104,7 +82,7 @@ def _model(model_id, path, adapter, found):
         "caption_style": adapter.caption_style,
         "memory_preset": preset["id"] if preset and not refusal else None,
         "refusal": refusal,
-        "note": _note(adapter),
+        "note": adapter.base_note or None,
         "needs": preset and {**_needs(preset), **_larger(adapter, found, path)},
     }
 

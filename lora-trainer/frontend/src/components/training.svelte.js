@@ -42,7 +42,7 @@ export function createTraining({ api, isAdmin, getDataset, getItems, isActive, o
 	const origin = $derived(startOrigin(sources, chosenBase, startFrom));
 	const plan = $derived(withOrigin(planOf(chosen, base?.family ?? offer.family, base?.singleFile), origin));
 	const options = $derived(form && optionsOf(form));
-	const cards = $derived(presetCards(presets, getDataset(), origin, Boolean(base?.note), basis, form));
+	const cards = $derived(presetCards(presets, getDataset(), origin, basis, form));
 	const images = $derived(itemCounts(getItems()).active);
 	const words = $derived([getDataset().recipe, getDataset().trigger_word, getDataset().class_word].join(' '));
 	const preset = $derived(presetOf(form, presets, origin));

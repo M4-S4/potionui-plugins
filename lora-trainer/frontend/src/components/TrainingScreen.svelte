@@ -40,7 +40,7 @@
 		{#if training.loadError}
 			<LoadFailure text={training.loadError} onRetry={training.load} />
 		{:else if base}
-			{#if base.note}<Notice tone="warning" text={base.note} />{/if}
+			{#if base.note}<p class="text-sm text-fg-muted">{base.note}</p>{/if}
 			<Block title="Files" text={filesSize(base, training.chosen, offer.files)}>
 				{#if base.singleFile}
 					<p class="text-sm text-fg-muted">This model holds its own text encoder and VAE.</p>

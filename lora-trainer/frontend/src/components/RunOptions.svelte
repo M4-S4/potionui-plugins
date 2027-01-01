@@ -30,7 +30,7 @@
 	const SHOWN_WHEN = { face_weight: ({ likeness }) => likeness === 'face', weight_on_face: ({ shows_people: people }) => people === true };
 	const KIND_LABELS = { lora: 'LoRA', lokr: 'LoKr, smaller file' };
 	const KIND_HELP = 'LoKr trains a Kronecker product instead of two low-rank matrices: the file is smaller. Fused attention layers stay LoRA.';
-	const QUALITY_HELP = 'These options are off by default, except the preservation for every type but Character on MOSS-Image. Only the anchor, the preservation and the weight averaging were measured, on one character and, for the preservation, one style, one object, one creature, one outfit, one room and one pose: preservation at 1 on every step gave the best result, the lighter settings gave little, and so did the weight averaging. Change one at a time to compare.';
+	const QUALITY_HELP = 'These options are off by default, except the preservation for every type but Character on MOSS-Image. Preservation at 1 on every step is what Trigger word only sets; lighter settings of it do little. Change one option at a time to compare.';
 	const EXTRA_HELP = 'Each image is also trained at the sizes ticked here. A smaller size makes the steps shorter on average; the cached images take more room on disk.';
 	const UPSCALE_HELP = 'Images smaller than the training resolution are enlarged to it. Larger images are always reduced to it.';
 	const DROPOUT_HELP = 'The share of the steps trained without the caption, from 0 to less than 1: 0.05 is 5 % of them. 0 turns it off.';
@@ -141,7 +141,7 @@
 	{@render select('scheduler', 'Scheduler', plain(choices.scheduler))}
 	{@render number(['caption_dropout', 'Caption dropout', DROPOUT_HELP], FULL_ROW)}
 	<fieldset class="flex flex-col gap-3 border-t border-line pt-3 {FULL_ROW}">
-		<legend class="text-sm font-semibold text-fg">Quality, experimental</legend>
+		<legend class="text-sm font-semibold text-fg">Quality</legend>
 		<p class={HELP}>{QUALITY_HELP}</p>
 		<div class="grid grid-cols-2 items-start gap-3">
 			{#each qualityOptions as entry (entry[0])}

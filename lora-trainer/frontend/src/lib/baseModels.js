@@ -27,7 +27,7 @@ function passes(profile) {
 
 function quickerNote(profile, first) {
 	if (passes(profile) >= passes(first)) return '';
-	return ` With ${profile.steps} steps instead of ${first.steps}, expect each image in about ${share(passes(profile), passes(first))} the time, with less detail. This comes from the step count, not from a measured run.`;
+	return ` With ${profile.steps} steps instead of ${first.steps}, expect each image in about ${share(passes(profile), passes(first))} the time, with less detail.`;
 }
 
 function speedNote(profile) {

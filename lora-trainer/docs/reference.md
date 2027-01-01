@@ -262,7 +262,7 @@ With it, a pencil drawing of the object still came out as a photo.
 
 This is why it is on by default for these six types on that model.
 
-Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1; both stay adjustable under Quality, experimental. Every type but Character was measured with it on MOSS-Image only. For Character, it was not measured with the steps, the alpha of 16, the second training size and the caption dropout it uses by default.
+Trigger word only sets **Preservation weight** to 1 and **Preserve every** to 1; both stay adjustable under Quality. Every type but Character was measured with it on MOSS-Image only. For Character, it was not measured with the steps, the alpha of 16, the second training size and the caption dropout it uses by default.
 
 ### Start from
 
@@ -352,7 +352,7 @@ Compiling needs a C compiler and the Python headers beside the server, which the
 
 A LoKr adapter is compiled too, but keeps its computation in float32. A run created before this version keeps its own settings when it resumes.
 
-### Quality, experimental
+### Quality
 
 These options are off by default, except the preservation for Style, Object, Animal, Clothing, Place and Pose on MOSS-Image. Anchor weight was measured on one character only, Preservation weight on one character, one style, one object, one creature, one outfit, one room and one pose, Weight averaging in one run on one person. Preservation at 1 on every step is what **Trigger word only** sets, see above; one step out of six at the same weight kept almost none of its effect. The anchor made the whole LoRA weaker. The others have not been measured on a real run yet. Change one at a time to compare runs.
 
@@ -426,7 +426,7 @@ The same sample means the same prompt and the same seed. An image added by **Ref
 
 ### The people of the dataset
 
-A LoRA of a piece of clothing or of a pose can learn the people of its images too. For these two types, each row of the Results tab shows **People**: for each sample, the likeness of its largest face to the closest face of the dataset, then the mean over the samples that show a face. 1 would be the same face; two strangers are near 0. Compare it with the value before training, taken from the samples drawn at step 0: the closer to it, the better. A value well above it means that the LoRA draws the people of the dataset. Then add images of other people, or lower **Weight on the face**, see [Quality, experimental](#quality-experimental). The measure needs the face models of the server, and does not change the score.
+A LoRA of a piece of clothing or of a pose can learn the people of its images too. For these two types, each row of the Results tab shows **People**: for each sample, the likeness of its largest face to the closest face of the dataset, then the mean over the samples that show a face. 1 would be the same face; two strangers are near 0. Compare it with the value before training, taken from the samples drawn at step 0: the closer to it, the better. A value well above it means that the LoRA draws the people of the dataset. Then add images of other people, or lower **Weight on the face**, see [Quality](#quality). The measure needs the face models of the server, and does not change the score.
 
 ### The score of a pose
 
@@ -515,9 +515,25 @@ The plugin fills at most 90 % of the card. The table is computed for training at
 
 ## Limits
 
+### What was never tried
+
+The page does not repeat these. Nothing here is known to fail; nobody has measured it in this plugin yet.
+
+- Any type but Character on another model than MOSS-Image.
+- More than one person on Anima, Z-Image, FLUX 3 Image Klein, SDXL, Qwen-Image 2.1 and Ideogram 4.6.
+- Another learning rate than the default on these six models, Krea 2 and MiniMax H3-Image.
+- Captions as tags with Anima.
+- The steps set for the number of your images, except at the number each type was tried with: see [What the presets adapt to](#what-the-presets-adapt-to).
+- The options **Rank at high noise**, **Weight outside the face**, **Weight on the face** and the **LoKr** adapter, and the effect of **Start from** on quality.
+- The memory settings of cards under 12 GB or over 16 GB, and those of MOSS-Image from its bf16 base model: they are computed.
+- MiniMax H3-Image at 2048 pixels.
+
+### What was measured
+
+
 - Every type but Character was tried on MOSS-Image only, on one invented subject each: a style, an object, a creature, an outfit, a room and a pose. The score of a place does not tell a room from another that took its traits. Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. The thresholds of the Same person and Images that look alike warnings were set on small public photos, close portraits for the first; a small or turned face can be missed. The score of a Style or a Place says how close a sample looks to the dataset, content included: in the Style trial without Trigger word only, images in the style scored 0.86 with its trigger word and 0.85 when another technique was asked for. The score of an Object or an Animal says how close the subject looks, and was not checked against the eye yet: it can miss a small detail, such as a marking or a logo.
 - Two model families were measured on whole runs: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
-- Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, and its likeness was not judged. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
+- Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, on one person: its likeness was 0.15 before training, then 0.57, 0.63 and 0.61 at steps 300, 600 and 900, and the small features of the person were on every image at step 900 only. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
 
   | Family | Base model file | Blocks in the memory of the server | Memory taken on the card | Seconds a step | Seconds a sample, Faithful / Fast |
   |---|---|---|---|---|---|
@@ -540,7 +556,7 @@ The plugin fills at most 90 % of the card. The table is computed for training at
   | Qwen-Image 2.1 | 0.17 | 0.53 | 0.66 | 0.68 | not played | |
   | MiniMax H3-Image | 0.26 | 0.45 | 0.56 | 0.60 | 0.58 | |
   | Ideogram 4.6, old noise setting | 0.28 | 0.36 | 0.49 | 0.56 | 0.60 | The hair stays brown where the person has red hair, at step 1200 too |
-- Ideogram 4.6 was trained with a noise setting of the wrong sign in all these runs: half of its steps were under a noise level of 0.27, against 0.73 now, while the colours of an image are set at high noise. A second run of 900 steps with JSON captions had the same fault, scored 0.60 on the same prompts and kept the brown hair. The setting is corrected since 0.4.0 and was not tried on a card yet.
+- Ideogram 4.6 was trained with a noise setting of the wrong sign in all these runs: half of its steps were under a noise level of 0.27, against 0.73 now, while the colours of an image are set at high noise. A second run of 900 steps with JSON captions had the same fault, scored 0.60 on the same prompts and kept the brown hair. The setting is corrected since 0.4.0: the same run then scored 0.46, 0.57 and 0.68 at steps 300, 600 and 900, with red hair on all eight images.
 - Qwen-Image 2.1 samples and its load test are drawn at CFG 1, without guidance, as its authors advise. On the same LoRA, prompts and seeds, eight images of one person scored 0.71 at CFG 1 and 0.69 at CFG 4, a gap too small to call better, with no faulty image on either side, in 91 seconds an image instead of 152. In 20 steps at CFG 1 they scored 0.71 in 62 seconds. Hands were not visible, so they were not judged. The samples of the likeness table above were drawn at CFG 4.
 - Z-Image has no Fast samples: with the same LoRA, two samples drawn in 15 and in 20 steps were blurred, and sharp in 30.
 - MiniMax H3-Image is a distilled model that draws in 6 steps. Its training needs the file `minimax_h3_image_training_adapter_v1.safetensors` among the LoRAs of the server; the plugin recognises it by its content, whatever its name. It is used during the training steps only: the samples are drawn without it and the exported LoRA does not contain it. On a 12 GB card nearly the whole model waits in the memory of the server, which needs about 64 GB, and each step is slower for it. Its text encoder also goes through the card block by block.

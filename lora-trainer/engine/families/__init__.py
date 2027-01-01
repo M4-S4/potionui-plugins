@@ -112,8 +112,6 @@ class FamilyAdapter:
     companion_sha256: dict = {}
     recipe_settings: dict = {}
     training_lora: dict | None = None
-    settings_tried: bool = False
-    likeness_tried: bool = False
     offloaded_speeds: dict = {}
     working_mib: int = 4000
     kept_block_mib: int = 1400

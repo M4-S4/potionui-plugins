@@ -26,7 +26,6 @@ class AnimaAdapter(FlowAdapter):
         latent_channels=16, latent_factor=8, latent_bytes=4, text_width=1024, text_bytes=4, template_tokens=1,
     )
     noise = dict(LOGIT_NORMAL)
-    likeness_tried = True
     kept_block_mib = 450
     sample_profiles = short_run_profiles(SAMPLE_CFG, SAMPLE_SHIFT, faithful=(30, 39.8), fast=(15, 31.7))
     memory_presets = (

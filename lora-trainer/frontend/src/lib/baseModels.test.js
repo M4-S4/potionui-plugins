@@ -5,7 +5,7 @@ import { companionChoices, companionNote, familyLabel, filesSize, listModelFiles
 const NO_PRESET = 'No memory profile was measured for this file format yet';
 const PROFILES = { faithful: { steps: 50, cfg: 3, shift: 5 }, fast: { steps: 25, cfg: 3, shift: 5 } };
 const QUALITY_HELP = 'Sets how many steps draw each sample image. The training is the same.';
-const FAST_NOTE = 'With 25 steps instead of 50, expect each image in about half the time, with less detail. This comes from the step count, not from a measured run.';
+const FAST_NOTE = 'With 25 steps instead of 50, expect each image in about half the time, with less detail.';
 const NEEDS = { vram_mib: 11000, ram_gb: 24, text_encoder_on_cpu: true, card_gb: 12, steps_per_second: 0.2, pixels: 1048576 };
 const NOTHING = { family: null, families: [], models: [], choices: { resolution: [], scheduler: [], sample_side: [], lora_kind: [], sample_quality: [] }, companions: { text_encoder: { files: [], recommended: [] }, vae: { files: [], recommended: [] } }, freeVramMib: null };
 function qualities(names, profiles) {
@@ -73,7 +73,7 @@ test('a quality with fewer steps than the first one says which share of the time
 
 	assert.equal(first.note, QUALITY_HELP);
 	assert.equal(half.note, `${QUALITY_HELP} ${FAST_NOTE}`);
-	assert.equal(fifth.note, `${QUALITY_HELP} With 10 steps instead of 50, expect each image in about 20% of the time, with less detail. This comes from the step count, not from a measured run.`);
+	assert.equal(fifth.note, `${QUALITY_HELP} With 10 steps instead of 50, expect each image in about 20% of the time, with less detail.`);
 	assert.equal(same.note, QUALITY_HELP);
 	assert.equal(more.note, QUALITY_HELP);
 });
@@ -87,7 +87,7 @@ test('a quality drawn without guidance counts one pass per step and one drawn wi
 	assert.equal(turbo.label, 'Turbo (8 steps)');
 	assert.equal(
 		turbo.note,
-		`${QUALITY_HELP} With 8 steps instead of 50, expect each image in about 8% of the time, with less detail. This comes from the step count, not from a measured run. These samples are drawn with the speed LoRA turbo.safetensors of the server: they follow the training, but look different from a full render.`
+		`${QUALITY_HELP} With 8 steps instead of 50, expect each image in about 8% of the time, with less detail. These samples are drawn with the speed LoRA turbo.safetensors of the server: they follow the training, but look different from a full render.`
 	);
 });
 

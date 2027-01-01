@@ -66,7 +66,6 @@ class SdxlAdapter(FlowAdapter):
         latent_channels=4, latent_factor=LATENT_FACTOR, latent_bytes=4, text_width=CONTEXT_WIDTH, text_bytes=4, template_tokens=78,
     )
     noise = {**LOGIT_NORMAL, "uniform_ratio": 1.0}
-    likeness_tried = True
     kept_block_mib = 150
     sample_profiles = short_run_profiles(5.0, 1.0, faithful=(30, 25.6), fast=(15, 22.6))
     memory_presets = (

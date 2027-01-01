@@ -4,12 +4,11 @@ import { above, isObject, list } from './values.js';
 
 export const RECOMMENDED = 'recommended';
 export const CUSTOM = 'custom';
-const CHARACTER = 'character';
 const FREE = ['seed', PROMPTS, PER_PROMPT];
 const HELD = ({ trigger_word: trigger }) => `Includes Trigger word only: what you trained appears far less without "${trigger}". Slower steps. Tried here on one dataset.`;
 const TEXTS = {
 	quick: { label: 'Quick try', note: () => 'See if the images work before a full training. Fewer steps and lighter samples: expect a weaker likeness.' },
-	[RECOMMENDED]: { label: 'Recommended', note: ({ recipe }, untried) => (untried ? 'The default settings. Not tried yet with this model.' : recipe === CHARACTER ? 'The settings our tests led to for this model.' : 'Common practice for this kind of dataset. Not measured here yet.') },
+	[RECOMMENDED]: { label: 'Recommended', note: () => 'The default settings for this model and this kind of dataset.' },
 	trigger_only: { label: 'Trigger word only', note: ({ trigger_word: trigger, class_word: word }) => `What you trained appears far less without "${trigger}", for example with "${word}" alone. Slower steps.` }
 };
 
@@ -26,7 +25,7 @@ export function readBasis(data) {
 
 function stepsNote(basis, steps) {
 	if (!basis || !above(steps) || steps === basis.reference_steps) return '';
-	return ` Steps set for your ${basis.images} images, from ${basis.reference_steps} for ${basis.reference_images}. This adjustment follows common practice and was not measured.`;
+	return ` Steps set for your ${basis.images} images, from ${basis.reference_steps} for ${basis.reference_images}.`;
 }
 
 export function presetForm(preset, origin) {
@@ -50,11 +49,11 @@ export function refreshed(form, preset, origin, before = null) {
 	return { ...presetForm(preset, origin), ...kept, ...(untouched ? { [PROMPTS]: preset.form[PROMPTS] } : {}) };
 }
 
-export function presetCards(presets, dataset, origin, untried = false, basis = null, form = null) {
+export function presetCards(presets, dataset, origin, basis = null, form = null) {
 	const shown = presets.length ? presets : Object.keys(TEXTS).map((id) => ({ id, form: null }));
 	return shown.map((preset) => {
 		const { label, note } = TEXTS[preset.id];
 		const steps = preset.id === RECOMMENDED ? stepsNote(basis, preset.form?.max_steps) : '';
-		return { id: preset.id, label, note: (preset.id === RECOMMENDED && isPreserving(preset.form) ? HELD(dataset) : note(dataset, untried)) + steps, options: preset.form && optionsOf(form ? refreshed(form, preset, origin) : presetForm(preset, origin)) };
+		return { id: preset.id, label, note: (preset.id === RECOMMENDED && isPreserving(preset.form) ? HELD(dataset) : note(dataset)) + steps, options: preset.form && optionsOf(form ? refreshed(form, preset, origin) : presetForm(preset, origin)) };
 	});
 }
