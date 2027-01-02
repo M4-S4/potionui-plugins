@@ -282,6 +282,18 @@ def test_a_caption_that_holds_the_trigger_word_of_the_dataset_is_warned_about(wo
     assert [finding["item_id"] for finding in findings if finding["code"] == "trigger_in_caption"] == [items[2]["id"]]
 
 
+def test_a_caption_typed_by_hand_is_warned_about_for_its_words(world):
+    _, items = world.fill()
+    dataset_items.set_caption(world.owner, items[2]["id"], "masterpiece, a woman with freckles")
+
+    checked = preflight(world)
+
+    assert [(finding["code"], finding["item_id"], finding["detail"]["words"]) for finding in checked["findings"] if "words" in finding["detail"]] == [
+        ("quality_words", items[2]["id"], ["masterpiece"]),
+        ("permanent_traits", items[2]["id"], ["freckles"]),
+    ]
+
+
 def test_a_variant_that_holds_the_trigger_word_is_warned_about_with_its_number(world):
     _, items = world.fill()
     dataset_items.set_variants(world.owner, items[1]["id"], ["seated", "zxq walking"])
@@ -732,7 +744,7 @@ def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of
     assert not blocked["can_launch"]
     assert {code for code, item_id in blocking(blocked) if item_id} == {"empty_caption"}
     for number, item in enumerate(added):
-        dataset_items.set_caption(twin.owner, item["id"], f"1girl, solo, smile, park, daylight, upper body, tag{number}", style="tags")
+        dataset_items.set_caption(twin.owner, item["id"], f"1girl, solo, blue eyes, masterpiece, park, upper body, tag{number}", style="tags")
         dataset_items.set_variants(twin.owner, item["id"], ["zxq in prose"])
     checked = preflight(twin, request=asked)
 
@@ -741,10 +753,10 @@ def test_a_family_that_reads_tag_captions_checks_and_freezes_the_tag_captions_of
     folder = paths.version_dir(paths.roots(), twin.dataset["id"], run["dataset_version_id"])
     written = json.loads((folder / dataset_versions.CAPTIONS_FILE).read_text(encoding="utf-8"))
     assert [entry["caption"] for entry in written["items"]] == [
-        f"1girl, solo, smile, park, daylight, upper body, tag{number}" for number in range(len(added))
+        f"1girl, solo, blue eyes, masterpiece, park, upper body, tag{number}" for number in range(len(added))
     ]
     assert checked["caption_style"] == "tags"
-    assert not {"similar_captions", "captions_alike", "trigger_in_caption"} & {finding["code"] for finding in checked["findings"]}
+    assert not {"similar_captions", "captions_alike", "trigger_in_caption", "quality_words", "permanent_traits"} & {finding["code"] for finding in checked["findings"]}
 
 
 class OfferedSdxl(SdxlAdapter):

@@ -78,11 +78,13 @@ test('a near duplicate names the image it looks like, once', () => {
 	assert.deepEqual(second.partners, []);
 });
 
-test('a caption that holds the trigger word offers the caption to fix', () => {
-	const result = { can_launch: true, findings: [finding('trigger_in_caption', 'warning', 'a')] };
+for (const code of ['trigger_in_caption', 'quality_words', 'permanent_traits']) {
+	test(`the finding ${code} offers the caption to fix`, () => {
+		const result = { can_launch: true, findings: [finding(code, 'warning', 'a')] };
 
-	assert.equal(groupFindings(result, [{ id: 'a' }]).images[0].caption, true);
-});
+		assert.equal(groupFindings(result, [{ id: 'a' }]).images[0].caption, true);
+	});
+}
 
 test('a clean result can launch and lists nothing', () => {
 	const empty = { captionStyle: 'prose', blocking: [], warnings: [], images: [] };

@@ -637,3 +637,92 @@ def test_without_a_background_removal_model_one_warning_says_what_is_lost(datase
 
     assert (finding.code, finding.severity, finding.item_id) == ("matting_model_missing", preflight.WARNING, None)
     assert "BiRefNet" in finding.message
+
+
+def words_found(caption, code, recipe=CHARACTER, prose=True):
+    image = image_checks.ImageInput(item_id="item-0", path=None, caption=caption)
+    findings = image_checks.check_images(
+        [image], recipe, TRIGGER, BUCKETS, distinct_vectors, one_face_each, prose, subject_shares=all_large, face_vectors=distinct_vectors,
+    )
+    return [finding.detail["words"] for finding in findings if finding.code == code]
+
+
+@pytest.mark.parametrize("caption, words", [
+    ("a photorealistic portrait in a park", ["photorealistic"]),
+    ("a Photo-Realistic portrait in a park", ["photo-realistic"]),
+    ("a hyper realistic portrait, 8K", ["hyper realistic", "8k"]),
+    ("masterpiece, best quality, sitting on a bench", ["masterpiece", "best quality"]),
+    ("sitting on a bench in high resolution", ["high resolution"]),
+    ("an 8k photo, 8k, in a park", ["8k"]),
+])
+def test_a_caption_that_praises_the_image_names_each_word_once(caption, words):
+    assert words_found(caption, "quality_words") == [words]
+
+
+@pytest.mark.parametrize("caption", [
+    "a realistic puppet on a shelf beside her",
+    "standing at the door of room 48k",
+    "holding masterpieces of the museum shop",
+    "a blurred photo taken in the evening",
+    "looking at the sharp edge of a cliff",
+])
+def test_a_caption_that_only_comes_close_to_a_quality_word_is_left_alone(caption):
+    assert words_found(caption, "quality_words") == []
+
+
+@pytest.mark.parametrize("caption, words", [
+    ("smiling, with freckles on the cheeks", ["freckles"]),
+    ("a freckled woman with a beauty mark", ["freckled", "beauty mark"]),
+    ("a scar over the eyebrow, seen from the side", ["scar"]),
+    ("a woman with a small, straight nose", ["straight nose"]),
+    ("her nose is crooked, she sits in a car", ["nose is crooked"]),
+    ("a woman with Blue Eyes in a cafe", ["blue eyes"]),
+    ("a blue-eyed woman in a cafe", ["blue-eyed"]),
+    ("her eyes are dark brown", ["eyes are dark brown"]),
+    ("blue-green eyes, soft light", ["blue-green eyes"]),
+    ("almond-shaped eyes and high cheekbones", ["almond-shaped eyes", "high cheekbones"]),
+    ("pale skin and full lips, close-up", ["pale skin", "full lips"]),
+])
+def test_a_character_caption_that_describes_a_permanent_trait_names_it(caption, words):
+    assert words_found(caption, "permanent_traits") == [words]
+
+
+@pytest.mark.parametrize("caption", [
+    "wearing a red scarf and a blue coat, eyes closed",
+    "her eyes are half closed in the green light",
+    "a red nose from the cold, snow falling",
+    "a nose ring and red lipstick, close-up",
+    "a tattoo on the left arm, sleeveless top",
+    "looking at the camera with wide eyes",
+    "in a blue dress, eyes on the book",
+])
+def test_a_caption_about_what_changes_from_one_image_to_the_next_is_left_alone(caption):
+    assert words_found(caption, "permanent_traits") == []
+
+
+@pytest.mark.parametrize("recipe", [STYLE, OBJECT, CREATURE, CLOTHING, PLACE, POSE])
+def test_only_a_character_is_checked_for_permanent_traits_and_every_type_for_quality_words(recipe):
+    caption = "a woman with freckles and blue eyes, 8k"
+
+    assert words_found(caption, "permanent_traits", recipe) == []
+    assert words_found(caption, "quality_words", recipe) == [["8k"]]
+
+
+def test_captions_that_are_not_prose_are_not_checked_for_words():
+    caption = "1girl, blue eyes, freckles, masterpiece"
+
+    assert words_found(caption, "permanent_traits", prose=False) == []
+    assert words_found(caption, "quality_words", prose=False) == []
+
+
+def test_the_word_warnings_name_the_words_and_the_variant_and_let_the_run_start(dataset):
+    images = replace(dataset(), 3, caption="a woman with freckles", variants=("on a bench", "on a bench, 8k, masterpiece"))
+
+    findings = check(images)
+    trait, quality = only(findings, "permanent_traits"), only(findings, "quality_words")
+
+    assert (trait.severity, trait.item_id, trait.detail) == (preflight.WARNING, "item-3", {"words": ["freckles"]})
+    assert (quality.severity, quality.item_id, quality.detail) == (preflight.WARNING, "item-3", {"words": ["8k", "masterpiece"], "variant": 2})
+    assert trait.message.startswith("This caption") and "freckles" in trait.message
+    assert quality.message.startswith("Variant 2 of this caption") and "8k, masterpiece" in quality.message
+    assert preflight.summarize(findings).can_launch

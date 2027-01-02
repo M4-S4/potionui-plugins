@@ -23,7 +23,7 @@ export function planOf(chosen, family = null, singleFile = false) {
 	return filled(family) ? { family, models } : { models };
 }
 
-const CAPTION_CODES = ['empty_caption', 'trigger_in_caption', 'similar_captions'];
+const CAPTION_CODES = ['empty_caption', 'trigger_in_caption', 'quality_words', 'permanent_traits', 'similar_captions'];
 
 function positionOf(items, id) {
 	const index = items.findIndex((item) => item.id === id);

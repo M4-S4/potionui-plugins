@@ -6,7 +6,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from . import cutouts, engine_modules, people
+from . import caption_words, cutouts, engine_modules, people
 from .preflight import BLOCKING, WARNING, Finding
 from .recipes import CUTOUT, FACE, Recipe
 
@@ -63,17 +63,34 @@ def _count_findings(count, recipe):
     return []
 
 
-def _caption_findings(image, trigger):
+def _word_findings(text, recipe):
+    found = []
+    if words := caption_words.found(caption_words.QUALITY_WORDS, text):
+        found.append(("quality_words", words, "rates the image instead of describing it", "Remove these words and say only what the image shows."))
+    if recipe.likeness == FACE and (words := caption_words.found(caption_words.PERMANENT_TRAITS, text)):
+        found.append((
+            "permanent_traits", words, "describes what never changes on the person",
+            "Leave it out, so that the trigger word learns it. Keep only what changes from one image to the next.",
+        ))
+    return found
+
+
+def _caption_findings(image, trigger, recipe, prose):
     if not image.caption.strip():
         return [Finding("empty_caption", BLOCKING, "This image has no caption. Write one before you launch.", image.item_id)]
     findings = []
     for number, text in enumerate((image.caption, *image.variants)):
+        subject = f"Variant {number} of this caption" if number else "This caption"
+        variant = {"variant": number} if number else {}
         if re.search(rf"\b{re.escape(trigger)}\b", text, re.IGNORECASE):
-            subject = f"Variant {number} of this caption" if number else "This caption"
             findings.append(Finding(
                 "trigger_in_caption", WARNING,
                 f"{subject} already holds the trigger word {trigger}, which training adds itself. Remove it so that it is not doubled.",
-                image.item_id, {"variant": number} if number else {},
+                image.item_id, variant,
+            ))
+        for code, words, problem, advice in _word_findings(text, recipe) if prose else ():
+            findings.append(Finding(
+                code, WARNING, f"{subject} {problem}: {', '.join(words)}. {advice}", image.item_id, {"words": words, **variant},
             ))
     return findings
 
@@ -262,7 +279,7 @@ def check_images(
     buckets,
     embed_images: Callable,
     detect_faces: Callable,
-    compare_captions: bool = True,
+    prose: bool = True,
     subject_shares: Callable = cutouts.shares,
     face_vectors: Callable = people.vectors,
 ) -> List[Finding]:
@@ -279,8 +296,8 @@ def check_images(
         else:
             readable.append(image)
             findings.extend(_picture_findings(image, picture, recipe, buckets))
-        findings.extend(_caption_findings(image, trigger))
-    if compare_captions:
+        findings.extend(_caption_findings(image, trigger, recipe, prose))
+    if prose:
         findings.extend(_similarity_findings(images, recipe))
     if readable:
         findings.extend(_look_findings(readable, recipe, embed_images))

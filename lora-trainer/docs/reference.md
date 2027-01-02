@@ -77,6 +77,8 @@ The Check runs when you click **Launch**, or **Only check** to look without star
 | Few images | Warning | Fewer than 15 active images. |
 | No caption | Blocking | An active image has no caption. |
 | Trigger word in a caption | Warning | A caption or variant already holds the trigger word, which training adds itself. |
+| Quality words | Warning | A prose caption or variant rates the image instead of describing it, with words such as photorealistic, 8k, masterpiece, best quality or highly detailed. |
+| Permanent trait described | Warning | Character only. A prose caption or variant describes what never changes on the person: freckles, a mole, a scar, dimples, the color of the eyes or of the skin, the shape of the nose, the eyes, the lips, the cheekbones or the jaw. |
 | Image too small | Blocking | A side under 64 pixels. |
 | Low resolution | Warning | An image with less than 9/10 of the area of the training size. It trains at a lower resolution, or is enlarged when **Upscale small images** is on. |
 | Blurry image | Warning | The sharpness of the image (variance of the Laplacian) is under 100. |
@@ -101,6 +103,8 @@ The Check runs when you click **Launch**, or **Only check** to look without star
 | Version not tested | Blocking | The PotionUI version is not one the model family was tested on, and the admin setting is off. |
 
 Each finding on an image shows the image, with **Exclude** and **Remove**. A finding about a caption also shows the caption to edit, and a similar caption names the image it is close to.
+
+Quality words and Permanent trait described look for a short list of English words in the captions, those you type by hand included. They miss other ways to say the same thing, and can report a word that has its place in the caption: nothing is changed for you, and the run can start anyway. Hair, makeup and tattoos are not reported. Captions in tags or in JSON are not read for these words. The effect of these words on a LoRA was not measured here.
 
 The two findings on similar captions compare the main caption of each image, not its variants, and leave out captions of fewer than 6 different words. Their limits come from the captions of one dataset.
 
