@@ -534,13 +534,14 @@ The page does not repeat these. Nothing here is known to fail; nobody has measur
 - Another learning rate than the default on these six models, Krea 2 and MiniMax H3-Image.
 - Captions as tags with Anima.
 - The steps set for the number of your images, except at the number each type was tried with: see [What the presets adapt to](#what-the-presets-adapt-to).
-- The options **Rank at high noise**, **Weight outside the face**, **Weight on the face** and the **LoKr** adapter, and the effect of **Start from** on quality.
+- The option **Weight on the face** and the **LoKr** adapter, and the effect of **Start from** on quality.
 - The memory settings of cards under 12 GB or over 16 GB, and those of MOSS-Image from its bf16 base model: they are computed.
 
 ### What was measured
 
 
 - Every type but Character was tried on MOSS-Image only, on one invented subject each: a style, an object, a creature, an outfit, a room and a pose. The score of a place does not tell a room from another that took its traits. Style and Object follow common practice, Animal takes the settings of Character, Clothing and Pose those of Object, Place those of Style. The thresholds of the Same person and Images that look alike warnings were set on small public photos, close portraits for the first; a small or turned face can be missed. The score of a Style or a Place says how close a sample looks to the dataset, content included: in the Style trial without Trigger word only, images in the style scored 0.86 with its trigger word and 0.85 when another technique was asked for. The score of an Object or an Animal says how close the subject looks, and was not checked against the eye yet: it can miss a small detail, such as a marking or a logo.
+- **Weight outside the face** at 0.1 and **Rank at high noise** at 8 were each tried once on MOSS-Image, on one invented person, against the same run without the option, at step 900 with 16 prompts. Neither reached the gain set beforehand as worth having: the variety of the images rose by 0.012 with the first, for 0.030 asked, and the likeness by 0.028 with the second, trained on 5 images, for 0.04 asked. Neither cost time or memory. Both stay off by default.
 - Two model families were measured on whole runs: MOSS-Image from its int8 base model, and FLUX.2 Klein 4B from its bf16 Base model. The bf16 base model of MOSS-Image takes about 5 GB more than the int8 one; its memory settings are computed from the size of the file, not measured.
 - Eight more families were trained on one 12 GB card, in short runs: 200 steps at 512 pixels then 50 at 1024, on one person. Krea 2 had one run of 900 steps at 1024 and 768 pixels instead, on one person: its likeness was 0.15 before training, then 0.57, 0.63 and 0.61 at steps 300, 600 and 900, and the small features of the person were on every image at step 900 only. The table gives what was measured at 1024 pixels. The seven others then had one longer run each on the same person, see the likeness table under it. No other learning rate was tried. Choose the Base file of a model, not a Turbo or distilled one: the plugin cannot always tell them apart.
 
