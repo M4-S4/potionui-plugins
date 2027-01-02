@@ -74,7 +74,7 @@ Every setting, finding, state and limit is in the [reference](docs/reference.md)
 
 ### What changes in the next version
 
-- **MiniMax H3-Image at 2048 pixels.** Resolution and Sample size offer 2048 for this model, the size it is made for, and the memory shown follows the size you choose. It was not tried on a graphics card yet and its effect on the likeness is not known, so 1024 stays the default. See the [reference](docs/reference.md#limits).
+- **MiniMax H3-Image at 2048 pixels.** Resolution and Sample size offer 2048 for this model, the size it is made for, and the memory shown follows the size you choose. One run of 900 steps on a 12 GB card, on one person, took 3 h 20 and did not show a better likeness, so 1024 stays the default. See the [reference](docs/reference.md#limits).
 - **Delete a checkpoint.** In the Results tab, **Delete** on a row frees the disk space of that checkpoint, and **Delete N steps** does it for the rows you select. The page first says how much it frees and what you lose. The samples, the scores and the exported files stay.
 - **No more notes about what was not tried.** The Training tab no longer warns that a model or a setting was little tried. What was measured, and what was not, is in the [reference](docs/reference.md#what-was-never-tried).
 
